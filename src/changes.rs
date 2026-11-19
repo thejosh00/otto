@@ -2722,7 +2722,13 @@ fn first_line(text: &str) -> String {
 pub fn merged(by: &str, r: &ChangeRef, sha: &str) -> Result<Change, OttoError> {
     let (by, role) = require_lander_or_babysitter(by)?;
     with_change(r, |path, state, c| {
-        refuse_unless(&r.run, c, &[ChangeState::PrOpen, ChangeState::ReadyToMerge, ChangeState::Revising, ChangeState::NeedsYou], "marked merged")?;
+        // In review or approved, its next version is waiting while the one already on the pull request merged.
+        let waiting = [ChangeState::Review, ChangeState::Approved];
+        refuse_unless(&r.run, c, &[&waiting[..], &[ChangeState::PrOpen, ChangeState::ReadyToMerge, ChangeState::Revising, ChangeState::NeedsYou]].concat(), "marked merged")?;
+        let was_waiting = waiting.contains(&c.state).then(|| c.latest().k);
+        if was_waiting.is_some() && c.pr.is_none() {
+            return Err(OttoError::conflict(format!("change {} has no pull request to have merged", r.display())));
+        }
         let was_asking = c.state == ChangeState::NeedsYou;
         let repo = Path::new(&c.repo);
         let sha = rev(repo, sha)?;
@@ -2738,6 +2744,9 @@ pub fn merged(by: &str, r: &ChangeRef, sha: &str) -> Result<Change, OttoError> {
         if was_asking {
             let who = if c.ask.as_ref().is_some_and(|a| a.by.is_some()) { "the babysitter" } else { "its author" };
             what.push_str(&format!("; what {who} asked about it no longer needs an answer"));
+        }
+        if let Some(k) = was_waiting {
+            what.push_str(&format!("; v{k}, waiting to go to it, won't"));
         }
         c.moment(role, &what);
         let checkout = if local_base { String::new() } else { format!(" The main checkout's own {} doesn't have it yet.", c.base) };
@@ -5035,6 +5044,52 @@ pub(crate) mod tests {
         assert_eq!((c.state, c.whose_move()), (ChangeState::Merged, Move::Lander));
         assert!(c.timeline.last().unwrap().what.ends_with("what its author asked about it no longer needs an answer"), "{:?}", c.timeline.last());
         assert!(answer(&r("c-mq", 1), "keep").unwrap_err().message.contains("merged"));
+    }
+
+    /// Report 14 of otto-feedback: the person merged the pull request on the forge while its
+    /// author's next version waited for their review, or for the lander once approved. The merge is
+    /// still recorded, at the commit that merged; a change with no pull request still can't be.
+    #[test]
+    fn a_pull_request_merged_while_its_next_version_waits_is_recorded_merged() {
+        let _h = TempHome::new();
+        for run in ["c-mr1", "c-mr2", "c-mr3"] {
+            test_init(run, "a goal").unwrap();
+        }
+        test_init("c-mrl", "land changes").unwrap();
+        test_init("c-mrb", "look after pull requests").unwrap();
+        set_lander("c-mrl");
+        set_babysitter("c-mrb");
+        let pr = Some(How { mode: LandMode::Pr, merge_when_ready: false });
+        let open = |run: &str| {
+            let repo = repo();
+            submit(run, &submit_fix(&repo, "Shout")).unwrap();
+            approve(&[seen(r(run, 1))], pr, None).unwrap();
+            let v1 = claim("c-mrl", &r(run, 1)).unwrap().sha.unwrap();
+            push_to_pr(&repo, &v1);
+            pr_pushed("c-mrl", &r(run, 1), &v1, Some("https://github.com/o/app/pull/21"), false).unwrap();
+            relay("c-mrb", &r(run, 1), "a reviewer (sam)", "call it louder, please").unwrap();
+            std::fs::write(repo.wt.join("a.txt"), "one\nTWO!\nthree\n").unwrap();
+            sh(&repo.wt, &["commit", "--quiet", "-am", "louder"]);
+            submit(run, &submit_fix(&repo, "Shout")).unwrap();
+            sh(&repo.wt, &["push", "--quiet", "origin", &format!("{v1}:main")]);
+            (repo, v1)
+        };
+
+        let (_repo, v1) = open("c-mr1");
+        assert_eq!(change("c-mr1", 1).state, ChangeState::Review);
+        let c = merged("c-mrb", &r("c-mr1", 1), &v1).unwrap();
+        assert_eq!((c.state, c.whose_move(), c.landed.as_ref().unwrap().sha.as_str()), (ChangeState::Merged, Move::Lander, v1.as_str()));
+        assert!(approve(&[seen(r("c-mr1", 1))], pr, None).is_err(), "nothing left to approve");
+
+        let (_repo, v1) = open("c-mr2");
+        approve(&[seen(r("c-mr2", 1))], pr, None).unwrap();
+        assert_eq!(change("c-mr2", 1).state, ChangeState::Approved);
+        assert_eq!(merged("c-mrb", &r("c-mr2", 1), &v1).unwrap().state, ChangeState::Merged);
+
+        let repo = repo();
+        submit("c-mr3", &submit_fix(&repo, "Shout")).unwrap();
+        let err = merged("c-mrb", &r("c-mr3", 1), &repo_head(&repo)).unwrap_err().message;
+        assert!(err.contains("no pull request"), "{err}");
     }
 
     /// Report 7 of otto-feedback: asked for changes the code turned out not to need, its author had
