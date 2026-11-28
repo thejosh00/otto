@@ -576,3 +576,109 @@ fn a_snapshot_is_kept_once_per_phase_and_day() {
     assert!(String::from_utf8_lossy(&again.stderr).contains("already exists"));
     assert!(sandbox.tmp_is_empty());
 }
+
+impl Sandbox {
+    /// A real git repository with a detached worktree, named in run 7's launcher.repos, and run 7's
+    /// changes index holding `change` (none when it's null). Returns the repo and the worktree.
+    fn with_repo_and_worktree(&self, change: serde_json::Value) -> (PathBuf, PathBuf) {
+        let repo = self.root.join("work/repo");
+        fs::create_dir_all(&repo).unwrap();
+        let git = |dir: &Path, args: &[&str]| {
+            let out = Command::new("git").current_dir(dir).args(args).output().unwrap();
+            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        };
+        git(&repo, &["init", "-q", "-b", "main"]);
+        git(&repo, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "one"]);
+        let worktree = self.root.join("work/.work-trees/lander/fix");
+        git(&repo, &["worktree", "add", "-q", "--detach", worktree.to_str().unwrap()]);
+        // git reports worktrees by their real path (macOS's /var is /private/var).
+        let repo = fs::canonicalize(&repo).unwrap();
+        let worktree = fs::canonicalize(&worktree).unwrap();
+        let run = self.otto_home().join("runs/7");
+        let mut json = self.read_json(&run.join("run.json"));
+        json["launcher"] = serde_json::json!({"repos": [repo]});
+        fs::write(run.join("run.json"), serde_json::to_string_pretty(&json).unwrap()).unwrap();
+        if !change.is_null() {
+            let mut change = change;
+            change["repo"] = serde_json::json!(repo);
+            fs::create_dir_all(run.join("changes")).unwrap();
+            fs::write(run.join("changes/index.json"), serde_json::json!({"changes": [change]}).to_string()).unwrap();
+        }
+        (repo, worktree)
+    }
+
+    /// The new build's `poke` stands for the lander working beside the rehearsal: it removes the
+    /// worktree from the live repository (the rehearsal reads worktrees from the live repos).
+    fn new_build_while_worktree_removed(&self, repo: &Path, worktree: &Path) {
+        self.new_build(&format!(
+            "[ \"$1\" = poke ] && git -C '{}' worktree remove --force '{}'",
+            repo.display(),
+            worktree.display()
+        ));
+    }
+}
+
+/// Report 69: 12/65's install was stopped because the lander removed 12/64's worktree while the
+/// rehearsal ran. A worktree removed by the lander cleaning up a change that is over is the live
+/// home moving, not the new build losing it: shown, and the install goes ahead.
+#[test]
+fn a_worktree_the_lander_removes_during_the_rehearsal_does_not_stop_the_install() {
+    let sandbox = Sandbox::new(Service::NeverInstalled);
+    sandbox.with_runs();
+    let (repo, worktree) = sandbox.with_repo_and_worktree(serde_json::json!(
+        {"n": 3, "key": "fix", "branch": "run-7/fix", "state": "landed", "cleaned": {"at": "2999-01-01T00:00:00Z"}}
+    ));
+    sandbox.new_build_while_worktree_removed(&repo, &worktree);
+    let (ok, out) = sandbox.run(&[]);
+    assert!(ok, "{out}");
+    assert!(sandbox.installed("otto").contains("new"), "{out}");
+    assert!(out.contains("the lander cleaning up change 7/3 (landed, cleaned up at 2999-01-01T00:00:00Z)"), "{out}");
+    assert!(sandbox.rehearsal_log().contains("verdict: ok"), "{}", sandbox.rehearsal_log());
+}
+
+/// The lander marks a change cleaned only after removing its worktree: over and not yet marked
+/// counts as the lander's too.
+#[test]
+fn a_worktree_removed_before_the_lander_marks_its_change_cleaned_does_not_stop_the_install() {
+    let sandbox = Sandbox::new(Service::NeverInstalled);
+    sandbox.with_runs();
+    let (repo, worktree) = sandbox.with_repo_and_worktree(serde_json::json!(
+        {"n": 4, "key": "fix", "branch": "run-7/fix", "state": "dropped"}
+    ));
+    sandbox.new_build_while_worktree_removed(&repo, &worktree);
+    let (ok, out) = sandbox.run(&[]);
+    assert!(ok, "{out}");
+    assert!(out.contains("the lander cleaning up change 7/4 (dropped, being cleaned up)"), "{out}");
+}
+
+/// A worktree gone with no change the lander is cleaning up still stops it: that one may be the
+/// new build's doing.
+#[test]
+fn a_worktree_removed_with_no_lander_cleanup_to_explain_it_is_refused() {
+    let sandbox = Sandbox::new(Service::NeverInstalled);
+    sandbox.with_runs();
+    let (repo, worktree) = sandbox.with_repo_and_worktree(serde_json::Value::Null);
+    sandbox.new_build_while_worktree_removed(&repo, &worktree);
+    let config = fs::read(sandbox.config()).unwrap();
+    let (ok, out) = sandbox.run(&[]);
+    sandbox.assert_refused(ok, &out, &config);
+    assert!(out.contains("worktrees:") && out.contains("removed (was detached)"), "{out}");
+}
+
+/// A change cleaned up before the rehearsal began, or one still in review, explains nothing.
+#[test]
+fn a_cleanup_from_before_the_rehearsal_or_a_change_not_over_explains_nothing() {
+    for change in [
+        serde_json::json!({"n": 5, "key": "fix", "branch": "run-7/fix", "state": "landed", "cleaned": {"at": "2000-01-01T00:00:00Z"}}),
+        serde_json::json!({"n": 6, "key": "fix", "branch": "run-7/fix", "state": "review"}),
+    ] {
+        let sandbox = Sandbox::new(Service::NeverInstalled);
+        sandbox.with_runs();
+        let (repo, worktree) = sandbox.with_repo_and_worktree(change);
+        sandbox.new_build_while_worktree_removed(&repo, &worktree);
+        let config = fs::read(sandbox.config()).unwrap();
+        let (ok, out) = sandbox.run(&[]);
+        sandbox.assert_refused(ok, &out, &config);
+        assert!(out.contains("removed (was detached)"), "{out}");
+    }
+}

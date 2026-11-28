@@ -101,7 +101,8 @@ copy="$scratch/home"
 say() { echo "$*"; echo "$*" >>"$log"; }
 logonly() { echo "$*" >>"$log"; }
 
-logonly "rehearsal $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+logonly "rehearsal $started"
 logonly "  home:      $home"
 logonly "  installed: $installed"
 logonly "  new:       $new"
@@ -197,6 +198,50 @@ else
 	report=$("$check" compare "$scratch/before.txt" "$scratch/after.txt" 2>&1)
 	rc=$?
 	logonly "$report"
+	# Worktrees are read from the live repos, not the copy, so the lander cleaning up after a change
+	# while this runs shows as one "removed". A removal is the lander's when the live home has a
+	# change in that repository that is over (landed, dropped, merged, closed) and was cleaned up
+	# since this rehearsal started or not yet, and the worktree was detached or on that change's
+	# branch. Those move by themselves; any other failure still stops.
+	if [ $rc -ne 0 ]; then
+		explained=() unexplained=0
+		while IFS= read -r line; do
+			case $line in
+			"  - worktrees: "*" removed (was "*")") ;;
+			*) unexplained=$((unexplained + 1)); continue ;;
+			esac
+			body=${line#"  - worktrees: "}
+			was=${body##* removed (was }; was=${was%)}
+			entry=${body% removed (was *}
+			by=$(for idx in "$home"/runs/*/changes/index.json; do
+				[ -f "$idx" ] || continue
+				jq -r --arg run "$(basename "$(dirname "$(dirname "$idx")")")" --arg entry "$entry" --arg was "$was" --arg started "$started" '
+				.changes[]?
+				| .repo as $repo
+				| select((.state | IN("landed", "dropped", "merged", "closed"))
+					and ((.cleaned.at // null) == null or .cleaned.at >= $started)
+					and ($entry | startswith($repo + ":"))
+					and ($was == "detached" or $was == "refs/heads/" + .branch))
+				| "\($run)/\(.n) (\(.state), \(if .cleaned.at then "cleaned up at " + .cleaned.at else "being cleaned up" end))"
+				' "$idx" 2>/dev/null
+			done | head -1)
+			if [ -n "$by" ]; then
+				explained+=("  $entry removed: the lander cleaning up change $by")
+			else
+				unexplained=$((unexplained + 1))
+			fi
+		done < <(printf '%s\n' "$report" | awk '/^Must not change/ { on = 1; next } /^$/ { on = 0 } on')
+		if [ ${#explained[@]} -gt 0 ]; then
+			logonly ""
+			logonly "Moved on the live home while this ran (worktrees the lander removed; not the new build):"
+			for e in "${explained[@]}"; do logonly "$e"; done
+			if [ "$unexplained" -eq 0 ]; then
+				rc=0
+				summary+=("  worktrees the lander removed while this ran (shown only):")
+				summary+=("${explained[@]}")
+			fi
+		fi
+	fi
 	if [ $rc -eq 0 ]; then
 		summary+=("  migration-check: pass")
 	else
