@@ -322,9 +322,17 @@ fn told_line(told: Option<&Result<String, OttoError>>) -> String {
     }
 }
 
-/// `otto chat undo`: the person's, with the run's wake lock held so nothing writes the folder
-/// meanwhile, and journaled.
-fn undo(id: &str, chat: Option<u32>) -> Result<(), OttoError> {
+/// What `otto chat undo` did: which chat, the files put back, and whether the run was told.
+#[derive(Debug, serde::Serialize)]
+pub struct UndoOutcome {
+    pub chat: u32,
+    pub files: Vec<String>,
+    pub told: String,
+}
+
+/// `otto chat undo`, and the web page's Undo: the person's, with the run's wake lock held so
+/// nothing writes the folder meanwhile, journaled, and told to the run.
+pub fn undo_chat(id: &str, chat: Option<u32>) -> Result<UndoOutcome, OttoError> {
     crate::chat_edits::person_only("otto chat undo", "putting back what a chat changed")?;
     let id = crate::paths::resolve_run_id(id)?;
     let dir = crate::paths::run_dir(&id)?;
@@ -343,8 +351,14 @@ fn undo(id: &str, chat: Option<u32>) -> Result<(), OttoError> {
     let undone = crate::chat_snapshot::undo(&dir, n)?;
     let files = undone.record.shown_all();
     crate::state::log_event(&id, Event::ChatUndone { chat: n, files: files.clone() })?;
-    println!("put back what chat {n} changed, as it was before the chat: {}", files.join(", "));
-    println!("{}", told_line(crate::chat_snapshot::tell_run(&id, &dir, &undone.record, true).as_ref()));
+    let told = told_line(crate::chat_snapshot::tell_run(&id, &dir, &undone.record, true).as_ref());
+    Ok(UndoOutcome { chat: n, files, told })
+}
+
+fn undo(id: &str, chat: Option<u32>) -> Result<(), OttoError> {
+    let done = undo_chat(id, chat)?;
+    println!("put back what chat {} changed, as it was before the chat: {}", done.chat, done.files.join(", "));
+    println!("{}", done.told);
     Ok(())
 }
 

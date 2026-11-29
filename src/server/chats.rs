@@ -64,10 +64,15 @@ impl Default for Timing {
     }
 }
 
-/// How a chat ended: its exit code, or none when a signal ended it.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+/// How a chat ended: its exit code, or none when a signal ended it — and, for a chat that could
+/// edit, its number and the files it changed, for the page to offer the diff and an undo.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, Default)]
 pub struct Ended {
     pub code: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chat: Option<u32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub changed: Vec<String>,
 }
 
 /// A live chat, as `GET /api/chats` lists it and the socket's first message describes it.
@@ -92,6 +97,8 @@ struct Live {
     label: String,
     about: Option<String>,
     started_at: String,
+    /// When it started, to find its record among the run's chats (`chat_snapshot::ended_since`).
+    began: crate::clock::Timestamp,
     pty: Pty,
     screen: Mutex<Screen>,
     attached: AtomicUsize,
@@ -141,6 +148,7 @@ impl Chats {
             label: label.to_string(),
             about: about.map(str::to_string),
             started_at: crate::clock::Timestamp::now().to_string(),
+            began: crate::clock::Timestamp::now(),
             pty,
             screen: Mutex::new(Screen { kept: Vec::new(), out: broadcast::channel(1024).0 }),
             attached: AtomicUsize::new(0),
@@ -249,7 +257,12 @@ async fn pump(chat: Arc<Live>, mut child: tokio::process::Child, ended: watch::S
             live.remove(&chat.run);
         }
     }
-    let _ = ended.send(Some(Ended { code: status.and_then(|s| s.code()) }));
+    let record = crate::paths::run_dir(&chat.run).ok().and_then(|dir| crate::chat_snapshot::ended_since(&dir, chat.began));
+    let _ = ended.send(Some(Ended {
+        code: status.and_then(|s| s.code()),
+        chat: record.as_ref().map(|r| r.n),
+        changed: record.map(|r| r.shown_all()).unwrap_or_default(),
+    }));
 }
 
 impl Live {
@@ -398,6 +411,48 @@ pub async fn end(State(state): State<Arc<AppState>>, Path(id): Path<String>) -> 
     Json(serde_json::json!({ "ended": state.chats.end(&run) })).into_response()
 }
 
+/// `GET /api/runs/{id}/chats/{n}/diff`: what chat `n` changed — its record and its diff.
+pub async fn diff(Path((id, n)): Path<(String, u32)>) -> Response {
+    super::blocking(move || {
+        let id = crate::paths::resolve_run_id(&id)?;
+        let dir = crate::paths::run_dir(&id)?;
+        let record = crate::chat_snapshot::read(&dir, n).ok_or_else(|| OttoError::usage(format!("there is no chat {n} that could edit, on record")))?;
+        let diff = std::fs::read_to_string(crate::chat_snapshot::diff_path(&dir, n)).unwrap_or_default();
+        Ok(serde_json::json!({
+            "chat": n,
+            "changed": record.shown_all(),
+            "undoneAt": record.undone_at,
+            "diff": diff,
+        }))
+    })
+    .await
+}
+
+/// `POST /api/runs/{id}/chats/{n}/undo`: `otto chat undo`, from the page.
+pub async fn undo(Path((id, n)): Path<(String, u32)>) -> Response {
+    super::blocking(move || crate::chat::undo_chat(&id, Some(n))).await
+}
+
+#[derive(serde::Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct EditsBody {
+    /// The folders, replacing any it had; none takes them all away. `~/` is home.
+    dirs: Vec<String>,
+}
+
+/// `POST /api/runs/{id}/chat-edits`: `otto chat-edits`, from the page. A folder must be named in
+/// full — the server's own directory is nobody's idea of where a relative one is.
+pub async fn set_edits(Path(id): Path<String>, axum::Json(body): axum::Json<EditsBody>) -> Response {
+    super::blocking(move || {
+        let dirs: Vec<std::path::PathBuf> = body.dirs.iter().map(|d| d.trim()).filter(|d| !d.is_empty()).map(std::path::PathBuf::from).collect();
+        if let Some(relative) = dirs.iter().find(|d| !d.is_absolute() && !d.starts_with("~")) {
+            return Err(OttoError::usage(format!("name the folder in full — from / or ~/ — not {}", relative.display())));
+        }
+        crate::chat_edits::set(&id, &dirs).map(|dirs| serde_json::json!({ "dirs": dirs }))
+    })
+    .await
+}
+
 /// `GET /api/chats`: the chats that are live.
 pub async fn list(State(state): State<Arc<AppState>>) -> Response {
     Json(state.chats.list()).into_response()
@@ -470,7 +525,7 @@ mod tests {
     async fn a_chat_that_exits_is_gone_with_its_code() {
         let chats = chats("echo bye; exit 3", QUICK);
         let chat = chats.attach_or_start("r1", "1", None, SIZE).unwrap();
-        assert_eq!(ended(&chat).await, Ended { code: Some(3) });
+        assert_eq!(ended(&chat).await, Ended { code: Some(3), ..Default::default() });
         assert!(String::from_utf8_lossy(&chat.subscribe().0).contains("bye"), "what it drew is kept to the end");
         assert!(chats.list().is_empty());
     }
@@ -484,7 +539,7 @@ mod tests {
         let chat = chats.attach_or_start("r1", "1", None, SIZE).unwrap();
         drawn_until(&chat, "ready").await;
         assert!(chats.end("r1"));
-        assert_eq!(ended(&chat).await, Ended { code: Some(0) }, "not killed");
+        assert_eq!(ended(&chat).await, Ended { code: Some(0), ..Default::default() }, "not killed");
         assert!(Path::new(&done).exists(), "the leader finished up");
     }
 
@@ -494,7 +549,7 @@ mod tests {
         let chat = chats.attach_or_start("r1", "1", None, SIZE).unwrap();
         drawn_until(&chat, "ready").await;
         chats.end("r1");
-        assert_eq!(ended(&chat).await, Ended { code: None }, "ended by a signal");
+        assert_eq!(ended(&chat).await, Ended { code: None, ..Default::default() }, "ended by a signal");
     }
 
     #[tokio::test]

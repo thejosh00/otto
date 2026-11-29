@@ -301,7 +301,9 @@ directory. `otto chat undo 7` puts those files back as they were before the newe
 something (`otto chat undo 7 3` for chat 3) — refused once any of them has changed since, because a
 wake or another chat has built on it. After a chat that changed something, and after an undo, otto leaves
 the run a note naming the files and the diff, so its next wake re-reads them rather than trusting
-what it knew. The newest 20 chats' copies are kept; older ones keep their
+what it knew. In the web page the folder is set under "Ask it something" on the agent's page, the
+chat panel says what the chat may edit, and when one that changed something ends it offers the diff
+and an undo. The newest 20 chats' copies are kept; older ones keep their
 diff but can no longer be undone.
 
 **What you decide leaves as a note.** When the conversation lands on something the run should do

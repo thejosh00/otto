@@ -1,6 +1,6 @@
 # Plan: threads as otto agents, and chats that can record
 
-**Status:** steps 1–5 built, 8 and 9 checked (2026-11-28). Built interactively, outside `otto-driver`; `plans/v3.md` carries on beside it.
+**Status:** steps 1–6 built, 8 and 9 checked (2026-11-28). Built interactively, outside `otto-driver`; `plans/v3.md` carries on beside it.
 **Written:** 2026-11-28, against `bfb3a32`. Line references go stale, so check them against the code.
 
 ## What and why
@@ -123,6 +123,14 @@ When a chat changed anything, otto leaves the run a note itself, `from: chat`, `
 at least once, so the next wake can't miss it.
 
 ### 6. The web panel — S/M
+
+**Built (2026-11-28), and checked in the browser.** A strip under the panel's header — "Can edit …
+— its runs wait until this chat ends", or amber "Read-only this time: a run of it was working" — read
+from the run's detail as the chat starts. The socket's `ended` carries `chat` and `changed` (the
+server finds the chat's record by its start, `chat_snapshot::ended_since`); the bar then offers View
+changes (the diff in the panel, through the change page's `patchView`: each file's diff opens with a
+git header line) and Undo, confirmed in the bar. The agent page sets, changes and stops the folder
+(`POST /api/runs/{id}/chat-edits`, full paths or `~/` only).
 
 - The panel's header: "can edit: threads/srx-subagent", or "read-only: a wake is working".
 - When the chat ends: "changed 3 files · View diff · Undo" (`GET /api/runs/{id}/chats/{n}/diff`,

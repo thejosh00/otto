@@ -194,6 +194,23 @@ fn post(port: u16, path: &str) -> String {
     answer
 }
 
+/// A POST with `body`, as the page sends one: the status line and the JSON that came back.
+fn post_json(port: u16, path: &str, body: &serde_json::Value) -> (String, serde_json::Value) {
+    let body = body.to_string();
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    write!(
+        stream,
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nContent-Type: application/json\r\n\
+         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    let (head, json) = answer.split_once("\r\n\r\n").unwrap();
+    (head.lines().next().unwrap().to_string(), serde_json::from_str(json).unwrap_or_else(|_| panic!("{answer}")))
+}
+
 fn get(port: u16, path: &str) -> serde_json::Value {
     let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
     write!(stream, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n").unwrap();
@@ -375,5 +392,53 @@ async fn what_a_chat_changed_is_on_record_and_can_be_put_back() {
     assert_eq!(told[1]["about"]["event"], "undone");
     let again = s.command(&["chat", "undo", &id]).output().unwrap();
     assert!(!again.status.success(), "nothing left to undo");
+    assert!(server.stop().success());
+}
+
+/// The page names the folder, sees what a chat changed when it ends — the end says, and the diff
+/// reads as a change's does — and puts it back.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_page_names_the_folder_shows_what_a_chat_changed_and_undoes_it() {
+    let s = Scratch::new();
+    let id = s.run("paged");
+    let folder = s.root.join("repo/thread");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("log.md"), "- met Priya\n").unwrap();
+    let (mut server, port) = s.serve();
+
+    let (status, said) = post_json(port, &format!("/api/runs/{id}/chat-edits"), &serde_json::json!({"dirs": ["repo/thread"]}));
+    assert!(!status.contains(" 200 "), "a relative folder is refused: {status} {said}");
+    let (status, said) = post_json(port, &format!("/api/runs/{id}/chat-edits"), &serde_json::json!({"dirs": [folder]}));
+    assert!(status.contains(" 200 "), "{status} {said}");
+    assert!(said["dirs"][0].as_str().unwrap().ends_with("repo/thread"), "{said}");
+    assert_eq!(get(port, &format!("/api/runs/{id}"))["chatEdits"], said["dirs"]);
+
+    let mut page = open(port, &format!("/api/runs/{id}/chat"), &ours(port)).await.unwrap();
+    until(&mut page, "stub-ready").await;
+    std::fs::write(folder.join("log.md"), "- met Priya\n- option B\n").unwrap();
+    std::fs::write(folder.join("decisions.md"), "option B\n").unwrap();
+    post(port, &format!("/api/runs/{id}/chat/end"));
+    let end = ended(&mut page).await;
+    assert_eq!(end["ended"]["chat"], 1, "{end}");
+    assert_eq!(end["ended"]["changed"].as_array().unwrap().len(), 2, "{end}");
+
+    let diff = get(port, &format!("/api/runs/{id}/chats/1/diff"));
+    let text = diff["diff"].as_str().unwrap();
+    assert!(text.contains("diff --git a/") && text.contains("thread/decisions.md\nnew file\n") && text.contains("+- option B"), "{text}");
+    assert_eq!(diff["undoneAt"], serde_json::Value::Null);
+
+    let (status, undone) = post_json(port, &format!("/api/runs/{id}/chats/1/undo"), &serde_json::json!({}));
+    assert!(status.contains(" 200 "), "{status} {undone}");
+    assert_eq!(undone["files"].as_array().unwrap().len(), 2, "{undone}");
+    assert!(undone["told"].as_str().unwrap().contains("next wake is told"), "{undone}");
+    assert_eq!(std::fs::read_to_string(folder.join("log.md")).unwrap(), "- met Priya\n");
+    assert!(!folder.join("decisions.md").exists());
+    assert!(get(port, &format!("/api/runs/{id}/chats/1/diff"))["undoneAt"].is_string());
+    let (status, _) = post_json(port, &format!("/api/runs/{id}/chats/1/undo"), &serde_json::json!({}));
+    assert!(!status.contains(" 200 "), "undone once: {status}");
+
+    let (status, said) = post_json(port, &format!("/api/runs/{id}/chat-edits"), &serde_json::json!({"dirs": []}));
+    assert!(status.contains(" 200 ") && said["dirs"] == serde_json::json!([]), "{status} {said}");
+    assert_eq!(get(port, &format!("/api/runs/{id}"))["chatEdits"], serde_json::json!([]));
     assert!(server.stop().success());
 }

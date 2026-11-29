@@ -215,9 +215,17 @@ fn fingerprint(path: &Path) -> Option<String> {
 }
 
 /// One file's change as a unified diff, by the system's `diff`: `/dev/null` stands for a side
-/// where it isn't. Said in a line when `diff` can't run.
+/// where it isn't. Said in a line when `diff` can't run. Each file opens with git's header line,
+/// and git's word for a file made or removed, so the web page reads it as it reads a change's.
 fn unified(before: &Path, after: &Path, shown: &str) -> String {
-    let side = |p: &Path| if std::fs::symlink_metadata(p).is_ok() { p.to_path_buf() } else { PathBuf::from("/dev/null") };
+    let there = |p: &Path| std::fs::symlink_metadata(p).is_ok();
+    let side = |p: &Path| if there(p) { p.to_path_buf() } else { PathBuf::from("/dev/null") };
+    let mut header = format!("diff --git a/{shown} b/{shown}\n");
+    if !there(before) {
+        header.push_str("new file\n");
+    } else if !there(after) {
+        header.push_str("deleted file\n");
+    }
     let out = std::process::Command::new("diff")
         .arg("-u")
         .arg("--label")
@@ -227,11 +235,12 @@ fn unified(before: &Path, after: &Path, shown: &str) -> String {
         .arg(side(before))
         .arg(side(after))
         .output();
-    match out {
+    let body = match out {
         Ok(out) if out.status.code().is_some_and(|c| c <= 1) => String::from_utf8_lossy(&out.stdout).into_owned(),
-        Ok(out) => format!("{shown}: changed; diff said: {}\n", String::from_utf8_lossy(&out.stderr).trim()),
-        Err(e) => format!("{shown}: changed; diff could not run: {e}\n"),
-    }
+        Ok(out) => format!("Binary files differ? diff said: {}\n", String::from_utf8_lossy(&out.stderr).trim()),
+        Err(e) => format!("Binary files not compared: diff could not run: {e}\n"),
+    };
+    header + &body
 }
 
 /// Copy `from` to `to`, `.git` aside, links as links.
@@ -264,6 +273,18 @@ fn prune(run_dir: &Path) {
     for n in &all[..all.len().saturating_sub(KEPT)] {
         let _ = std::fs::remove_dir_all(chats(run_dir).join(n.to_string()).join(BEFORE));
     }
+}
+
+/// The chat that began at or after `since` and has ended — the web page's chat, once its `otto
+/// chat` has exited. None for a chat that could edit nothing, which keeps no record.
+pub fn ended_since(run_dir: &Path, since: Timestamp) -> Option<Record> {
+    numbers(run_dir)
+        .into_iter()
+        .rev()
+        .filter_map(|n| read(run_dir, n))
+        // To the second, as a record keeps it.
+        .take_while(|r| r.started_at.dt().unix_timestamp() >= since.dt().unix_timestamp())
+        .find(|r| r.ended_at.is_some())
 }
 
 /// What `undo` put back.

@@ -168,6 +168,34 @@ pub(crate) fn person_only(command: &str, what: &str) -> Result<(), OttoError> {
     Ok(())
 }
 
+/// `~/x` as the folder under home it means; anything else as it is.
+fn expand_home(dir: &Path) -> PathBuf {
+    match dir.strip_prefix("~") {
+        Ok(rest) => crate::paths::home_dir().join(rest),
+        Err(_) => dir.to_path_buf(),
+    }
+}
+
+/// Name the folders `id`'s chats may edit — none, to clear them — checked, and recorded canonical:
+/// `otto chat-edits`, and the web page. The folders, as a person writes them.
+pub fn set(id: &str, given: &[PathBuf]) -> Result<Vec<String>, OttoError> {
+    person_only("otto chat-edits", "what a run's chats may edit")?;
+    let id = crate::paths::resolve_run_id(id)?;
+    if given.is_empty() {
+        clear(&id)?;
+        return Ok(Vec::new());
+    }
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for dir in given {
+        let dir = check(&expand_home(dir))?;
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    write(&id, &dirs)?;
+    Ok(dirs.iter().map(|d| crate::changes::home_relative(&d.to_string_lossy())).collect())
+}
+
 pub fn chat_edits(args: ChatEditsArgs) -> Result<(), OttoError> {
     let changing = args.clear || !args.dirs.is_empty();
     if changing {
@@ -181,17 +209,10 @@ pub fn chat_edits(args: ChatEditsArgs) -> Result<(), OttoError> {
         return Ok(());
     }
     if !args.dirs.is_empty() {
-        let mut dirs: Vec<PathBuf> = Vec::new();
-        for dir in &args.dirs {
-            let dir = check(dir)?;
-            if !dirs.contains(&dir) {
-                dirs.push(dir);
-            }
-        }
-        write(&id, &dirs)?;
+        let dirs = set(&id, &args.dirs)?;
         println!("a chat about {} may now edit:", crate::paths::label_of(&id));
         for dir in &dirs {
-            println!("  {}", crate::changes::home_relative(&dir.to_string_lossy()));
+            println!("  {dir}");
         }
         return Ok(());
     }

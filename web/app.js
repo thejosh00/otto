@@ -2129,16 +2129,62 @@ function runView(id, opened) {
   // ----- asking it something: a chat, in the panel down the right or in a terminal of your own
   let shownChat = null;
   function renderChat(d) {
-    if (d.short === shownChat) return;
-    shownChat = d.short;
+    const edits = d.chatEdits || [];
+    const key = JSON.stringify([d.short, edits]);
+    if (key === shownChat || chat.dataset.editing) return;
+    shownChat = key;
     const command = `otto chat ${d.short}`;
     chat.replaceChildren(h("p.label", "Ask it something"),
-      h("p.hint", "Why it did something, what it found, what's left. It reads everything it has done and changes none of it; what you settle on reaches it as a note, the same way as what you type above."),
+      h("p.hint", edits.length
+        ? "Why it did something, what it found, what's left — or tell it an update to record. It changes nothing of the run itself; what you settle on about how it works reaches it as a note."
+        : "Why it did something, what it found, what's left. It reads everything it has done and changes none of it; what you settle on reaches it as a note, the same way as what you type above."),
       h("div.row",
         h("button.small.primary", { type: "button", onclick: () => chatPanel.openFor(d.state.id) }, "Open chat"),
         h("span.faint", "or in a terminal:"),
         h("code.inline-command", command),
-        h("button.small.ghost", { type: "button", onclick: () => copyText(command, "Copied — paste it in a terminal") }, "Copy")));
+        h("button.small.ghost", { type: "button", onclick: () => copyText(command, "Copied — paste it in a terminal") }, "Copy")),
+      chatEditsView(d, edits));
+  }
+
+  /** The folders its chats may edit: shown, changed, taken away — or offered. */
+  function chatEditsView(d, edits) {
+    const save = (dirs, done) => async () => {
+      const r = await api(path + "/chat-edits", { dirs });
+      delete chat.dataset.editing;
+      shownChat = null;
+      toast(done(r.dirs));
+      refresh();
+    };
+    const form = (start) => {
+      const input = h("input.mono", { type: "text", value: start, placeholder: "~/workspace/threads/srx", spellcheck: "false", "aria-label": "The folder its chats may edit" });
+      const box = h("form.row", {
+        onsubmit: (e) => {
+          e.preventDefault();
+          const dir = input.value.trim();
+          if (!dir) return;
+          busy(box.querySelector("button[type=submit]"), save([dir], (dirs) => `Its chats may edit ${dirs.join(", ")}`));
+        },
+      }, input,
+      h("button.small.primary", { type: "submit" }, "Save"),
+      h("button.small.ghost", { type: "button", onclick: () => { delete chat.dataset.editing; shownChat = null; renderChat(d); } }, "Cancel"));
+      return box;
+    };
+    const place = h("div.chat-edits-setting");
+    const editing = (start) => {
+      chat.dataset.editing = "1";
+      place.replaceChildren(h("p.faint", "A folder its chats may record what you tell them in — a thread's notes, say — by that folder's own rules. Edits anywhere else are refused, and its runs wait while such a chat is open. Name it in full."), form(start));
+      place.querySelector("input").focus();
+    };
+    if (!edits.length) {
+      place.append(h("button.small.ghost", { type: "button", onclick: () => editing("") }, "Let its chats record in a folder…"));
+      return place;
+    }
+    place.append(h("p.faint", "Its chats may edit ", ...edits.flatMap((e, i) => (i ? [", ", h("code", e)] : [h("code", e)])),
+      ". Its runs wait while such a chat is open, and what one changed can be undone when it ends."),
+      h("div.row",
+        h("button.small.ghost", { type: "button", onclick: () => editing(edits[0]) }, "Change"),
+        h("button.small.ghost", { type: "button", onclick: (e) => busy(e.currentTarget, save([], () => "Its chats edit nothing now")) }, "Stop")));
+    return place;
   }
 
   // ----- under the hood: everything the engine keeps, folded away
@@ -2954,6 +3000,7 @@ const chatPanel = (() => {
   const endButton = document.getElementById("chat-end");
   const runEl = document.getElementById("chat-run");
   const aboutEl = document.getElementById("chat-about");
+  const editsEl = document.getElementById("chat-edits");
   // The page beside it keeps room to be itself: its narrow layouts follow the window's width, not
   // the room it is given, so squeezed any further it breaks rather than adapts.
   const WIDTH = { min: 320, fallback: 520, page: 600 };
@@ -3017,6 +3064,61 @@ const chatPanel = (() => {
     endButton.hidden = !chat || ended || !socket;
   }
 
+  /**
+   * What this chat may edit, under the header: the run's folders while it holds the run, or that
+   * it only reads because a run of it was working when it opened. Asked of the run, since it is
+   * `otto chat` that decides, a moment after it starts.
+   */
+  async function showEdits(run) {
+    let d;
+    try { d = await api(`/runs/${enc(run)}`); } catch { return; }
+    if (!chat || ended || chat.run !== run) return;
+    const folders = (d.chatEdits || []).map((f) => h("code", f));
+    const list = folders.flatMap((f, i) => (i ? [", ", f] : [f]));
+    if (!folders.length || (!d.chatOpen && !d.running)) { editsEl.hidden = true; return; }
+    editsEl.classList.toggle("held", !d.chatOpen);
+    editsEl.replaceChildren(...(d.chatOpen
+      ? ["Can edit ", ...list, " — its runs wait until this chat ends"]
+      : ["Read-only this time: a run of it was working, so it can't edit ", ...list]));
+    editsEl.title = editsEl.textContent;
+    editsEl.hidden = false;
+  }
+
+  function newChatButton() {
+    return h("button.small", { type: "button", onclick: () => { const c = context(); if (c) attach(c.run, c.about); else noContext(); } }, "New chat");
+  }
+
+  /** The bar after a chat that changed files: see what, or put it back. */
+  function showChanged(run, n, files) {
+    const many = files.length === 1 ? "1 file" : `${files.length} files`;
+    showBar(h("span", { title: files.join("\n") }, `This chat changed ${many}.`),
+      h("button.small", { type: "button", onclick: (e) => busy(e.currentTarget, () => viewChanges(run, n)) }, "View changes"),
+      h("button.small", { type: "button", onclick: () => confirmUndo(run, n, files) }, "Undo"),
+      newChatButton());
+  }
+
+  function confirmUndo(run, n, files) {
+    const them = files.length === 1 ? "it" : "them";
+    showBar(h("span", `Put ${files.length === 1 ? "the file" : `the ${files.length} files`} back as before this chat? What it changed in ${them} is lost.`),
+      h("button.small.ghost", { type: "button", onclick: () => showChanged(run, n, files) }, "Cancel"),
+      h("button.small.danger", {
+        type: "button",
+        onclick: (e) => busy(e.currentTarget, async () => {
+          const r = await api(`/runs/${enc(run)}/chats/${n}/undo`, {});
+          toast(`Put back ${r.files.length === 1 ? "1 file" : `${r.files.length} files`}; ${r.told}`);
+          showBar(h("span", "This chat's changes are undone."), newChatButton());
+        }),
+      }, `Put ${them} back`));
+  }
+
+  /** What chat `n` changed, in place of the terminal, with the way back to it. */
+  async function viewChanges(run, n) {
+    const d = await api(`/runs/${enc(run)}/chats/${n}/diff`);
+    say(h("div.row", h("button.small", { type: "button", onclick: () => showTerminal(true) }, "Back to the chat")),
+      h("p", d.undoneAt ? `What this chat changed — undone since.` : "What this chat changed:"),
+      d.diff ? patchView(d.diff) : h("p.faint", "Its diff isn't there any more."));
+  }
+
   /** Say something in place of the terminal: no chat, or one that couldn't be reached. */
   function say(...children) {
     showTerminal(false);
@@ -3036,6 +3138,7 @@ const chatPanel = (() => {
     detach();
     chat = { run, label: null, about };
     ended = false;
+    editsEl.hidden = true;
     store("otto.chat.run", run);
     showTerminal(true);
     const t = terminal();
@@ -3055,6 +3158,9 @@ const chatPanel = (() => {
         store("otto.chat.run", chat.run);
         header();
         followPage();
+        // At once for a chat already going, and again once a new one has taken the run, or not.
+        showEdits(chat.run);
+        setTimeout(() => showEdits(said.chat.run), 1500);
       } else if (said.reset) {
         t.reset();
       } else if (said.ended) {
@@ -3062,9 +3168,11 @@ const chatPanel = (() => {
         socket = null;
         store("otto.chat.run", "");
         header();
+        editsEl.hidden = true;
         t.write("\r\n\x1b[2m— the chat has ended —\x1b[0m\r\n");
-        showBar(h("span", "This chat has ended."),
-          h("button.small", { type: "button", onclick: () => { const c = context(); if (c) attach(c.run, c.about); else noContext(); } }, "New chat"));
+        const how = said.ended;
+        if (how && how.chat && how.changed && how.changed.length) showChanged(chat.run, how.chat, how.changed);
+        else showBar(h("span", "This chat has ended."), newChatButton());
         refreshDot();
       } else if (said.error) {
         socket = null;
