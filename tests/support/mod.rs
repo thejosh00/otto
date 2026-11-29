@@ -488,6 +488,9 @@ pub fn repo_is_locked(repo: &Path) -> bool {
 /// Start a run and take its first wake. Detached by default (the run's own default), so the
 /// test can poll while the wake works.
 pub fn start_run(checks: &mut Checks, run_id: &str, goal: &str, extra_args: &[&str]) -> Run {
+    if live_harness_auto() {
+        return start_run_auto(checks, run_id, goal, extra_args);
+    }
     let mut args: Vec<&str> = vec!["run", "--id", run_id, "--goal", goal];
     args.extend_from_slice(extra_args);
     let out = otto(&args);
@@ -496,6 +499,113 @@ pub fn start_run(checks: &mut Checks, run_id: &str, goal: &str, extra_args: &[&s
         panic!("otto run failed: {}", String::from_utf8_lossy(&out.stderr));
     }
     Run::new(run_id)
+}
+
+// --- the auto harness, past its first wake -------------------------------------
+
+/// The `launcher` of the made-up `wake-started` line `start_run_auto` seeds, so a test that reads
+/// wake-started lines can tell it from a real wake's.
+pub const SEED_LAUNCHER: &str = "live-harness-seed";
+
+/// `OTTO_LIVE_HARNESS=auto`: the scratch run is on `policy.harness=auto` and past its first wake,
+/// so its wakes get only the modules their run signals. Unset (or anything else): `otto run` as ever.
+pub fn live_harness_auto() -> bool {
+    std::env::var("OTTO_LIVE_HARNESS").is_ok_and(|v| v == "auto")
+}
+
+/// Append one `wake-started` line, as a wake before this one would have left, so `select_modules`'s
+/// first-wake rule (every module while the journal has none) is past. Its launcher is
+/// `SEED_LAUNCHER`; it records no cause, harness or modules.
+pub fn seed_earlier_wake(run: &Run) {
+    let now = time::OffsetDateTime::now_utc()
+        .replace_nanosecond(0)
+        .unwrap()
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap();
+    let line = serde_json::json!({
+        "event": "wake-started",
+        "wake": 0,
+        "deadlineAt": now,
+        "launcher": SEED_LAUNCHER,
+        "ts": now,
+    });
+    let mut journal = std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(run.dir.join("journal.jsonl"))
+        .expect("open journal.jsonl");
+    writeln!(journal, "{line}").expect("append the seed wake-started line");
+}
+
+/// `start_run`, but: create the run without waking it (`otto state init`), put it on
+/// `harness=auto` (`otto policy`), seed an earlier wake, and only then wake it as a person would
+/// (`otto wake`, cause person).
+pub fn start_run_auto(checks: &mut Checks, run_id: &str, goal: &str, extra_args: &[&str]) -> Run {
+    let mut args: Vec<&str> = vec!["state", "init", "--id", run_id, "--goal", goal];
+    args.extend_from_slice(extra_args);
+    let out = otto(&args);
+    checks.check(out.status.success(), format!("created {run_id}"), "otto state init could not create the run");
+    if !out.status.success() {
+        panic!("otto state init failed: {}", String::from_utf8_lossy(&out.stderr));
+    }
+    let out = otto(&["policy", run_id, "harness=auto"]);
+    checks.check(out.status.success(), "harness=auto", "otto policy could not set harness=auto");
+    if !out.status.success() {
+        panic!("otto policy failed: {}", String::from_utf8_lossy(&out.stderr));
+    }
+    let run = Run::new(run_id);
+    seed_earlier_wake(&run);
+    checks.ok("seeded an earlier wake-started, so the first-wake rule is past");
+    let out = otto(&["wake", run_id]);
+    checks.check(out.status.success(), format!("woke {run_id}"), "otto wake could not start the run");
+    if !out.status.success() {
+        panic!("otto wake failed: {}", String::from_utf8_lossy(&out.stderr));
+    }
+    run
+}
+
+/// The real (not seeded) `wake-started` lines of the run's journal, in order.
+pub fn real_wake_starts(run: &Run) -> Vec<Value> {
+    std::fs::read_to_string(run.dir.join("journal.jsonl"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|v| v["event"] == "wake-started" && v["launcher"] != SEED_LAUNCHER)
+        .collect()
+}
+
+/// The modules a `wake-started` line records.
+pub fn wake_modules(line: &Value) -> Vec<String> {
+    line["modules"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|m| m.as_str().map(str::to_string)).collect())
+        .unwrap_or_default()
+}
+
+/// Under `OTTO_LIVE_HARNESS=auto`: the last real wake recorded `harness: auto` and was given fewer
+/// than every module. Does nothing otherwise.
+pub fn check_auto_harness(checks: &mut Checks, run: &Run) {
+    if !live_harness_auto() {
+        return;
+    }
+    checks.step("auto harness - the last wake ran on auto, with less");
+    let Some(last) = real_wake_starts(run).pop() else {
+        checks.bad("no real wake-started line in the journal");
+        return;
+    };
+    checks.check(
+        last["harness"] == "auto",
+        "the last wake-started says harness auto",
+        format!("the last wake-started says harness {}", last["harness"]),
+    );
+    let modules = wake_modules(&last);
+    const ALL: &[&str] = &["checking-done", "todo", "skill-files", "outputs", "messages", "changes", "check-scripts"];
+    let missing: Vec<&str> = ALL.iter().copied().filter(|m| !modules.iter().any(|x| x == m)).collect();
+    checks.check(
+        !missing.is_empty(),
+        format!("its modules {modules:?} lack {missing:?}"),
+        format!("its modules {modules:?} are every one"),
+    );
 }
 
 /// Answer the open gate through the CLI, then PROVE it closed by counting journal events

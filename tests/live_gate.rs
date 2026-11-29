@@ -132,7 +132,7 @@ fn live_gate() {
     let causes: Vec<String> = journal
         .lines()
         .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-        .filter(|line| line["event"] == "wake-started")
+        .filter(|line| line["event"] == "wake-started" && line["launcher"] != SEED_LAUNCHER)
         .map(|line| line["cause"].as_str().unwrap_or("not recorded").to_string())
         .collect();
     checks.check(
@@ -141,5 +141,6 @@ fn live_gate() {
         format!("expected person, gate-answered, follow-on-claim; got {causes:?}"),
     );
 
+    check_auto_harness(&mut checks, &run);
     finish_run(checks, &run, "done", None, None);
 }

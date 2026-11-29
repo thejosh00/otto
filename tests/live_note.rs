@@ -109,5 +109,6 @@ fn live_note() {
         "its done was never checked",
     );
 
+    check_auto_harness(&mut checks, &run);
     finish_run(checks, &run, "done", None, None);
 }
