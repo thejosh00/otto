@@ -136,6 +136,12 @@ pub struct Report {
     pub parent: Option<u32>,
     #[serde(rename = "reopenedAt", default, skip_serializing_if = "Option::is_none")]
     pub reopened_at: Option<Timestamp>,
+    /// The harness modules the wake that sent it was given, from its `wake-started` line, so a
+    /// report about a missing instruction can be read against what the wake had. Absent on a
+    /// person's, a driver's item, a report sent with no wake running, and every report from
+    /// before plan v3 item 3.4.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modules: Option<Vec<String>>,
 }
 
 fn path() -> PathBuf {
@@ -234,7 +240,7 @@ pub fn add(text: &str) -> Result<Report, OttoError> {
         assigned_by: None,
         wake: None,
         wraps: String::new(),
-        harness: crate::fnv::hex(crate::wake::prompt::HARNESS.as_bytes()),
+        harness: crate::wake::prompt::harness_id(),
         text: text.to_string(),
         handled_at: None,
         change: None,
@@ -242,6 +248,7 @@ pub fn add(text: &str) -> Result<Report, OttoError> {
         duplicate_of: None,
         parent: None,
         reopened_at: None,
+        modules: None,
     };
     append(&report)?;
     Ok(report)
@@ -515,6 +522,8 @@ fn stamped(reports: &[Report], id: &str, state: &crate::state::RunState, text: &
         Some(reference) => format!("{} {reference}", crate::state::commands::kind_str(state.wraps.kind)),
         None => crate::state::commands::kind_str(state.wraps.kind).to_string(),
     };
+    let wake = state.wake.as_ref().filter(|w| w.outcome.is_none()).map(|w| w.n);
+    let modules = wake.and_then(|n| crate::wake::select::modules_given(&crate::paths::runs_dir().join(id), n));
     Report {
         id: next_id(reports),
         at: Timestamp::now(),
@@ -522,9 +531,9 @@ fn stamped(reports: &[Report], id: &str, state: &crate::state::RunState, text: &
         status: Status::Open,
         run: id.to_string(),
         assigned_by: None,
-        wake: state.wake.as_ref().filter(|w| w.outcome.is_none()).map(|w| w.n),
+        wake,
         wraps,
-        harness: crate::fnv::hex(crate::wake::prompt::HARNESS.as_bytes()),
+        harness: crate::wake::prompt::harness_id(),
         text: text.to_string(),
         handled_at: None,
         change: None,
@@ -532,6 +541,7 @@ fn stamped(reports: &[Report], id: &str, state: &crate::state::RunState, text: &
         duplicate_of: None,
         parent: None,
         reopened_at: None,
+        modules,
     }
 }
 
@@ -595,7 +605,7 @@ pub fn assign(run: &str, caller: Option<&str>, text: &str) -> Result<Report, Ott
     let state = crate::state::read_run(&id)?;
     let report = {
         let _lock = Lock::take()?;
-        let report = Report { assigned_by: Some(id.clone()), ..stamped(&all(), &id, &state, &text) };
+        let report = Report { assigned_by: Some(id.clone()), modules: None, ..stamped(&all(), &id, &state, &text) };
         append(&report)?;
         report
     };
@@ -667,6 +677,68 @@ mod tests {
         .unwrap();
     }
 
+    /// Wake `n` starts on `policy` with `modules`, as `otto wake` records it.
+    fn wake_started(id: &str, n: u32, policy: crate::state::HarnessPolicy, modules: &[&str]) {
+        crate::state::transaction(id, |dir, s| {
+            s.policy.harness = policy;
+            crate::event::record(
+                dir,
+                &crate::event::Event::WakeStarted {
+                    wake: n,
+                    deadline_at: Timestamp::now(),
+                    launcher: "claude".into(),
+                    session: None,
+                    cause: None,
+                    harness: Some(policy.as_str().to_string()),
+                    modules: Some(modules.iter().map(|m| m.to_string()).collect()),
+                },
+            )
+        })
+        .unwrap();
+        wake_running(id, n);
+    }
+
+    /// Plan v3 item 3.4: the stamp names the module set, not the text one run was given. A wake on
+    /// `auto` with fewer modules is stamped exactly as an `all` wake is, with the value reports
+    /// carried before modules existed, and its report says which modules it had.
+    #[test]
+    fn an_auto_wake_s_report_is_stamped_as_an_all_wake_s_and_names_its_modules() {
+        use crate::state::HarnessPolicy;
+        let _h = TempHome::new();
+        test_init("f-all", "a goal").unwrap();
+        test_init("f-auto", "a goal").unwrap();
+        let every: Vec<&str> = crate::wake::select::all_modules().into_iter().collect();
+        wake_started("f-all", 4, HarnessPolicy::All, &every);
+        wake_started("f-auto", 1, HarnessPolicy::Auto, &every);
+        wake_started("f-auto", 2, HarnessPolicy::Auto, &["todo"]);
+        let from_all = send("f-all", "the gate refusal did not say what to do").unwrap();
+        let from_auto = send("f-auto", "nothing told me how to publish").unwrap();
+        assert_eq!(from_auto.harness, from_all.harness, "auto and all wakes carry one stamp");
+        assert_eq!(from_auto.harness, "a8dbf9db65643f03", "the stamp did not move with plan 3.4");
+        let selected = crate::wake::prompt::compose_selected(&["todo"].into_iter().collect());
+        assert_ne!(from_auto.harness, crate::fnv::hex(selected.as_bytes()), "never the run's own text");
+        assert_eq!(from_auto.modules, Some(vec!["todo".to_string()]), "wake 2's modules, not wake 1's");
+        assert_eq!(from_all.modules.as_ref().map(Vec::len), Some(every.len()));
+        let kept = all();
+        assert_eq!(kept[1].modules, Some(vec!["todo".to_string()]), "kept on disk");
+    }
+
+    /// A report with no wake behind it, or a wake that predates the record, has no modules; a
+    /// person's never does; and a line written before the field existed still reads.
+    #[test]
+    fn modules_are_absent_where_nothing_recorded_them_and_old_lines_still_read() {
+        let _h = TempHome::new();
+        test_init("f-none", "a goal").unwrap();
+        assert_eq!(send("f-none", "no wake running").unwrap().modules, None);
+        wake_running("f-none", 7);
+        assert_eq!(send("f-none", "a wake with no wake-started line").unwrap().modules, None);
+        assert_eq!(add("build me a thing").unwrap().modules, None);
+        let old = r#"{"id":9,"at":"2026-11-01T10:00:00Z","source":"wake","status":"open","run":"3","wake":2,"wraps":"goal-only","harness":"0123456789abcdef","text":"old"}"#;
+        let report: Report = serde_json::from_str(old).unwrap();
+        assert_eq!(report.modules, None);
+        assert!(!serde_json::to_string(&report).unwrap().contains("modules"), "absent stays absent on disk");
+    }
+
     /// otto stamps what the wake can't be trusted to: which run, which wake, what it wraps, which
     /// harness. The run's journal says one was sent, and not what it said.
     #[test]
@@ -677,7 +749,7 @@ mod tests {
         let report = send("f-send", "  The refusal for my handoff named the word but not where it was.\n").unwrap();
         assert_eq!((report.id, report.wake), (1, Some(3)));
         assert_eq!(report.text, "The refusal for my handoff named the word but not where it was.");
-        assert_eq!(report.harness, crate::fnv::hex(crate::wake::prompt::HARNESS.as_bytes()));
+        assert_eq!(report.harness, crate::wake::prompt::harness_id());
         assert_eq!(all().len(), 1);
         assert!(crate::paths::otto_home().join(FILE).is_file());
         let journal = std::fs::read_to_string(crate::paths::run_dir("f-send").unwrap().join("journal.jsonl")).unwrap();

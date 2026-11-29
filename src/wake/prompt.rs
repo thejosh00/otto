@@ -80,6 +80,15 @@ const INDEX: &str = "index";
 /// Embedded, not read from disk — see above. What an `all` run gets, byte for byte.
 pub static HARNESS: std::sync::LazyLock<String> = std::sync::LazyLock::new(compose);
 
+/// The harness's identity, as a report is stamped with it and compared against: the whole module
+/// set as this otto has it (the core with every module in place, the `all` composition), hashed.
+/// Never one run's text: a run on `auto` is given less, and hashing that would make every one of
+/// its reports read as "an older harness". So it equals `fnv(HARNESS)`, the value reports carried
+/// before modules existed, and moves only when the core or a module changes.
+pub fn harness_id() -> String {
+    crate::fnv::hex(HARNESS.as_bytes())
+}
+
 /// The core, each marker line replaced by its module file's text, in the core's order.
 fn compose() -> String {
     compose_from(None)
@@ -259,6 +268,21 @@ pub fn with_notes(prompt: &str, notes: &str) -> String {
 mod tests {
     use super::*;
     use std::path::Path;
+
+    /// Plan v3 item 3.4: the harness's identity is the whole module set, today's `all` text hashed,
+    /// so the reports already on disk keep reading as this harness. Never one selection's text.
+    #[test]
+    fn the_harness_id_is_the_whole_module_set_and_did_not_move() {
+        assert_eq!(harness_id(), crate::fnv::hex(HARNESS.as_bytes()));
+        assert_eq!(harness_id(), "a8dbf9db65643f03");
+        let all: std::collections::BTreeSet<&str> = crate::wake::select::all_modules();
+        // An auto wake given every module still has a line saying so: its text isn't the id either.
+        assert_ne!(crate::fnv::hex(compose_selected(&all).as_bytes()), harness_id());
+        for module in &all {
+            let fewer: std::collections::BTreeSet<&str> = all.iter().copied().filter(|m| m != module).collect();
+            assert_ne!(crate::fnv::hex(compose_selected(&fewer).as_bytes()), harness_id());
+        }
+    }
 
     /// The composition is pinned: what every wake is given changes only on purpose.
     #[test]

@@ -243,7 +243,15 @@ fn feedback_command(command: FeedbackCommand) -> Result<(), OttoError> {
 }
 
 fn print_report(report: &crate::feedback::Report) {
-    let harness = crate::fnv::hex(crate::wake::prompt::HARNESS.as_bytes());
+    print!("{}", render_report(report));
+}
+
+/// A report as `otto feedback` lists it: one line saying who and what state, then its text, the
+/// modules a wake's report was given, and why it was closed or reopened.
+fn render_report(report: &crate::feedback::Report) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    let harness = crate::wake::prompt::harness_id();
     let who = match (&report.assigned_by, report.source) {
         (Some(run), _) => format!("from {}", crate::paths::label_of(run)),
         (None, crate::feedback::Source::Person) => "you".to_string(),
@@ -274,13 +282,18 @@ fn print_report(report: &crate::feedback::Report) {
     if let Some(of) = report.duplicate_of {
         about.push(format!("repeats {of}"));
     }
-    println!("{:>3}  {}  {who} · {}", report.id, crate::clock::local_clock(report.at), about.join(" · "));
+    let _ = writeln!(out, "{:>3}  {}  {who} · {}", report.id, crate::clock::local_clock(report.at), about.join(" · "));
     for line in report.text.lines() {
-        println!("     {line}");
+        let _ = writeln!(out, "     {line}");
+    }
+    if let (true, Some(modules)) = (a_wake_s_report, &report.modules) {
+        let list = if modules.is_empty() { "none (the core only)".to_string() } else { modules.join(", ") };
+        let _ = writeln!(out, "     modules the wake was given: {list}");
     }
     if let Some(why) = &report.why {
-        println!("     why: {why}");
+        let _ = writeln!(out, "     why: {why}");
     }
+    out
 }
 
 pub fn feedback(args: FeedbackArgs) -> Result<(), OttoError> {
@@ -2642,6 +2655,29 @@ mod tests {
     use crate::paths::test_support::TempHome;
     use crate::state::commands::{open_gate, test_init, OpenGateArgs};
     use crate::state::transaction;
+
+    fn a_wake_s_report(harness: &str, modules: Option<Vec<String>>) -> crate::feedback::Report {
+        serde_json::from_value(serde_json::json!({
+            "id": 5, "at": "2026-11-29T10:00:00Z", "source": "wake", "status": "open", "run": "3", "wake": 2,
+            "wraps": "goal-only", "harness": harness, "text": "nothing told me how to publish", "modules": modules,
+        }))
+        .unwrap()
+    }
+
+    /// Plan v3 item 3.4: a report stamped with this harness's id isn't "older", whatever modules its
+    /// wake had; one stamped with another is; and the modules a wake had are shown.
+    #[test]
+    fn a_report_reads_against_the_module_set_and_shows_the_modules_its_wake_had() {
+        let _h = TempHome::new();
+        let auto = render_report(&a_wake_s_report(&crate::wake::prompt::harness_id(), Some(vec!["todo".into()])));
+        assert!(!auto.contains("an older harness"), "{auto}");
+        assert!(auto.contains("modules the wake was given: todo"), "{auto}");
+        let core = render_report(&a_wake_s_report(&crate::wake::prompt::harness_id(), Some(vec![])));
+        assert!(core.contains("modules the wake was given: none (the core only)"), "{core}");
+        let old = render_report(&a_wake_s_report("0123456789abcdef", None));
+        assert!(old.contains("an older harness"), "{old}");
+        assert!(!old.contains("modules"), "no modules recorded, none shown: {old}");
+    }
 
     fn gate_open(id: &str, slug: &str) {
         open_gate(OpenGateArgs {

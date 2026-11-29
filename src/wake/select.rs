@@ -84,6 +84,20 @@ fn read_journal(run_dir: &std::path::Path) -> Vec<Value> {
         .unwrap_or_default()
 }
 
+/// The modules wake `n` was given, as its `wake-started` line records them: `None` when the
+/// journal has no such line or it predates the record (plan v3 item 3.3).
+pub fn modules_given(run_dir: &std::path::Path, n: u32) -> Option<Vec<String>> {
+    read_journal(run_dir)
+        .iter()
+        .rev()
+        .find(|v| event(v) == "wake-started" && v.get("wake").and_then(Value::as_u64) == Some(u64::from(n)))?
+        .get("modules")?
+        .as_array()?
+        .iter()
+        .map(|m| m.as_str().map(str::to_string))
+        .collect()
+}
+
 /// The modules the run's next wake would be given, read from disk: every one under `all`.
 pub fn modules_for(state: &RunState) -> BTreeSet<&'static str> {
     match state.policy.harness {
