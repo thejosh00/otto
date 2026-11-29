@@ -110,7 +110,7 @@ pub struct FeedbackArgs {
     /// Include the reports already handled
     #[arg(long)]
     pub all: bool,
-    /// Mark these reports handled — read, and fixed or set aside. They stay in the file
+    /// Mark these reports handled — read, and fixed or set aside. It closes them (verifies one whose change landed); an item a driver assigned or a person filed is refused until it lands
     #[arg(long, value_name = "N", num_args = 1..)]
     pub done: Vec<u32>,
     /// Print the reports as JSON
@@ -317,7 +317,7 @@ pub fn feedback(args: FeedbackArgs) -> Result<(), OttoError> {
         print_report(report);
     }
     if !args.all {
-        println!("\n`otto feedback --done <n>…` once read");
+        println!("\n`otto feedback --done <n>…` closes a wake's report once read; an item someone wants built goes `building`, then `landed`, or `close --why`");
     }
     Ok(())
 }

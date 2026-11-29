@@ -605,12 +605,28 @@ pub fn assign(run: &str, caller: Option<&str>, text: &str) -> Result<Report, Ott
     Ok(report)
 }
 
-/// Mark reports handled: read, and acted on or set aside. They stay in the file. Returns the ones
-/// that weren't handled already; an unknown number is refused, naming the ones that exist.
+/// Mark reports handled: read, and acted on or set aside. They stay in the file, closed (verified,
+/// if their change landed). Returns the ones that weren't handled already; an unknown number is
+/// refused, naming the ones that exist. So is an item someone wants built — a driver assigned it, or
+/// a person filed it — that hasn't landed: marking it would close it as though it were finished,
+/// and a driver reads closed as done. Nothing is marked when one is refused.
 pub fn mark_handled(ids: &[u32]) -> Result<Vec<u32>, OttoError> {
     edit(|reports| {
         for id in ids {
-            index_of(reports, *id)?;
+            let r = &reports[index_of(reports, *id)?];
+            let wanted = r.assigned_by.is_some() || r.source == Source::Person;
+            if wanted && r.handled_at.is_none() && r.status != Status::Landed {
+                let whose = match &r.assigned_by {
+                    Some(run) => format!("run {run} assigned it"),
+                    None => "a person filed it".to_string(),
+                };
+                return Err(OttoError::conflict(format!(
+                    "report {id} is {} and {whose}: `--done` would close it as finished. \
+                     `otto feedback building {id} --change <run>/<n>` once its change is out; \
+                     `otto feedback close {id} --why \"…\"` if it won't be built. Nothing was marked",
+                    r.status.as_str()
+                )));
+            }
         }
         let mut marked = Vec::new();
         for id in ids {
@@ -702,6 +718,36 @@ mod tests {
 
     fn status_of(id: u32) -> Status {
         all().into_iter().find(|r| r.id == id).unwrap().status
+    }
+
+    /// Report 71: a builder used `--done` to mean "read" on the item it was starting, which closed
+    /// it, and the driver took closed for finished. An assigned or person's item not yet landed is
+    /// refused, naming what to use instead, and nothing in the call is marked.
+    #[test]
+    fn done_refuses_an_item_someone_wants_built_until_it_lands() {
+        let _h = TempHome::new();
+        test_init("f-want", "a goal").unwrap();
+        send("f-want", "a wake's report").unwrap(); // 1
+        send("f-want", "a driver's item").unwrap(); // 2
+        add("a person's item").unwrap(); // 3
+        edit(|reports| {
+            reports[1].assigned_by = Some("13".to_string());
+            Ok(())
+        })
+        .unwrap();
+        let err = mark_handled(&[1, 2]).unwrap_err();
+        assert!(err.message.contains("report 2 is open and run 13 assigned it"), "{}", err.message);
+        assert!(err.message.contains("otto feedback close 2 --why"), "{}", err.message);
+        assert!(all()[0].handled_at.is_none(), "nothing is marked when one is refused");
+        let err = mark_handled(&[3]).unwrap_err();
+        assert!(err.message.contains("a person filed it"), "{}", err.message);
+        assert_eq!(all()[2].status, Status::Open);
+        building(2, &a_change()).unwrap();
+        assert!(mark_handled(&[2]).unwrap_err().message.contains("report 2 is building"));
+        // Landed, `--done` verifies it, as before; a wake's own report still closes.
+        landed(2).unwrap();
+        assert_eq!(mark_handled(&[1, 2]).unwrap(), vec![1, 2]);
+        assert_eq!((all()[0].status, all()[1].status), (Status::Closed, Status::Verified));
     }
 
     fn a_change() -> String {

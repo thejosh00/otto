@@ -737,7 +737,7 @@ Options:
           Include the reports already handled
 
       --done <N>...
-          Mark these reports handled — read, and fixed or set aside. They stay in the file
+          Mark these reports handled — read, and fixed or set aside. It closes them (verifies one whose change landed); an item a driver assigned or a person filed is refused until it lands
 
       --json
           Print the reports as JSON

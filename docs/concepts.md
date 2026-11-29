@@ -609,7 +609,7 @@ with `otto feedback`:
 
 ```bash
 otto feedback                 # what wakes have said about otto, newest first
-otto feedback --done 3 4      # read, and fixed or set aside
+otto feedback --done 3 4      # a wake's reports, read: closes them (refused for an item someone wants built, until it lands)
 otto feedback --all --json    # every report, for reading in bulk
 ```
 
