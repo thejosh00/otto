@@ -128,6 +128,25 @@ else said in a chat reaches the run. It's fine to chat while a wake is working.
 In the web page it's the **Chat** button in the top bar, or **Open chat** on an agent's page: the
 same chat, in a panel down the right, about whatever the page is showing.
 
+### Chats that record what you tell them
+
+For a run whose job is to keep a record you feed by talking — a work thread's log and decisions —
+let its chats edit that folder, and nothing else:
+
+```bash
+otto chat-edits my-run ~/work/threads/srx      # its chats may edit this folder
+otto chat my-run "met Priya: we're going with option B"   # recorded by the folder's own rules
+otto chat undo my-run                          # put back what the last such chat changed
+otto chat my-run --read-only                   # just ask, and hold nothing back
+otto chat-edits my-run --clear                 # its chats edit nothing again
+```
+
+While such a chat is open the run's wakes wait, so nothing else edits the folder under it; if a
+wake is working when you open one, the chat only reads this time. When it ends, otto says which
+files it changed and where the diff is, and leaves the run a note so its next wake re-reads them.
+In the web page, the folder is set under **Ask it something** on the agent's page, and the panel
+offers the diff and **Undo** when the chat ends.
+
 ## Changing how often it wakes
 
 ```bash

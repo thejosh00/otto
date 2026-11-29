@@ -464,7 +464,7 @@ transcripts of the run's recent wakes. Those are the reason it can answer *why*:
 what a wake chose to write down, and the transcript is what it actually saw and did. `wake-started`
 records each wake's session so they can still be found after `run.json` has moved on.
 
-- **It is not a wake.** No wake number, no wake lock, no contract at exit, no budget, no tick. It
+- **It is not a wake.** No wake number, no contract at exit, no budget, no tick. One that only reads
   can sit beside a running wake because it changes nothing. The principle of §3 holds as stated: a
   chat is a session, it holds a conversation, and it is gone when it ends.
 - **It must not become an unchecked wake.** "Just fix it" done inside a chat is work with no repo
@@ -477,9 +477,27 @@ records each wake's session so they can still be found after `run.json` has move
   `OTTO_CHAT` for wakes, so a wake started from a chat (`otto note --now`) is an ordinary wake. None
   of the three stops a model determined to get round it — a shell redirect, `env -u` — and the person
   approving each command is the rest.
-- **A note is the only way out.** What the person decides, the chat drafts as a note for a wake
-  that wasn't there and leaves with `otto note` once they agree. A gate can be answered from it
-  with `otto answer`, in the person's words. Nothing else said in a chat is given to any wake.
+- **A note is the only way out of the run's own record.** What the person decides about how the run
+  works, the chat drafts as a note for a wake that wasn't there and leaves with `otto note` once they
+  agree. A gate can be answered from it with `otto answer`, in the person's words. Nothing else said
+  in a chat is given to any wake.
+- **Except a folder the person names.** Some runs keep a record the person feeds by talking: a work
+  thread's log and decisions, where "met Priya, we're going with B" belongs in `decisions.md` now,
+  not in a note for a wake an hour away to transcribe. `otto chat-edits <run> <folder>` names that
+  folder, and that run's chats may then edit it and nothing else (plans/threads-agents.md). Each
+  reason a chat was read-only is answered by something, not waived:
+
+  | A chat that wrote would have… | Instead |
+  |---|---|
+  | no lock: a wake editing the same files | It holds the run's wake lock while it is open. Poke skips the run and never kills the chat; a wake due, or asked for with `otto note --now`, starts when it ends. A wake already working: the chat only reads, and says why. `otto chat --read-only` asks without holding anything. |
+  | no handoff: a next wake that can't see why the world moved | The folder is copied as the chat opens and compared as it ends: the files it changed on `chat-ended`, the diff at `chats/<n>.diff`, and a note from otto naming both, before the lock goes. The wake re-reads them (`harness/wake.md`). |
+  | no authorization on record | The person names the folder, in `~/.otto/chat-edits/`, never in `run.json`, which a wake rewrites, so a run can't widen what its own chats may touch. Refused from a wake or a chat. Not `/`, home, otto's or Claude's own, nor anything past the snapshot's bound. The diff, and `otto chat undo`, are on record. |
+  | "just fix it" reaching anything | Edit and Write come off the refused list, and every edit passes a PreToolUse hook (`otto chat-guard`): allowed inside the folder, so it doesn't ask, and refused, exit 2 with the reason given to the model, anywhere else, through `..`, a link out, or into `.git`. Bash still asks for every command, and `otto state` still refuses. |
+
+  `otto chat undo <run> [<n>]` puts back the files chat `n` changed — only those — and is refused
+  once any has changed since, because something has built on it; the run is told that too. The
+  newest 20 chats keep their copy. These are backstops, like the three guards above: an unsandboxed
+  run's wakes can write the folder anyway, and an approved shell command can write anywhere.
 - **Not `--resume` of the last wake.** Forking the last wake's session would let the person talk to
   the wake itself, but it is a wake's context — it wants to carry on working — its cache is cold, so
   a long wake is paid for again before the first question, and it knows one wake of many. A cold
@@ -506,9 +524,15 @@ records each wake's session so they can still be found after `run.json` has move
     screen into the opening, so "this" has an answer. A chat stays about the run it started on; on
     another run's page the panel offers a new one rather than switching.
   - **Ending reaches claude wherever it is.** `otto chat` ignores SIGHUP so it can journal the end,
-    and a program that manages the terminal can take a process group of its own. So End chat hangs
-    up both the chat's group and whatever is in front on the terminal, then kills what is in front,
-    and only then everything — found when the panel's first hand test lost a `chat-ended`.
+    and a program that manages the terminal can take a process group of its own. And claude,
+    mid-conversation, ignores SIGHUP and SIGTERM while its terminal stays open: it ends when the
+    terminal goes. So End chat closes the terminal as closing a window does (`revoke(2)`), hangs up
+    both the chat's group and whatever was in front, then kills what was in front, and only then
+    everything — found when the panel's first hand test lost a `chat-ended`, and again with a real
+    claude.
+  - **What it may edit, and what it did.** The panel says under its header what the chat may edit, or
+    that it only reads because a wake was working; when one that changed files ends, it offers the
+    diff and an undo. The agent page names the folder.
   - **Only from this page.** A websocket opens with a GET, which no browser puts behind CORS, so
     the server asks an upgrade for this page's Origin where it lets any other GET through (I23).
 

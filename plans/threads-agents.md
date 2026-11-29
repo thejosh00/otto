@@ -1,6 +1,6 @@
 # Plan: threads as otto agents, and chats that can record
 
-**Status:** steps 1–7 built, 8 and 9 checked (2026-11-28). Built interactively, outside `otto-driver`; `plans/v3.md` carries on beside it.
+**Status:** done — steps 1–7 and 10 built, 8 and 9 checked (2026-11-28). Built interactively, outside `otto-driver`; `plans/v3.md` carries on beside it.
 **Written:** 2026-11-28, against `bfb3a32`. Line references go stale, so check them against the code.
 
 ## What and why
@@ -168,6 +168,13 @@ get none today, `docs/guides/sandboxing.md`; sandboxing threads later needs a pe
 allowlist passed with `--mcp-config`, and network for it.)
 
 ### 10. Tests and docs — M
+
+**Done (2026-11-28).** `tests/chat_guard.rs` runs the hook `otto chat` hands claude, as claude
+would; `tests/live_chat_edits.rs` (in `test/live.sh`'s routine set, ~40s) passed 19/19 against real
+claude: the update recorded by the folder's `CLAUDE.md`, a write elsewhere declined, and the next wake
+re-reading both files from otto's note. In that run the model declined the outside write before trying
+it, so the guard's refusal is shown by `chat_guard` and by step 2's real check, not by the live test.
+DESIGN.md §7, ARCHITECTURE.md (actor row, I24–I28), concepts and the everyday guide.
 
 - Unit: the record's refusals; the guard's in, out, `..` and link cases; the lock against a
   running wake; snapshot, diff, undo and undo refused; the note.
