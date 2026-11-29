@@ -352,6 +352,16 @@ async fn what_a_chat_changed_is_on_record_and_can_be_put_back() {
     let diff = std::fs::read_to_string(s.root.join("home/runs").join(&id).join("chats/1.diff")).unwrap();
     assert!(diff.contains("+- going with option B") && diff.contains("+option B"), "{diff}");
 
+    let notes = || -> Vec<serde_json::Value> {
+        let run: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(s.root.join("home/runs").join(&id).join("run.json")).unwrap()).unwrap();
+        run["notes"].as_array().cloned().unwrap_or_default()
+    };
+    let told = notes();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0]["from"], "otto");
+    assert_eq!(told[0]["about"], serde_json::json!({"kind": "chat", "ref": "1", "event": "changed"}));
+
     let from_chat = s.command(&["chat", "undo", &id]).env("OTTO_CHAT", &id).output().unwrap();
     assert!(!from_chat.status.success() && String::from_utf8_lossy(&from_chat.stderr).contains("person's to run"));
     let undo = s.command(&["chat", "undo", &id]).output().unwrap();
@@ -359,6 +369,10 @@ async fn what_a_chat_changed_is_on_record_and_can_be_put_back() {
     assert_eq!(std::fs::read_to_string(folder.join("log.md")).unwrap(), "- met Priya\n");
     assert!(!folder.join("decisions.md").exists());
     assert!(s.journal(&id).contains("\"chat-undone\""));
+    assert!(String::from_utf8_lossy(&undo.stdout).contains("the run's next wake is told"), "{}", String::from_utf8_lossy(&undo.stdout));
+    let told = notes();
+    assert_eq!(told.len(), 2, "{told:?}");
+    assert_eq!(told[1]["about"]["event"], "undone");
     let again = s.command(&["chat", "undo", &id]).output().unwrap();
     assert!(!again.status.success(), "nothing left to undo");
     assert!(server.stop().success());

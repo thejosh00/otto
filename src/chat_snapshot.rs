@@ -322,6 +322,59 @@ pub fn undo(run_dir: &Path, n: u32) -> Result<Undone, OttoError> {
     Ok(Undone { record })
 }
 
+/// How many files a note names; the diff has the rest.
+const NAMED: usize = 20;
+
+/// What the run's next wake is told about chat `record`: what changed — or, `undone`, what was put
+/// back — and to re-read it, since what it knew of those files is out of date either way.
+pub fn note_text(record: &Record, run_dir: &Path, undone: bool) -> String {
+    let files = record.shown_all();
+    let mut named = files.iter().take(NAMED).map(|f| format!("- {f}")).collect::<Vec<_>>().join("\n");
+    if files.len() > NAMED {
+        named.push_str(&format!("\n- and {} more: see the diff", files.len() - NAMED));
+    }
+    let diff = diff_path(run_dir, record.n);
+    let when = crate::clock::local_clock(record.started_at);
+    if undone {
+        format!(
+            "The person undid chat {n} (from {when}): these files are back as they were before it, and what it \
+             changed in them is gone:\n\n{named}\n\nWhat it had changed is `{diff}`. Re-read them before relying \
+             on what you knew of them.",
+            n = record.n,
+            diff = diff.display()
+        )
+    } else {
+        format!(
+            "In chat {n} at {when}, the person had these files changed:\n\n{named}\n\nThe diff is `{diff}`. Re-read \
+             them before relying on what you knew of them.",
+            n = record.n,
+            diff = diff.display()
+        )
+    }
+}
+
+/// Tell the run: a note from otto, about the chat. None when nothing changed, or no wake will read
+/// a note — the run is over; otherwise the note's id, or why it couldn't be left.
+pub fn tell_run(id: &str, run_dir: &Path, record: &Record, undone: bool) -> Option<Result<String, OttoError>> {
+    if record.changed.is_empty() {
+        return None;
+    }
+    let origin = crate::notes::Origin {
+        from: Some(crate::state::NoteFrom::Otto),
+        about: Some(crate::state::NoteAbout {
+            kind: crate::state::NoteAboutKind::Chat,
+            reference: record.n.to_string(),
+            version: None,
+            event: Some(if undone { "undone" } else { "changed" }.to_string()),
+        }),
+    };
+    match crate::notes::add_from(id, &note_text(record, run_dir, undone), false, origin) {
+        Ok(note) => Some(Ok(note.id)),
+        Err(e) if e.code == 2 => None,
+        Err(e) => Some(Err(e)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -442,6 +495,44 @@ mod tests {
         assert!(chats(&s.run).join("3").join(BEFORE).exists());
         assert!(diff_path(&s.run, 1).exists(), "the diff stays");
         assert!(undo(&s.run, 1).unwrap_err().message.contains("copy is gone"));
+    }
+
+    /// The next wake hears from otto what a chat changed, and later that it was undone, with the
+    /// files and the diff; a chat that changed nothing, or a run that is over, leaves no note.
+    #[test]
+    fn the_run_is_told_what_a_chat_changed_and_what_was_put_back() {
+        let _h = crate::paths::test_support::TempHome::new();
+        crate::state::commands::test_init("cs-tell", "a goal").unwrap();
+        let s = scene();
+        assert!(tell_run("cs-tell", &s.run, &chat(&s, |_| {}), false).is_none(), "nothing changed");
+        let record = chat(&s, |f| std::fs::write(f.join("log.md"), "two\n").unwrap());
+        let note = tell_run("cs-tell", &s.run, &record, false).unwrap().unwrap();
+        let state = crate::state::read_run("cs-tell").unwrap();
+        let left = state.notes.iter().find(|n| n.id == note).unwrap();
+        assert_eq!(left.from, Some(crate::state::NoteFrom::Otto));
+        let about = left.about.as_ref().unwrap();
+        assert_eq!((about.kind, about.reference.as_str(), about.event.as_deref()), (crate::state::NoteAboutKind::Chat, "2", Some("changed")));
+        let text = note_text(&record, &s.run, false);
+        assert!(text.contains("In chat 2 at") && text.contains("thread/log.md") && text.contains("chats/2.diff"), "{text}");
+        assert!(text.contains("Re-read them"), "{text}");
+        let undone = note_text(&record, &s.run, true);
+        assert!(undone.starts_with("The person undid chat 2") && undone.contains("thread/log.md"), "{undone}");
+
+        crate::state::transaction("cs-tell", |_, st| {
+            st.status = crate::state::Status::Stopped;
+            Ok(())
+        })
+        .unwrap();
+        assert!(tell_run("cs-tell", &s.run, &record, true).is_none(), "no wake will read it");
+    }
+
+    #[test]
+    fn a_note_names_at_most_twenty_files() {
+        let s = scene();
+        let record = chat(&s, |f| (0..25).for_each(|i| std::fs::write(f.join(format!("f{i:02}")), "x").unwrap()));
+        let text = note_text(&record, &s.run, false);
+        assert_eq!(text.lines().filter(|l| l.starts_with("- ")).count(), NAMED + 1, "{text}");
+        assert!(text.contains("and 5 more: see the diff"), "{text}");
     }
 
     #[test]

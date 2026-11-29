@@ -247,6 +247,11 @@ pub fn chat(args: ChatArgs) -> Result<(), OttoError> {
             changed: changed.clone(),
         },
     )?;
+    // The next wake is told, before any wake can start: what it knew of those files is out of date.
+    let told = match &compared {
+        Some(Ok(record)) => crate::chat_snapshot::tell_run(&id, &dir, record, false),
+        _ => None,
+    };
     // The wakes it held back may run now, and one asked for while it was open starts.
     let waking = match held {
         Hold::Edits(lock) => {
@@ -263,6 +268,7 @@ pub fn chat(args: ChatArgs) -> Result<(), OttoError> {
         }
         (Some(Ok(_)), Some(n)) if !changed.is_empty() => {
             let _ = writeln!(std::io::stderr(), "\n{}", changed_line(&short, n, &changed, &dir));
+            let _ = writeln!(std::io::stderr(), "{}", told_line(told.as_ref()));
         }
         _ => {}
     }
@@ -307,6 +313,15 @@ fn changed_line(short: &str, n: u32, changed: &[String], dir: &Path) -> String {
     )
 }
 
+/// Whether the run's next wake was told what a chat changed, or put back.
+fn told_line(told: Option<&Result<String, OttoError>>) -> String {
+    match told {
+        Some(Ok(note)) => format!("the run's next wake is told, in note {note}, to re-read them"),
+        Some(Err(e)) => format!("the run's next wake could not be told: {e}"),
+        None => "no wake will read a note now: the run is over".to_string(),
+    }
+}
+
 /// `otto chat undo`: the person's, with the run's wake lock held so nothing writes the folder
 /// meanwhile, and journaled.
 fn undo(id: &str, chat: Option<u32>) -> Result<(), OttoError> {
@@ -329,6 +344,7 @@ fn undo(id: &str, chat: Option<u32>) -> Result<(), OttoError> {
     let files = undone.record.shown_all();
     crate::state::log_event(&id, Event::ChatUndone { chat: n, files: files.clone() })?;
     println!("put back what chat {n} changed, as it was before the chat: {}", files.join(", "));
+    println!("{}", told_line(crate::chat_snapshot::tell_run(&id, &dir, &undone.record, true).as_ref()));
     Ok(())
 }
 

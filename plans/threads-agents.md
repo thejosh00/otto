@@ -1,6 +1,6 @@
 # Plan: threads as otto agents, and chats that can record
 
-**Status:** steps 1–4 built, 8 and 9 checked (2026-11-28). Built interactively, outside `otto-driver`; `plans/v3.md` carries on beside it.
+**Status:** steps 1–5 built, 8 and 9 checked (2026-11-28). Built interactively, outside `otto-driver`; `plans/v3.md` carries on beside it.
 **Written:** 2026-11-28, against `bfb3a32`. Line references go stale, so check them against the code.
 
 ## What and why
@@ -111,6 +111,11 @@ A folder grown past the bound since it was named refuses the chat, pointing at `
 - Keep the last 20 chats' snapshots per run.
 
 ### 5. The next wake is told — S
+
+**Built (2026-11-28).** `from: otto`, not a new `from`: otto is reporting what it saw, and the
+wake's prompt puts it under "What happened to your work", never as the person's words. `about:
+{kind: chat, ref: n, event: changed | undone}` — an undo is told too. Left before the chat's lock is
+let go, so a wake a `--now` note asked for already has it. `harness/wake.md` says what to do with one.
 
 When a chat changed anything, otto leaves the run a note itself, `from: chat`, `about` the files:
 "In a chat at 14:02 the person changed SUMMARY.md and decisions.md; the diff is

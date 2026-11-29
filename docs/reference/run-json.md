@@ -70,7 +70,7 @@ note written before they existed). The note's text, and its opening line ("About
 | Field | Meaning |
 |---|---|
 | `from` | Whose words it carries: `person`, `otto` (what the lander or babysitter did, reported by otto), `reviewer` or `ci` (relayed from a change's pull request) |
-| `about` | `{kind, ref, version, event}`: `kind` is `change`, `output` or `message`; `ref` the change's number, the output's key or the message's id; `version` the change's or output's version (absent for a message); `event` what happened, for a change only |
+| `about` | `{kind, ref, version, event}`: `kind` is `change`, `output`, `message` or `chat`; `ref` the change's number, the output's key, the message's id or the chat's number; `version` the change's or output's version (absent for a message); `event` what happened, for a change or a chat only |
 
 `about.event` for a change, and the `from` each is written with:
 
@@ -93,7 +93,8 @@ note written before they existed). The note's text, and its opening line ("About
 and anything else is `reviewer`.
 
 A note about an output (`otto note --about key`) is `from: person`, `about: {kind: output, ref: key,
-version: n}`; a reply to a message is `from: person`, `about: {kind: message, ref: id}`.
+version: n}`; a reply to a message is `from: person`, `about: {kind: message, ref: id}`. What a chat that could edit changed, or a person's undoing of
+it, is `from: otto`, `about: {kind: chat, ref: n, event: changed | undone}`.
 
 A wake's prompt uses `from` to split its notes in two: **Notes from the person** (no `from`, or
 `person`), then **What happened to your work** (`otto`, `reviewer`, `ci`), each note there headed by

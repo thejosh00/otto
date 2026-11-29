@@ -299,7 +299,9 @@ Each such chat is numbered. otto copies the folder (`.git` aside) as the chat op
 it ends: `chat-ended` lists the files it changed, and the diff is `chats/<n>.diff` in the run
 directory. `otto chat undo 7` puts those files back as they were before the newest chat that changed
 something (`otto chat undo 7 3` for chat 3) — refused once any of them has changed since, because a
-wake or another chat has built on it. The newest 20 chats' copies are kept; older ones keep their
+wake or another chat has built on it. After a chat that changed something, and after an undo, otto leaves
+the run a note naming the files and the diff, so its next wake re-reads them rather than trusting
+what it knew. The newest 20 chats' copies are kept; older ones keep their
 diff but can no longer be undone.
 
 **What you decide leaves as a note.** When the conversation lands on something the run should do

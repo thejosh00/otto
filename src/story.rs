@@ -435,8 +435,9 @@ pub fn lately(dir: &Path, limit: usize) -> Vec<Happening> {
                 let words = || text.split_once("\n\n").map(|(_, w)| w).unwrap_or("");
                 if let Some(about) = about {
                     match about.kind {
-                        // Told elsewhere: a reply by `message-done`, a change's note by `change-moved`.
-                        NoteAboutKind::Message | NoteAboutKind::Change => None,
+                        // Told elsewhere: a reply by `message-done`, a change's note by `change-moved`,
+                        // a chat's by its own lines.
+                        NoteAboutKind::Message | NoteAboutKind::Change | NoteAboutKind::Chat => None,
                         NoteAboutKind::Output => {
                             let key = about.reference.as_str();
                             let title = made.get(key).cloned().unwrap_or_else(|| key.to_string());

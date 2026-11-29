@@ -384,6 +384,8 @@ pub enum NoteAboutKind {
     Change,
     Output,
     Message,
+    /// A chat that could edit (`otto chat-edits`): `ref` its number, `event` `changed` or `undone`.
+    Chat,
 }
 
 /// The thing a note is about: which change (and version, and what happened to it), which output

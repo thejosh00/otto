@@ -607,6 +607,12 @@ verbatim, numbered. A gate is the run asking; a note is the person telling.
   completes — if what it says must outlast this wake, record it under `Decided` in the handoff,
   quoting it rather than restating it.
 
+- **A chat changed your files.** When the person has let chats edit a folder of the run's, otto
+  says so after each chat that changed something there, or that the person undid — a note from
+  otto, about `chat <n>`, naming the files and the diff. What you knew of those files is out of
+  date: re-read them before you rely on it, and build on what is there now rather than on your
+  handoff. Never put back what a chat changed; that is the person's (`otto chat undo`).
+
 You never add, drop or acknowledge notes yourself: completing this wake is what delivers them.
 
 A note can arrive while you work. If otto refuses a gate or a done with `not yet: a person left a
