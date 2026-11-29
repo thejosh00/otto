@@ -18,8 +18,8 @@ const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 /// out on purpose: it is a record of reasoning, and keeps commands from designs since changed.
 fn documents() -> Vec<PathBuf> {
     let root = Path::new(ROOT);
-    let mut files = vec![root.join("README.md"), root.join("harness/wake.md")];
-    for dir in ["docs", "workflows", "skills", "test/fixtures"] {
+    let mut files = vec![root.join("README.md")];
+    for dir in ["harness", "docs", "workflows", "skills", "test/fixtures"] {
         collect(&root.join(dir), &mut files);
     }
     // Generated from the CLI; checked by `cli::reference`.

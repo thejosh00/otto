@@ -1,7 +1,7 @@
 //! tests/live_todo.rs — does a real wake keep the run's todo, and keep it true across wakes?
 //!
 //! `cargo test` covers parsing `artifacts/todo.md` and what otto does with it. What it cannot cover
-//! is the half that is prose: whether a model handed `harness/wake.md` ("The todo") keeps one when
+//! is the half that is prose: whether a model handed the wake harness (`harness/wake/`) ("The todo") keeps one when
 //! the work comes in pieces, marks it as the work happens, and — when a person drops a piece at a
 //! gate — marks that piece skipped rather than deleting it. `test/fixtures/todo-flow.md` never
 //! mentions a todo, so a todo here is the harness working, not the instructions.

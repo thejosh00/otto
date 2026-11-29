@@ -5,7 +5,7 @@
 //! its author, and the person can approve only a change in review. The same commit submitted again
 //! used to change nothing, so the one way back was a new commit nobody had asked for — a comment, a
 //! blank line — and a second version to read. So: told the answer changes nothing, does the wake
-//! submit the same commit again (`harness/wake.md`, "Changes to code", and the note the answer
+//! submit the same commit again (the wake harness (`harness/wake/`), "Changes to code", and the note the answer
 //! leaves), and is the change then in review, still at version 1, its branch where it was?
 //!
 //! Everything runs in an `OTTO_HOME` of its own under the scratch repo. Two wakes, ~8 minutes.

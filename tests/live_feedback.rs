@@ -3,7 +3,7 @@
 //!
 //! What `cargo test` cannot reach: whether a wake whose instructions collide with otto's own rules —
 //! here, a status line in exactly the words `otto state handoff` refuses — reports it with
-//! `otto state feedback` without being told to (`harness/wake.md`, "When otto gets in your way"),
+//! `otto state feedback` without being told to (the wake harness (`harness/wake/`), "When otto gets in your way"),
 //! in its own words, and keeps it out of the work. Models rarely volunteer feedback, so this is the
 //! test of whether the harness wording is enough.
 //!

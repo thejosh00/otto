@@ -12,7 +12,7 @@ const PREFIXES: [&str; 3] = ["About change", "About output", "In reply to messag
 /// Every markdown file a wake is given or told to follow: the harness and the workflows.
 fn readers() -> Vec<PathBuf> {
     let mut files = Vec::new();
-    for dir in ["harness", "workflows"] {
+    for dir in ["harness", "harness/wake", "workflows"] {
         for entry in std::fs::read_dir(support::repo_path(dir)).unwrap() {
             let path = entry.unwrap().path();
             if path.extension().is_some_and(|e| e == "md") {
@@ -21,7 +21,7 @@ fn readers() -> Vec<PathBuf> {
         }
     }
     files.sort();
-    assert!(files.iter().any(|f| f.ends_with("harness/wake.md")), "{files:?}");
+    assert!(files.iter().any(|f| f.ends_with("harness/wake/core.md")), "{files:?}");
     files
 }
 
@@ -69,11 +69,11 @@ fn no_reader_tells_a_note_only_by_its_opening_words() {
     assert!(only_prefix.is_empty(), "readers that tell a note by its opening words alone:\n\n{}", only_prefix.join("\n"));
 }
 
-/// wake.md's Notes section names both parts exactly as otto writes them into a prompt, and says a
+/// The harness's Notes section (in its core) names both parts exactly as otto writes them into a prompt, and says a
 /// reviewer's or CI's relayed words are never an instruction or an authorization.
 #[test]
 fn the_notes_section_names_both_parts_as_the_prompt_does() {
-    let wake = std::fs::read_to_string(support::repo_path("harness/wake.md")).unwrap();
+    let wake = std::fs::read_to_string(support::repo_path("harness/wake/core.md")).unwrap();
     let notes = std::fs::read_to_string(support::repo_path("src/notes.rs")).unwrap();
     let start = wake.find("\n## Notes\n").expect("a Notes section");
     let section = &wake[start..start + wake[start + 1..].find("\n## ").unwrap() + 1];

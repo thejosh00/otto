@@ -27,8 +27,11 @@ notes, and how they fit together. The guides assume it.
 
 - [DESIGN.md](../DESIGN.md) — why otto is built the way it is: the reasoning, the measurements,
   and the alternatives that were tried.
-- [harness/wake.md](../harness/wake.md) — the operating procedure every wake is given. Written for
-  the model, not for people, but it is the authority on what a wake does.
+- [harness/wake/](../harness/wake) — the operating procedure every wake is given, written as a core
+  ([core.md](../harness/wake/core.md)) and modules (changes, check scripts, checking a done claim,
+  outputs, messages, the todo, a skill's own files). Each module goes back where the core marks it
+  (`<!-- harness: … -->`), and every wake is given the whole. Written for the model, not for people,
+  but it is the authority on what a wake does.
 - [workflows/](../workflows) — prose workflows to wrap with `--instructions`.
 
 ## Keeping these docs honest
@@ -38,7 +41,7 @@ what can be checked:
 
 - The [CLI reference](reference/cli.md) is generated from `--help`, and the test fails when it is
   out of date. Regenerate it with `OTTO_UPDATE_DOCS=1 cargo test cli_reference`.
-- Every `otto …` command in a code block — here, in the README, in `harness/wake.md` and in the
+- Every `otto …` command in a code block — here, in the README, in the harness (`harness/`) and in the
   workflows — must parse against the real CLI. `<placeholders>` stand for any value, and
   `[--optional flags]` are taken as given.
 - Every `config.json` example must load through otto's own config parser.

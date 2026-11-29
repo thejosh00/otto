@@ -268,7 +268,7 @@ fn handoff_section<'a>(handoff: &'a str, name: &str) -> Option<Vec<&'a str>> {
     (!body.is_empty()).then_some(body)
 }
 
-/// The handoff's `## Where this is` section — written for the person (`harness/wake.md`): one
+/// The handoff's `## Where this is` section — written for the person (the wake harness (`harness/wake/`)): one
 /// sentence on where the run stands, then a few lines — joined onto one line for a list and a
 /// summary that have room for a paragraph, not a layout. `None` when it is missing or empty.
 pub fn where_this_is(handoff: &str) -> Option<String> {
@@ -369,7 +369,7 @@ pub const ACTIVITY_SHOWN: usize = 20;
 /// What a run's wakes have said they did, newest first, at most `limit` lines: every journal
 /// entry otto did not write itself (`event::OTTO_EVENTS`), which is to say everything a wake
 /// recorded with `otto state log`. A run that watches or repeats has no todo to tick off, and this
-/// is its progress instead (`harness/wake.md`, "Activity").
+/// is its progress instead (the wake harness (`harness/wake/`), "Activity").
 pub fn activity(dir: &std::path::Path, limit: usize) -> Vec<ActivityLine> {
     let Ok(text) = crate::state::links::read_to_string(dir.join("journal.jsonl")) else { return Vec::new() };
     text.lines()

@@ -1,7 +1,7 @@
 //! Parsing a gate's free-form question for the option names it offers, and which one is the
 //! default.
 //!
-//! There is no schema for a gate's question — it's prose a wake wrote (`harness/wake.md`: "Name
+//! There is no schema for a gate's question — it's prose a wake wrote (the wake harness (`harness/wake/`): "Name
 //! the options plainly"). What the parser has to cope with is therefore whatever markdown a
 //! model reaches for when it writes a list of choices, and a real gate showed how wide that is:
 //! names in inline code, a bolded lead-in followed by its consequence, `*(default)*` markers,

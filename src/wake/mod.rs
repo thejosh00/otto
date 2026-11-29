@@ -128,7 +128,7 @@ pub fn dry_run_line(argv: &[String]) -> String {
     let shown: Vec<String> = argv
         .iter()
         .map(|a| {
-            if a == prompt::HARNESS || a == crate::chat::HARNESS {
+            if a.as_str() == prompt::HARNESS.as_str() || a == crate::chat::HARNESS {
                 format!("<harness: {} bytes>", a.len())
             } else {
                 a.clone()

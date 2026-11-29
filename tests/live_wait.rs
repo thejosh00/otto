@@ -1,7 +1,7 @@
 //! tests/live_wait.rs — prove a wait with a limit ends at its limit, against a real model.
 //!
 //! What `cargo test` cannot reach: whether a wake whose instructions say how long is too long
-//! bounds the wait with `arm-timer --waiting-for --give-up-after` (`harness/wake.md`, "Waiting"),
+//! bounds the wait with `arm-timer --waiting-for --give-up-after` (the wake harness (`harness/wake/`), "Waiting"),
 //! and whether the wake that finds it run out stops waiting and asks rather than sleeping again.
 //! CI here stays pending for good, and the instructions say two minutes is the most it takes.
 //!

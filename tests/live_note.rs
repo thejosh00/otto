@@ -4,7 +4,7 @@
 //! What `cargo test` cannot reach: a note added mid-wake was never in that wake's prompt, so otto
 //! refuses the question it goes on to ask, with the note in the refusal (`notes::refuse_if_late`).
 //! Whether the wake then reads the refusal as the person speaking — and so writes the colour it was
-//! told instead of asking anyway, or retrying the same question — is prose (`harness/wake.md`,
+//! told instead of asking anyway, or retrying the same question — is prose (the wake harness (`harness/wake/`),
 //! "Notes"), and only a live model can show it.
 //!
 //! Two wakes, the work and the check of its done, ~2 minutes.

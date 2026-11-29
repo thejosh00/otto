@@ -1,6 +1,6 @@
 //! tests/live_check_sandboxed.rs — whether a real wake, told only to watch something, writes a check script that
 //! still works when poke runs it under the run's sandbox record (plans/v3.md, 1.3). The harness
-//! (`harness/wake.md`, "Cheaper than a tick: check scripts") no longer offers `gh` as the example, because `gh`
+//! (the wake harness (`harness/wake/`), "Cheaper than a tick: check scripts") no longer offers `gh` as the example, because `gh`
 //! doesn't work under a profile and a check that fails wakes its run every period. That wording is read by a
 //! model, so only a model can show what it leads to.
 //!

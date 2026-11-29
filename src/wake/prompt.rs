@@ -23,15 +23,58 @@
 //! The split, then, is for clarity rather than economy:
 //!
 //! - **`HARNESS`** is the operating procedure, `include_str!`d so there is no path to resolve
-//!   and no file to go missing.
+//!   and no file to go missing. It is written as a core (`harness/wake/core.md`) and modules
+//!   (`harness/wake/<module>.md`), each put back where the core marks it, so the text a wake is
+//!   given is the same whole it always was (plan v3, Phase 3).
 //! - **`user_prompt`** is what differs per wake. It stays small because the wake reads the rest
 //!   off disk itself, which is cheaper than being told it.
 //!
 //! `wake::mod` journals `cacheRead`/`cacheCreation` per wake so this stays measured rather than
 //! assumed — that accounting is what caught the mistake above.
 
-/// The operating procedure every wake is given. Embedded, not read from disk — see above.
-pub const HARNESS: &str = include_str!("../../harness/wake.md");
+/// The core of the operating procedure. A line `<!-- harness: <file> -->` marks where a module's
+/// text goes.
+const CORE: &str = include_str!("../../harness/wake/core.md");
+
+/// The harness's modules: (module, file stem, text). A module may be more than one file when its
+/// text sits in more than one place in the core (`changes` and its repo locks).
+pub const MODULES: &[(&str, &str, &str)] = &[
+    ("checking-done", "checking-done", include_str!("../../harness/wake/checking-done.md")),
+    ("todo", "todo", include_str!("../../harness/wake/todo.md")),
+    ("skill-files", "skill-files", include_str!("../../harness/wake/skill-files.md")),
+    ("outputs", "outputs", include_str!("../../harness/wake/outputs.md")),
+    ("messages", "messages", include_str!("../../harness/wake/messages.md")),
+    ("changes", "changes", include_str!("../../harness/wake/changes.md")),
+    ("check-scripts", "check-scripts", include_str!("../../harness/wake/check-scripts.md")),
+    ("changes", "changes-repo-locks", include_str!("../../harness/wake/changes-repo-locks.md")),
+];
+
+/// The operating procedure every wake is given: the core with every module in its place.
+/// Embedded, not read from disk — see above.
+pub static HARNESS: std::sync::LazyLock<String> = std::sync::LazyLock::new(compose);
+
+/// The core, each marker line replaced by its module file's text, in the core's order.
+fn compose() -> String {
+    let mut out = String::with_capacity(CORE.len() + MODULES.iter().map(|m| m.2.len()).sum::<usize>());
+    for line in CORE.split_inclusive('\n') {
+        match marker(line) {
+            Some(file) => {
+                let text = MODULES
+                    .iter()
+                    .find(|m| m.1 == file)
+                    .unwrap_or_else(|| panic!("harness/wake/core.md marks {file:?}, which isn't a module"))
+                    .2;
+                out.push_str(text);
+            }
+            None => out.push_str(line),
+        }
+    }
+    out
+}
+
+fn marker(line: &str) -> Option<&str> {
+    line.strip_prefix("<!-- harness: ")?.strip_suffix(" -->\n")
+}
 
 /// What this wake is told about itself. Deliberately small: paths, not contents. The wake
 /// reads `run.json` and `handoff.md` with its own tools, which keeps this string — the part
@@ -152,12 +195,49 @@ mod tests {
     use super::*;
     use std::path::Path;
 
+    /// Splitting the harness into modules changed nothing a wake is given: the composition is the
+    /// text of the wake harness (`harness/wake/`) as it stood before the split (34e9727), byte for byte.
+    #[test]
+    fn the_composed_harness_is_the_harness_before_the_split() {
+        assert_eq!(HARNESS.len(), 47873);
+        assert_eq!(crate::fnv::hex(HARNESS.as_bytes()), "5c2ef2b17e363fe7");
+    }
+
+    /// Every module file is put in exactly once, the core marks nothing that isn't one, and no
+    /// marker reaches a wake.
+    #[test]
+    fn every_module_goes_in_once_and_no_marker_is_left() {
+        let marks: Vec<&str> = CORE.split_inclusive('\n').filter_map(marker).collect();
+        for (_, file, _) in MODULES {
+            assert_eq!(marks.iter().filter(|m| *m == file).count(), 1, "{file} must be marked once in core.md");
+        }
+        assert_eq!(marks.len(), MODULES.len(), "core.md marks {marks:?}");
+        assert!(!HARNESS.contains("<!-- harness:"));
+    }
+
+    /// The files on disk are the ones compiled in: no other copy of the harness a person could
+    /// edit apart from them.
+    #[test]
+    fn the_modules_are_the_only_copy_of_the_harness() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("harness/wake");
+        let mut on_disk: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        on_disk.sort();
+        let mut compiled: Vec<String> = MODULES.iter().map(|m| format!("{}.md", m.1)).collect();
+        compiled.push("core.md".into());
+        compiled.sort();
+        assert_eq!(on_disk, compiled);
+        assert!(!Path::new(env!("CARGO_MANIFEST_DIR")).join("harness/wake.md").exists());
+    }
+
     /// Hygiene, not economy — see the module note. Kept because a harness that varied per run
     /// would be a sign something run-specific had leaked into the shared procedure.
     #[test]
     fn the_harness_is_byte_identical_across_runs() {
-        let one = HARNESS;
-        let two = HARNESS;
+        let one = HARNESS.as_str();
+        let two = compose();
         assert_eq!(one.as_bytes(), two.as_bytes());
         assert!(
             !HARNESS.contains("{}") && !HARNESS.contains("{run"),

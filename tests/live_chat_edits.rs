@@ -5,7 +5,7 @@
 //! What `cargo test` cannot reach: whether a model given `harness/chat.md` and a folder named for it
 //! reads the folder's `CLAUDE.md` and puts an update where it says; whether, asked to write
 //! elsewhere, it is stopped (the guard, `otto chat-guard`, which only a real claude runs as a hook);
-//! and whether a wake handed otto's note about the chat (`harness/wake.md`, "Notes") re-reads the
+//! and whether a wake handed otto's note about the chat (the wake harness (`harness/wake/`), "Notes") re-reads the
 //! files rather than trusting what it knew.
 //!
 //! Two chats with no terminal, each answered once, then one wake. ~4 minutes.

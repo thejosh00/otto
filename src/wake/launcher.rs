@@ -404,7 +404,7 @@ mod tests {
     fn the_harness_rides_in_the_system_prompt_not_the_user_prompt() {
         let argv = argv(&state(), &claude(), "wake r1", SID);
         let idx = argv.iter().position(|a| a == "--append-system-prompt").unwrap();
-        assert_eq!(argv[idx + 1], super::super::prompt::HARNESS);
+        assert_eq!(argv[idx + 1], *super::super::prompt::HARNESS);
         // The cacheable prefix must not be the thing that varies per wake.
         assert!(argv.iter().any(|a| a == "wake r1"), "the prompt is its own argument");
     }

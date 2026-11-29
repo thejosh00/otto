@@ -1,7 +1,7 @@
 //! tests/live_message.rs — prove a wake delivers a result to the person, against a real model.
 //!
 //! What `cargo test` cannot reach: whether a wake, handed instructions that only say "let me know
-//! what you found", turns that into a message in the person's inbox (`harness/wake.md`, "Messages")
+//! what you found", turns that into a message in the person's inbox (the wake harness (`harness/wake/`), "Messages")
 //! rather than saying it into a terminal nobody is watching — and whether the handoff it writes
 //! gets past the plain-language check on the sections a person reads, first time or after the
 //! refusal tells it why.

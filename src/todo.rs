@@ -1,6 +1,6 @@
 //! `artifacts/todo.md`: a run's checklist, when its work comes in pieces — twenty repos to bump,
 //! four things to build, a cleanup that must not be forgotten. A wake writes it and keeps it true
-//! (`harness/wake.md`, "The todo"); otto only reads it, to show how far along a run is (`otto
+//! (the wake harness (`harness/wake/`), "The todo"); otto only reads it, to show how far along a run is (`otto
 //! show`, the web page) and to say so when a run is marked `done` with items still open.
 //!
 //! It lives in `artifacts/` because it is the wake's, like every other artifact. One writer means a

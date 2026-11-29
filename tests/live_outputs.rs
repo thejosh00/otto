@@ -3,7 +3,7 @@
 //!
 //! What `cargo test` cannot reach: whether a wake, handed instructions that only say "I'll want to
 //! find this again" and "ask me whether the design is right", publishes each document as an output
-//! (`harness/wake.md`, "Outputs") — the research, the design and the finished greeting — and
+//! (the wake harness (`harness/wake/`), "Outputs") — the research, the design and the finished greeting — and
 //! whether, asked to change the design, it publishes a second version of the *same* output rather
 //! than a new one; whether its question is about that design, so the answer lands on v1 as its
 //! review; and whether the message at the end points at the work.

@@ -151,7 +151,7 @@ and none of it counts as the run making progress. The format is in
 ## The run's own check
 
 A wake that sees the run is mostly watching sets a standing check itself, following its
-instructions ([harness/wake.md](../../harness/wake.md)):
+instructions ([harness/wake/check-scripts.md](../../harness/wake/check-scripts.md)):
 
 ```bash
 otto state set-check <id> --script artifacts/check.sh   # stands in front of every period wake

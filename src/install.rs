@@ -15,7 +15,8 @@ const SKILLS: &[&str] = &["manage-pr", "witness"];
 /// Where the otto checkout is, so `otto install` can symlink `skills/<name>` even though
 /// the `otto` binary itself may be installed somewhere else entirely (e.g.
 /// `~/.local/bin/otto`). Priority: `--repo`, then `$OTTO_REPO`, then walking up from the
-/// current directory looking for `harness/wake.md`. No hardcoded fallback path —
+/// current directory looking for `harness/wake/core.md` (or, in an older checkout,
+/// `harness/wake.md`). No hardcoded fallback path —
 /// otto has no business assuming where its own source happens to live.
 fn resolve_repo(explicit: Option<&str>) -> Result<PathBuf, OttoError> {
     if let Some(path) = explicit {
@@ -28,7 +29,8 @@ fn resolve_repo(explicit: Option<&str>) -> Result<PathBuf, OttoError> {
     }
     let mut dir = std::env::current_dir()?;
     loop {
-        if dir.join("harness").join("wake.md").is_file() {
+        // harness/wake/core.md since the harness was split into modules; harness/wake.md before.
+        if dir.join("harness").join("wake").join("core.md").is_file() || dir.join("harness").join("wake.md").is_file() {
             return Ok(dir);
         }
         match dir.parent() {
@@ -140,9 +142,11 @@ mod tests {
 
     fn make_repo(dir: &Path) {
         // The marker `resolve_repo` walks up looking for. It moved from the conductor skill
-        // (deleted in v2) to the harness prompt, which is the file that now identifies a checkout.
-        std::fs::create_dir_all(dir.join("harness")).unwrap();
-        std::fs::write(dir.join("harness").join("wake.md"), "harness").unwrap();
+        // (deleted in v2) to the harness prompt, which is the file that now identifies a checkout:
+        // its core since the harness was split into modules. (tests/landing.rs stands up a checkout
+        // with the older harness/wake.md, which still counts.)
+        std::fs::create_dir_all(dir.join("harness").join("wake")).unwrap();
+        std::fs::write(dir.join("harness").join("wake").join("core.md"), "harness").unwrap();
         for name in SKILLS {
             std::fs::create_dir_all(dir.join("skills").join(name)).unwrap();
             std::fs::write(dir.join("skills").join(name).join("SKILL.md"), "---\nname: x\n---\nbody").unwrap();

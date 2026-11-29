@@ -30,7 +30,7 @@ checked.
 
 ## How a skill that has never heard of otto survives
 
-Every wake is given a harness ([harness/wake.md](../../harness/wake.md)) that sits between the
+Every wake is given a harness ([harness/wake/](../../harness/wake), a core and its modules) that sits between the
 wrapped instructions and the run directory, and translates what a skill assumes about a
 continuous session into something durable:
 

@@ -1,7 +1,7 @@
 //! tests/live_changes.rs — prove code handed back as a change gets landed, against a real model.
 //!
 //! What `cargo test` cannot reach: whether a wake told only to "hand it back for review" commits on
-//! a branch of its own and submits a change (`harness/wake.md`, "Changes to code") rather than
+//! a branch of its own and submits a change (the wake harness (`harness/wake/`), "Changes to code") rather than
 //! asking at a gate or pushing; whether the lander, wrapping `workflows/land-flow.md`, lands an
 //! approved change onto a `main` that moved meanwhile — rebasing in a worktree of its own, checking
 //! the commit, pushing, cleaning up — and whether the author, told it landed, does what follows.
