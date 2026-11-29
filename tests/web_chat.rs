@@ -273,3 +273,48 @@ async fn a_chat_about_no_run_says_why() {
     assert!(said["error"].as_str().is_some_and(|e| !e.is_empty()), "{said}");
     assert!(server.stop().success());
 }
+
+/// A chat that may edit holds the run's wake lock while it is open: the page says a chat is open
+/// rather than a wake working, a wake is refused and told why, and a note asking for one now is
+/// left for the chat's end, which starts it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_that_may_edit_holds_back_the_runs_wakes_until_it_ends() {
+    let s = Scratch::new();
+    let id = s.run("thread");
+    let folder = s.root.join("repo/thread");
+    std::fs::create_dir_all(&folder).unwrap();
+    let set = s.command(&["chat-edits", &id, folder.to_str().unwrap()]).output().unwrap();
+    assert!(set.status.success(), "{}", String::from_utf8_lossy(&set.stderr));
+    let (mut server, port) = s.serve();
+
+    let mut page = open(port, &format!("/api/runs/{id}/chat"), &ours(port)).await.unwrap();
+    until(&mut page, "stub-ready").await;
+    assert!(s.journal(&id).contains("\"edits\":["), "{}", s.journal(&id));
+    let detail = get(port, &format!("/api/runs/{id}"));
+    assert!(detail["chatOpen"].is_string(), "{}", detail["chatOpen"]);
+    assert_eq!(detail["running"], false, "a chat is no wake working");
+    assert!(detail["glance"]["line"].as_str().unwrap().contains("A chat is open"), "{}", detail["glance"]);
+
+    let wake = s.command(&["wake", &id]).output().unwrap();
+    assert_eq!(wake.status.code(), Some(2), "{}", String::from_utf8_lossy(&wake.stderr));
+    assert!(String::from_utf8_lossy(&wake.stderr).contains("a chat that may edit is open"), "{}", String::from_utf8_lossy(&wake.stderr));
+    let note = s.command(&["note", &id, "read this soon", "--now"]).output().unwrap();
+    let said = String::from_utf8_lossy(&note.stdout);
+    assert!(note.status.success() && said.contains("a wake starts to read it when the chat ends"), "{said}");
+    let ls = s.command(&["ls"]).output().unwrap();
+    assert!(String::from_utf8_lossy(&ls.stdout).contains("a chat that's open"), "{}", String::from_utf8_lossy(&ls.stdout));
+    assert!(!s.journal(&id).contains("\"wake-started\""), "nothing started beside the chat");
+
+    post(port, &format!("/api/runs/{id}/chat/end"));
+    ended(&mut page).await;
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while !s.journal(&id).contains("\"wake-started\"") {
+        assert!(std::time::Instant::now() < deadline, "the wake asked for never started: {}", s.journal(&id));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let journal = s.journal(&id);
+    let started = journal.lines().find(|l| l.contains("\"wake-started\"")).unwrap();
+    assert!(started.contains("\"cause\":\"note\""), "{started}");
+    assert!(journal.find("\"chat-ended\"").unwrap() < journal.find("\"wake-started\"").unwrap(), "{journal}");
+    assert!(server.stop().success());
+}

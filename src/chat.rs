@@ -8,9 +8,11 @@
 //! run directory, the world the run works on, and each wake's own transcript, which is the one
 //! place that says *why* a wake did something rather than what it wrote down.
 //!
-//! **A chat is not a wake.** It has no wake number, holds no wake lock, is not validated at exit,
-//! counts toward no budget and is no tick for the stall count, and so it can sit beside a wake that
-//! is working. "The session holds the conversation, the run directory holds the truth" (DESIGN.md
+//! **A chat is not a wake.** It has no wake number, is not validated at exit, counts toward no
+//! budget and is no tick for the stall count, and so a chat that only reads can sit beside a wake
+//! that is working. One that may edit (`otto chat-edits`) can't: it holds the run's wake lock for
+//! its whole life, so no wake works on the files beside it — poke leaves the run alone, and a wake
+//! asked for meanwhile starts as the chat ends. If a wake is working when it opens, it only reads. "The session holds the conversation, the run directory holds the truth" (DESIGN.md
 //! §3) applies to it exactly: it is a session, the person holds it, and when it ends it is gone.
 //!
 //! What it must not become is a wake nobody is checking — "just fix it" acted on with no repo lock,
@@ -79,9 +81,57 @@ pub struct ChatArgs {
     /// "this" in a question has an answer. The web page's chat panel passes the page it opened on
     #[arg(long, value_name = "WHAT")]
     pub about: Option<String>,
+    /// Only ask: edit nothing, even where the person has said its chats may (`otto chat-edits`),
+    /// and so hold nothing back — its wakes run as usual while it is open
+    #[arg(long)]
+    pub read_only: bool,
     /// Print the command the chat would run, and start nothing
     #[arg(long)]
     pub dry_run: bool,
+}
+
+/// Beside the wake lock: a wake was asked for — `otto note --now` — while a chat that may edit held
+/// the lock, and the chat starts it as it ends.
+pub const WAKE_AFTER_FILE: &str = "wake-after-chat";
+
+/// Ask the chat holding `id`'s wake lock to start a wake as it ends. Best effort: should it fail,
+/// the note still waits for the run's next wake.
+pub fn wake_when_ended(id: &str) {
+    if let Ok(dir) = crate::paths::run_dir(id) {
+        let _ = crate::state::write_atomic(&dir.join(WAKE_AFTER_FILE), "");
+    }
+}
+
+/// Whether a wake was asked for while the chat held the lock, forgetting that it was.
+fn wake_asked_for(dir: &Path) -> bool {
+    std::fs::remove_file(dir.join(WAKE_AFTER_FILE)).is_ok()
+}
+
+/// What a chat may edit, and what it holds for it. A chat with folders holds the run's wake lock
+/// for its whole life, so no wake works on the files beside it; one that can't have it — a wake is
+/// working — only reads, and says why.
+enum Hold {
+    /// Nothing to edit: no folders, `--read-only`, or a dry run, which starts nothing.
+    None,
+    Edits(crate::liveness::WakeLock),
+    /// It would have edited, but a wake is working.
+    WakeWorking,
+}
+
+fn hold(id: &str, edits: &[PathBuf], read_only: bool, dry_run: bool) -> Result<Hold, OttoError> {
+    if edits.is_empty() || read_only || dry_run {
+        return Ok(Hold::None);
+    }
+    match crate::liveness::WakeLock::acquire_for_chat(id) {
+        Ok(lock) => Ok(Hold::Edits(lock)),
+        Err(e) if e.code == 2 && crate::liveness::held_by_chat(id) => Err(OttoError::conflict(format!(
+            "another chat that may edit {} is open; end it first, or `otto chat {} --read-only` to only ask",
+            crate::paths::label_of(id),
+            crate::paths::short_id(id)
+        ))),
+        Err(e) if e.code == 2 => Ok(Hold::WakeWorking),
+        Err(e) => Err(e),
+    }
 }
 
 pub fn chat(args: ChatArgs) -> Result<(), OttoError> {
@@ -102,18 +152,29 @@ pub fn chat(args: ChatArgs) -> Result<(), OttoError> {
     }
     let launcher_def = resolved?;
     let started = Timestamp::now();
-    let edits = crate::chat_edits::read(&id);
-    let edits_shown: Vec<String> = edits.iter().map(|d| crate::changes::home_relative(&d.to_string_lossy())).collect();
+    let named = crate::chat_edits::read(&id);
+    let held = hold(&id, &named, args.read_only, args.dry_run)?;
+    // A dry run shows what the chat would be given; a chat that can't hold the lock edits nothing.
+    let edits: Vec<PathBuf> = match held {
+        Hold::Edits(_) => named.clone(),
+        Hold::None if args.dry_run && !args.read_only => named.clone(),
+        _ => Vec::new(),
+    };
+    let shown = |dirs: &[PathBuf]| -> Vec<String> { dirs.iter().map(|d| crate::changes::home_relative(&d.to_string_lossy())).collect() };
+    let edits_shown = shown(&edits);
+    let held_back = if matches!(held, Hold::WakeWorking) { shown(&named) } else { Vec::new() };
     let session = transcript::chat_session_id(&id, &started.to_string());
     let opening = Opening {
         state: &state,
         dir: &dir,
         short: &crate::paths::short_id(&id),
-        working: LockLiveness.probe(&id).is_busy(),
+        // The lock held by a chat — this one, or another — is no wake working.
+        working: LockLiveness.probe(&id).is_busy() && !crate::liveness::held_by_chat(&id),
         transcripts: wake_transcripts(&dir, &state),
         question: args.question.as_deref(),
         about: args.about.as_deref().map(str::trim).filter(|a| !a.is_empty()),
         edits: &edits_shown,
+        held_back: &held_back,
         attended,
     };
     let argv = launcher::chat_argv(&state, &launcher_def, &opening.text(), &session, attended, &edits);
@@ -122,12 +183,20 @@ pub fn chat(args: ChatArgs) -> Result<(), OttoError> {
         return Ok(());
     }
 
-    crate::state::log_event(&id, Event::ChatStarted { session: session.clone(), launcher: launcher_def.name.clone() })?;
+    crate::state::log_event(
+        &id,
+        Event::ChatStarted { session: session.clone(), launcher: launcher_def.name.clone(), edits: edits_shown.clone() },
+    )?;
     if attended {
-        eprintln!(
-            "chatting about {} — it reads the run and changes nothing; what you decide, it leaves as a note. /exit to end\n",
-            crate::paths::label_of(&id)
-        );
+        let label = crate::paths::label_of(&id);
+        let what = if !edits_shown.is_empty() {
+            format!("it may edit {}, and the run's wakes wait until it ends", edits_shown.join(", "))
+        } else if !held_back.is_empty() {
+            format!("a wake is working, so it edits nothing this time, not even {}; what you decide, it leaves as a note", held_back.join(", "))
+        } else {
+            "it reads the run and changes nothing; what you decide, it leaves as a note".to_string()
+        };
+        eprintln!("chatting about {label} — {what}. /exit to end\n");
     }
     let ran = run_chat(&argv, crate::config::workdir_for(&state).as_deref(), attended);
     // The session is over whichever way it ended, so its end is journaled before any error is.
@@ -145,13 +214,44 @@ pub fn chat(args: ChatArgs) -> Result<(), OttoError> {
             notes: notes.clone(),
         },
     )?;
+    // The wakes it held back may run now, and one asked for while it was open starts.
+    let waking = match held {
+        Hold::Edits(lock) => {
+            drop(lock);
+            wake_asked_for(&dir).then(|| wake_after(&id))
+        }
+        _ => None,
+    };
     ran?;
     if attended {
         // The terminal may be gone — a window closed, End chat in the page — and that is no
         // failure: the end is already journaled.
         let _ = writeln!(std::io::stderr(), "\n{}", ended_line(&crate::paths::short_id(&id), &notes, &state));
+        if let Some(waking) = waking {
+            let _ = writeln!(std::io::stderr(), "{waking}");
+        }
     }
     Ok(())
+}
+
+/// Start the wake a note asked for while the chat held the lock, and say how that went.
+fn wake_after(id: &str) -> String {
+    let label = crate::paths::label_of(id);
+    let state = match crate::state::read_run(id) {
+        Ok(state) => state,
+        Err(e) => return format!("not waking {label}: {e}"),
+    };
+    if state.status.is_terminal() {
+        return format!("not waking {label}: it is over");
+    }
+    if let Some(why) = crate::core::why_not_wake_for_note(&state, LockLiveness.probe(id).is_busy()) {
+        return format!("not waking {label}: {why}");
+    }
+    let strategy = crate::core::Caller::Background.strategy(state.launcher.detach);
+    match crate::core::start_wake(id, strategy, None, crate::event::WakeCause::Note) {
+        Ok(_) => format!("waking {label} to read the note you asked it to read now"),
+        Err(e) => format!("{label} did not start: {e}"),
+    }
 }
 
 /// The line after a chat: what of it reached the run.
@@ -323,6 +423,8 @@ struct Opening<'a> {
     about: Option<&'a str>,
     /// The folders this chat may edit (`otto chat-edits`), as the person would write them.
     edits: &'a [String],
+    /// The folders it would have edited but for a wake working now.
+    held_back: &'a [String],
     attended: bool,
 }
 
@@ -371,6 +473,14 @@ impl Opening<'_> {
                  Follow your instructions for a chat that may edit. Edits anywhere else are refused.\n\n",
                 self.edits.iter().map(|e| format!("`{e}`")).collect::<Vec<_>>().join(", "),
                 if self.edits.len() == 1 { "it" } else { "them" }
+            ));
+        }
+        if !self.held_back.is_empty() {
+            out.push_str(&format!(
+                "The person has named {} for chats to edit, but a wake is working on the run, so this chat may not: \
+                 edits are refused. What they tell you to record is a note this time, unless they would rather end \
+                 this chat and open another when the wake has finished.\n\n",
+                self.held_back.iter().map(|e| format!("`{e}`")).collect::<Vec<_>>().join(", ")
             ));
         }
         if let Some(about) = self.about {
@@ -523,6 +633,7 @@ mod tests {
             question: None,
             about: None,
             edits: &[],
+            held_back: &[],
             attended: true,
         }
     }
@@ -537,6 +648,76 @@ mod tests {
         let text = Opening { edits: &folders, ..opening(&state, Path::new("/r")) }.text();
         assert!(text.contains("This chat may edit `~/workspace/threads/srx`"), "{text}");
         assert!(text.contains("Edits anywhere else are refused"), "{text}");
+    }
+
+    /// A chat that may edit holds the wake lock while it lives, and says on the record that it is a
+    /// chat: a wake is refused, and told why. Ended, the lock is free for the wake that waited.
+    #[test]
+    fn a_chat_that_may_edit_holds_back_its_wakes_until_it_ends() {
+        let _h = crate::paths::test_support::TempHome::new();
+        crate::state::commands::test_init("c-hold", "a goal").unwrap();
+        let folders = vec![PathBuf::from("/somewhere")];
+        let held = hold("c-hold", &folders, false, false).unwrap();
+        assert!(matches!(held, Hold::Edits(_)));
+        assert!(LockLiveness.probe("c-hold").is_busy());
+        assert!(crate::liveness::held_by_chat("c-hold"));
+        let refused = crate::liveness::WakeLock::acquire("c-hold").expect_err("a wake waits for the chat");
+        assert_eq!(refused.code, 2);
+        assert!(refused.message.contains("a chat that may edit is open"), "{}", refused.message);
+        let again = hold("c-hold", &folders, false, false).err().expect("one chat that may edit at a time");
+        assert!(again.message.contains("--read-only"), "{}", again.message);
+        assert!(matches!(hold("c-hold", &folders, true, false).unwrap(), Hold::None), "a read-only chat holds nothing");
+        drop(held);
+        assert!(!LockLiveness.probe("c-hold").is_busy());
+        let _wake = crate::liveness::WakeLock::acquire("c-hold").expect("free once the chat has ended");
+        assert!(!crate::liveness::held_by_chat("c-hold"), "the wake's record replaces the chat's");
+    }
+
+    /// Nothing to edit, or only asking, or a dry run: nothing held.
+    #[test]
+    fn a_chat_with_nothing_to_edit_holds_nothing() {
+        let _h = crate::paths::test_support::TempHome::new();
+        crate::state::commands::test_init("c-none", "a goal").unwrap();
+        let folders = [PathBuf::from("/somewhere")];
+        for (edits, read_only, dry_run) in [(&[][..], false, false), (&folders[..], true, false), (&folders[..], false, true)] {
+            assert!(matches!(hold("c-none", edits, read_only, dry_run).unwrap(), Hold::None));
+            assert!(!LockLiveness.probe("c-none").is_busy());
+        }
+    }
+
+    /// A wake already working keeps the run: the chat only reads, and is told why.
+    #[test]
+    fn a_chat_opened_while_a_wake_works_only_reads() {
+        let _h = crate::paths::test_support::TempHome::new();
+        crate::state::commands::test_init("c-busy", "a goal").unwrap();
+        let _wake = crate::liveness::WakeLock::acquire("c-busy").unwrap();
+        assert!(matches!(hold("c-busy", &[PathBuf::from("/somewhere")], false, false).unwrap(), Hold::WakeWorking));
+        let state = crate::state::test_run_state("7");
+        let folders = vec!["~/workspace/threads/srx".to_string()];
+        let text = Opening { held_back: &folders, working: true, ..opening(&state, Path::new("/r")) }.text();
+        assert!(!text.contains("This chat may edit"), "{text}");
+        assert!(text.contains("named `~/workspace/threads/srx` for chats to edit, but a wake is working"), "{text}");
+    }
+
+    /// `otto note --now` from inside a chat that holds the lock can't start a wake against it: it
+    /// says so, and leaves the chat to start one as it ends — once.
+    #[test]
+    fn a_wake_asked_for_during_the_chat_is_left_for_its_end() {
+        let _h = crate::paths::test_support::TempHome::new();
+        crate::state::commands::test_init("c-note", "a goal").unwrap();
+        let dir = crate::paths::run_dir("c-note").unwrap();
+        let held = hold("c-note", &[PathBuf::from("/somewhere")], false, false).unwrap();
+        let state = crate::state::read_run("c-note").unwrap();
+        let why = crate::core::why_not_wake_for_note(&state, true).expect("not now");
+        assert!(why.contains("when the chat ends"), "{why}");
+        assert!(crate::core::note_delivery(&state, true, false).contains("after the chat"));
+        drop(held);
+        assert!(wake_asked_for(&dir));
+        assert!(!wake_asked_for(&dir), "asked for once, started once");
+        // A wake working is no chat: nothing is left for a chat to start.
+        let _wake = crate::liveness::WakeLock::acquire("c-note").unwrap();
+        assert_eq!(crate::core::why_not_wake_for_note(&state, true).as_deref(), Some("a wake is already running"));
+        assert!(!wake_asked_for(&dir));
     }
 
     /// What the web page was showing comes before the question, so "this" in it is that.

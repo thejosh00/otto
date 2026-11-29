@@ -52,12 +52,22 @@ pub struct Holder {
     pub wake: Option<u32>,
     /// When the lock was taken.
     pub at: Timestamp,
+    /// A chat that may edit took it (`otto chat`), not a wake: its wakes wait until it ends.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chat: bool,
 }
 
 /// `None` when there is no record, or none that can be read: both mean nobody can say.
 pub fn read_holder(run_id: &str) -> Option<Holder> {
     let path = crate::paths::run_dir(run_id).ok()?.join(HOLDER_FILE);
     serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
+}
+
+/// Whether the lock, known to be held, is held by a chat. The record says who took it last, and
+/// a wake writes its own the moment it takes the lock, so a held lock whose record names a chat is
+/// that chat's, but for that moment.
+pub fn held_by_chat(run_id: &str) -> bool {
+    read_holder(run_id).is_some_and(|h| h.chat)
 }
 
 /// Evidence only, so failing to write it never stops a wake: a kill then finds an older record, or
@@ -150,6 +160,17 @@ impl WakeLock {
     /// a refused wake leaves the holder's record alone. The state hasn't been read yet, so a wake's
     /// number comes after, from [`Self::record_wake`].
     pub fn acquire(run_id: &str) -> Result<Self, OttoError> {
+        Self::take(run_id, false)
+    }
+
+    /// Taken by a chat that may edit, for its whole life (`otto chat`), so that no wake works on
+    /// the files beside it. The record says it is a chat's, which is how poke, `otto ls` and the
+    /// page tell a chat's hold from a wake's. Refused, exit 2, while a wake or another chat holds it.
+    pub fn acquire_for_chat(run_id: &str) -> Result<Self, OttoError> {
+        Self::take(run_id, true)
+    }
+
+    fn take(run_id: &str, chat: bool) -> Result<Self, OttoError> {
         let dir = crate::paths::run_dir(run_id)?;
         let path = dir.join(WAKE_LOCK_FILE);
         let file = open_lock_file(&path)?;
@@ -157,7 +178,7 @@ impl WakeLock {
         loop {
             match fs4::fs_std::FileExt::try_lock_exclusive(&file) {
                 Ok(()) => {
-                    let holder = Holder { pid: std::process::id(), wake: None, at: Timestamp::now() };
+                    let holder = Holder { pid: std::process::id(), wake: None, at: Timestamp::now(), chat };
                     let holder_path = dir.join(HOLDER_FILE);
                     write_holder(&holder_path, &holder);
                     return Ok(Self { file, holder_path, holder });
@@ -167,10 +188,11 @@ impl WakeLock {
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    return Err(OttoError::conflict(format!(
-                        "a wake is already running for {run_id} (holding {})",
-                        path.display()
-                    )))
+                    return Err(OttoError::conflict(if held_by_chat(run_id) {
+                        format!("a chat that may edit is open for {run_id}; its wakes wait until it ends")
+                    } else {
+                        format!("a wake is already running for {run_id} (holding {})", path.display())
+                    }))
                 }
                 Err(e) => return Err(e.into()),
             }

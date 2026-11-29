@@ -249,7 +249,7 @@ fn one_of_each_event() -> Vec<crate::event::Event> {
             deadline_at: Some(at),
             outcome: None,
             holder: Some(crate::event::KillHolder::ThisWake),
-            holder_record: Some(crate::liveness::Holder { pid: 1, wake: Some(1), at }),
+            holder_record: Some(crate::liveness::Holder { pid: 1, wake: Some(1), at, chat: false }),
             signal_landed: Some(true),
             tmux_killed: Some(false),
         },
@@ -279,7 +279,7 @@ fn one_of_each_event() -> Vec<crate::event::Event> {
         OutputPublished { output: s(), version: 1, title: s(), stage: some(), file: some(), link: some() },
         OutputState { output: s(), state: crate::outputs::OutputState::Done, by: s(), note: some() },
         StagesSet { stages: vec![s()] },
-        ChatStarted { session: s(), launcher: s() },
+        ChatStarted { session: s(), launcher: s(), edits: vec!["~/workspace/threads/srx".to_string()] },
         ChatEnded {
             session: s(),
             turns: Some(1),

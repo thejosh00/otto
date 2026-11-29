@@ -597,10 +597,13 @@ pub enum Event {
         what: String,
     },
     /// A person opened a chat about the run (`otto chat`). Not a wake: it changes nothing but the
-    /// notes the person leaves from it.
+    /// notes the person leaves from it, and the folders it may edit (`otto chat-edits`), named here
+    /// when it may, for which it holds the wake lock until it ends.
     ChatStarted {
         session: String,
         launcher: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        edits: Vec<String>,
     },
     /// The chat ended. What it used, read from its transcript the way a wake's is — absent when
     /// that can't be read — and the notes left while it was open.

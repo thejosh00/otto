@@ -89,6 +89,12 @@ pub fn start_wake(id: &str, strategy: Strategy, answer: Option<&str>, cause: Wak
 /// `spawner::wait_for_hold` saw that very lock and reported success.
 pub fn refuse_if_busy(id: &str) -> Result<(), OttoError> {
     if LockLiveness.probe(id).is_busy() {
+        if crate::liveness::held_by_chat(id) {
+            return Err(OttoError::conflict(format!(
+                "a chat that may edit is open for {}; its wakes wait until it ends",
+                short_id(id)
+            )));
+        }
         return Err(OttoError::conflict(format!(
             "a wake is already running for {} — `otto attach {}` to watch it, or wait for it to finish",
             id,
@@ -196,6 +202,24 @@ pub fn blocking(state: &RunState, wake_running: bool) -> String {
         // here means a wake is between attempts, or something went wrong outside a wake.
         _ => "nothing scheduled".to_string(),
     }
+}
+
+/// When a chat that may edit holds the run's wake lock (`otto chat`): since when. `busy` is what the
+/// lock's probe said; a chat's hold is not a wake working, and every view says which it is.
+pub fn chat_open_since(id: &str, busy: bool) -> Option<crate::clock::Timestamp> {
+    busy.then(|| crate::liveness::read_holder(id)).flatten().filter(|h| h.chat).map(|h| h.at)
+}
+
+/// What a chat's hold does to a run's glance and its WAITING ON: the wakes wait for it. A gate
+/// still says the run is waiting on the person, and a finished run waits on nothing.
+fn chat_holds(state: &RunState, glance: &mut crate::story::Glance, blocking: &mut String, since: crate::clock::Timestamp) {
+    if state.status.is_terminal() || state.gate.is_some() {
+        return;
+    }
+    // Not `Waiting`, which is the run asking the person something: nothing is asked, and nothing is wrong.
+    glance.mood = crate::story::Mood::Idle;
+    glance.line = format!("A chat is open, since {}; its wakes wait until it ends", crate::clock::local_clock(since));
+    *blocking = "a chat that's open".to_string();
 }
 
 /// When the next wake is due, for a list: relative first (what a person scans for), then the
@@ -391,7 +415,10 @@ pub struct LsRow {
     pub next_wake_at: Option<crate::clock::Timestamp>,
     /// For `otto ls`: `in 43m (14:05)`, or `—` with nothing scheduled.
     pub next_wake: String,
+    /// A wake is working. Not when a chat holds the lock: that is `chat_open`.
     pub running: bool,
+    /// Since when a chat that may edit has held the wake lock, while it is open (`chat_open_since`).
+    pub chat_open: Option<crate::clock::Timestamp>,
     pub terminal: bool,
     /// The run in one line, as a person reads it (`story::glance`).
     pub mood: crate::story::Mood,
@@ -456,6 +483,7 @@ pub fn list_runs(all: bool) -> Result<LsView, OttoError> {
                         next_wake_at: None,
                         next_wake: "?".to_string(),
                         running: false,
+                        chat_open: None,
                         terminal: false,
                         mood: crate::story::Mood::Trouble,
                         line: "Its run.json can't be read — a person needs to look".to_string(),
@@ -471,7 +499,9 @@ pub fn list_runs(all: bool) -> Result<LsView, OttoError> {
         if state.status.is_terminal() && !all {
             continue;
         }
-        let running = liveness.probe(&state.id).is_busy();
+        let busy = liveness.probe(&state.id).is_busy();
+        let chat_open = chat_open_since(&state.id, busy);
+        let running = busy && chat_open.is_none();
         let dir = crate::paths::run_dir(&state.id).ok();
         let mut question_title = None;
         if let Some(gate) = &state.gate {
@@ -500,7 +530,11 @@ pub fn list_runs(all: bool) -> Result<LsView, OttoError> {
             .and_then(|d| crate::state::links::read_to_string(d.join(crate::state::commands::HANDOFF_FILE)).ok())
             .and_then(|handoff| where_this_is(&handoff));
         let quiet = running.then(|| quiet_minutes(&state)).flatten();
-        let glance = crate::story::glance(&state, running, quiet, question_title.as_deref(), said.as_deref());
+        let mut glance = crate::story::glance(&state, running, quiet, question_title.as_deref(), said.as_deref());
+        let mut waiting_on = blocking(&state, running);
+        if let Some(since) = chat_open {
+            chat_holds(&state, &mut glance, &mut waiting_on, since);
+        }
         rows.push(LsRow {
             todo_left_open: todo_left_open(&state, todo.as_ref()),
             todo,
@@ -510,7 +544,7 @@ pub fn list_runs(all: bool) -> Result<LsView, OttoError> {
             name: state.display_name(),
             status: status_label(&state),
             phase: state.phase.clone(),
-            blocking: blocking(&state, running),
+            blocking: waiting_on,
             where_this_is: said,
             mood: glance.mood,
             line: glance.line,
@@ -532,6 +566,7 @@ pub fn list_runs(all: bool) -> Result<LsView, OttoError> {
             next_wake_at: state.next_wake_at,
             next_wake: next_wake(&state, running),
             running,
+            chat_open,
             terminal: state.status.is_terminal(),
             role: state.role.clone(),
             not_started: crate::agents::not_started(&state),
@@ -607,7 +642,10 @@ pub struct RunDetail {
     pub name: String,
     pub status_label: String,
     pub wraps_kind: &'static str,
+    /// A wake is working. Not when a chat holds the lock: that is `chat_open`.
     pub running: bool,
+    /// Since when a chat that may edit has held the wake lock, while it is open (`chat_open_since`).
+    pub chat_open: Option<crate::clock::Timestamp>,
     pub blocked_explanation: Option<String>,
     pub gate: Option<GateView>,
     /// What the last wake left for the next one, whole. The page keeps it a click away.
@@ -709,7 +747,9 @@ pub fn run_detail(id: Option<&str>) -> Result<RunDetail, OttoError> {
     };
     let state = read_run(&id)?;
     let dir = crate::paths::run_dir(&id)?;
-    let running = LockLiveness.probe(&id).is_busy();
+    let busy = LockLiveness.probe(&id).is_busy();
+    let chat_open = chat_open_since(&id, busy);
+    let running = busy && chat_open.is_none();
     let short = short_id(&id);
     let blocked_explanation = (state.status == Status::Blocked).then(|| blocked_explanation(&state, &short));
     // A finished run's question is not offered: answering it is refused (`pending_gate`).
@@ -733,7 +773,7 @@ pub fn run_detail(id: Option<&str>) -> Result<RunDetail, OttoError> {
     let wake_cost = wake_cost(&dir);
     let todo = crate::todo::read(&dir);
     let question_title = gate.as_ref().map(|g| question_title_of(&g.question, &g.slug));
-    let glance =
+    let mut glance =
         crate::story::glance(
             &state,
             running,
@@ -741,6 +781,10 @@ pub fn run_detail(id: Option<&str>) -> Result<RunDetail, OttoError> {
             question_title.as_deref(),
             handoff.as_deref().and_then(where_this_is).as_deref(),
         );
+    let mut waiting_on = blocking(&state, running);
+    if let Some(since) = chat_open {
+        chat_holds(&state, &mut glance, &mut waiting_on, since);
+    }
     let messages = crate::messages::history(&dir)
         .into_iter()
         .take(MESSAGES_SHOWN)
@@ -759,7 +803,7 @@ pub fn run_detail(id: Option<&str>) -> Result<RunDetail, OttoError> {
         activity: activity(&dir, ACTIVITY_SHOWN),
         needs: handoff.as_deref().and_then(needs),
         last_run: last_run(&dir, &state),
-        blocking: blocking(&state, running),
+        blocking: waiting_on,
         workdir: workdir_view(&state),
         chat_edits: crate::chat_edits::read(&state.id).iter().map(|d| crate::changes::home_relative(&d.to_string_lossy())).collect(),
         usage: run_usage(&dir),
@@ -771,6 +815,7 @@ pub fn run_detail(id: Option<&str>) -> Result<RunDetail, OttoError> {
         status_label: status_label(&state),
         wraps_kind: crate::state::commands::kind_str(state.wraps.kind),
         running,
+        chat_open,
         blocked_explanation,
         gate,
         handoff,
@@ -1546,7 +1591,14 @@ pub struct NoteOutcome {
 }
 
 /// Why a wake cannot be started for a note right now, or `None` when one can.
+///
+/// A chat that may edit holds the lock while it is open, and the person asked for a wake now: so
+/// it is asked for, and the chat starts it as it ends (`chat::wake_when_ended`).
 pub fn why_not_wake_for_note(state: &RunState, running: bool) -> Option<String> {
+    if running && crate::liveness::held_by_chat(&state.id) {
+        crate::chat::wake_when_ended(&state.id);
+        return Some("a chat is open; a wake starts to read it when the chat ends".to_string());
+    }
     if running {
         return Some("a wake is already running".to_string());
     }
@@ -1559,7 +1611,9 @@ pub fn why_not_wake_for_note(state: &RunState, running: bool) -> Option<String> 
 /// When the wakes will see a note just added, said plainly — a note is easy to mistake for an
 /// answer, and one sitting unread behind an open gate should not be a surprise.
 pub fn note_delivery(state: &RunState, running: bool, standing: bool) -> String {
-    let next = if running {
+    let next = if running && crate::liveness::held_by_chat(&state.id) {
+        "a chat is open, so the next wake reads it, after the chat".to_string()
+    } else if running {
         "the wake running now won't see it; the next one will".to_string()
     } else if let Some(gate) = &state.gate {
         format!("gate {} is open, so it reaches the wake after you answer it — a note is not an answer", gate.id)
@@ -1580,7 +1634,9 @@ pub fn note_delivery(state: &RunState, running: bool, standing: bool) -> String 
 /// `note_delivery` for the web page, where a wake is "a run" and a gate "its question" — the
 /// terminal keeps otto's words, which its other commands use.
 pub fn note_delivery_plain(state: &RunState, running: bool, standing: bool) -> String {
-    let next = if running {
+    let next = if running && crate::liveness::held_by_chat(&state.id) {
+        "a chat is open, so it reads it the next time it runs, after the chat".to_string()
+    } else if running {
         "it's busy now, so the next run reads it".to_string()
     } else if state.gate.is_some() {
         "it reads it after you answer its question — a note isn't an answer".to_string()
@@ -2060,7 +2116,7 @@ pub(crate) fn wake_to_act(id: &str, look: crate::state::Look, cause: WakeCause) 
     }
     let busy = LockLiveness.probe(id).is_busy();
     if let Some(why) = why_not_wake_for_note(&state, busy) {
-        let again = busy && crate::state::ask_again(id, look).is_ok();
+        let again = busy && !crate::liveness::held_by_chat(id) && crate::state::ask_again(id, look).is_ok();
         return (None, Some(format!("{label}: {why}{}", if again { "; it looks again when that one finishes" } else { "" })));
     }
     match start_wake(id, Caller::Background.strategy(state.launcher.detach), None, cause) {

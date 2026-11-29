@@ -70,6 +70,9 @@ project's notes. That is the one exception to changing nothing, and it is narrow
 - **Nothing else changes.** Edits anywhere else are refused, and so is anything under `.git`; no
   commits, no pushes. How the run should work differently is still a note (below), and its own
   record is still `otto state`'s, which a chat can't write.
+- **The run's wakes wait while you are open,** so nothing else changes the folder under you. A
+  note left with `--now` is read by a wake that starts when the chat ends; say so if the person
+  asks for one.
 
 ## When the person decides something
 

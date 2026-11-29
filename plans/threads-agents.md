@@ -1,6 +1,6 @@
 # Plan: threads as otto agents, and chats that can record
 
-**Status:** steps 1 and 2 built, 8 and 9 checked (2026-11-28). Built interactively, outside `otto-driver`; `plans/v3.md` carries on beside it.
+**Status:** steps 1–3 built, 8 and 9 checked (2026-11-28). Built interactively, outside `otto-driver`; `plans/v3.md` carries on beside it.
 **Written:** 2026-11-28, against `bfb3a32`. Line references go stale, so check them against the code.
 
 ## What and why
@@ -78,6 +78,12 @@ first (`revoke(2)`), as closing a window does — the page's End chat ended a re
   note; say what you changed. The opening message names the folder.
 
 ### 3. A chat that may edit holds the run's wake lock — S/M
+
+**Built (2026-11-28).** As below, with: the holder record's `chat: true` is how poke, `otto ls`,
+`otto show` and the page tell a chat's hold from a wake's (`running` false, `chatOpen` its start, the
+glance "A chat is open… its wakes wait"); poke skips such a run and never kills it. A `--now` note
+refused for the chat leaves `wake-after-chat`, and the chat starts that wake itself as it ends — not
+poke. A second chat that may edit is refused, pointing at `--read-only`. `chat-started` names `edits`.
 
 - `otto chat` takes the wake lock (`liveness::WakeLock::acquire`) for its whole life when the run
   has a folder; `wake-holder.json` says it is a chat. Poke already skips a run whose lock is taken,

@@ -122,6 +122,12 @@ pub fn decide(
     }
 
     if liveness.probe(&run_id).is_busy() {
+        // A chat that may edit holds the lock while it is open. Its wake is due after it, and a
+        // wake on record past its deadline is not the one holding anything: killing would kill
+        // the chat.
+        if crate::liveness::held_by_chat(&run_id) {
+            return Decision::base(&run_id, Action::Skip, "a chat is open; its wake waits until it ends".to_string());
+        }
         if let Some(wake) = &state.wake {
             // The wake on record has finished, so its deadline says nothing about whoever holds
             // the lock: a new wake takes it before recording itself. Killing now would kill that.
@@ -1624,6 +1630,36 @@ mod tests {
         assert!(!after.facts.contains_key("spawnAttempts"), "control state must be out of the wake's reach");
     }
 
+    /// A chat that may edit holds the lock while it is open. A wake on record past its deadline is
+    /// then not what holds it, and poke must neither kill nor start anything: the chat is the
+    /// person's, and the wake that is due runs after it.
+    #[test]
+    fn a_lock_a_chat_holds_is_waited_for_never_killed() {
+        let _h = crate::paths::test_support::TempHome::new();
+        crate::state::commands::test_init("p-chat", "a goal").unwrap();
+        let dir = crate::paths::run_dir("p-chat").unwrap();
+        let record = crate::liveness::Holder { chat: true, ..holder(4242, None) };
+        std::fs::write(dir.join(crate::liveness::HOLDER_FILE), serde_json::to_string(&record).unwrap()).unwrap();
+        let mut state = base_state("p-chat");
+        state.status = Status::Running;
+        state.wake = Some(wake_with(1, at(now() - Duration::hours(1)), 999999));
+        let mut exec = FakeExec::new();
+        let decisions = pass_once(
+            &[RunEntry::Readable(state)],
+            now(),
+            &FakeLiveness::with_running(&["p-chat"]),
+            &mut exec,
+            MAX_STARTS,
+            GRACE_MINUTES,
+            false,
+            MAX_SPAWN_ATTEMPTS,
+            DEADLINE_GRACE_MINUTES,
+        );
+        assert_eq!(decisions[0].action, Action::Skip);
+        assert!(decisions[0].reason.contains("chat is open"), "{}", decisions[0].reason);
+        assert!(exec.calls.borrow().is_empty(), "nothing signalled");
+    }
+
     /// A killed wake cannot record its own failure, so poke does it — and must leave the run
     /// somewhere something will come back to.
     #[test]
@@ -1682,7 +1718,7 @@ mod tests {
     }
 
     fn holder(pid: u32, wake: Option<u32>) -> crate::liveness::Holder {
-        crate::liveness::Holder { pid, wake, at: at(now() - Duration::hours(2)) }
+        crate::liveness::Holder { pid, wake, at: at(now() - Duration::hours(2)), chat: false }
     }
 
     #[test]

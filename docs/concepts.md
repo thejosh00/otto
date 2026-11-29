@@ -288,6 +288,13 @@ that is working. It can't do the run's work either, because a change made there 
 know about — no lock, no handoff, no approval on record. Edit and Write are refused, every other tool
 but otto's own reads (`otto show`, `otto logs`…) asks you first, and `otto state` refuses its writes.
 
+**Except in a folder you name.** `otto chat-edits 7 ~/notes/thread` lets run 7's chats edit that
+folder, for what you tell them to record there; edits anywhere else are still refused. Such a chat
+holds the run's wake lock while it is open, so no wake works on those files beside it: `otto ls`
+says a chat is open, and a wake that falls due, or that a `--now` note asks for, starts when the chat
+ends. If a wake is already working when you open the chat, it only reads. `otto chat 7 --read-only`
+only asks, and holds nothing back.
+
 **What you decide leaves as a note.** When the conversation lands on something the run should do
 differently, the chat drafts a [note](#notes) for a wake that wasn't there, and leaves it with `otto
 note` once you say so — `--now` to act on it now. A note is the only way a chat reaches the run. If a

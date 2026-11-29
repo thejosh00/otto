@@ -549,6 +549,9 @@ Options:
       --about <WHAT>
           What the person is looking at as they ask — a work item, a change, an inbox item — so that "this" in a question has an answer. The web page's chat panel passes the page it opened on
 
+      --read-only
+          Only ask: edit nothing, even where the person has said its chats may (`otto chat-edits`), and so hold nothing back — its wakes run as usual while it is open
+
       --dry-run
           Print the command the chat would run, and start nothing
 

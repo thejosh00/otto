@@ -1873,7 +1873,7 @@ function runView(id, opened) {
     if (head.dataset.editing) return; // a rename is being typed; a refresh must not eat it
     if (head.querySelector(".menu:not([hidden])")) return; // nor a menu someone has open
     const s = d.state;
-    const key = JSON.stringify([d.name, d.glance, d.running, s.status, s.paused, s.gate && s.gate.id, s.nextWakeAt,
+    const key = JSON.stringify([d.name, d.glance, d.running, d.chatOpen, s.status, s.paused, s.gate && s.gate.id, s.nextWakeAt,
       d.lastRun && d.lastRun.at, s.goal, s.policy.periodMinutes, s.policy.periodAt, s.policy.periodDays, Math.floor(Date.now() / 60000)]);
     if (key === shownHead) return;
     shownHead = key;
@@ -1885,8 +1885,9 @@ function runView(id, opened) {
         ? h("button.small", { onclick: (e) => resume(e.currentTarget, "The pause is lifted") }, "Resume")
         : pauseControl(s.id, refresh));
       controls.append(h("button.small", {
-        disabled: d.running || !!s.gate,
-        title: d.running ? "It's running now" : s.gate ? "It's waiting on your answer" : "Start a run now, outside its schedule",
+        disabled: d.running || !!d.chatOpen || !!s.gate,
+        title: d.running ? "It's running now" : d.chatOpen ? "A chat that can edit its files is open; it runs after the chat ends"
+          : s.gate ? "It's waiting on your answer" : "Start a run now, outside its schedule",
         onclick: (e) => busy(e.currentTarget, async () => {
           const r = await api(path + "/wake", {});
           toast(r.note || "Running now");
