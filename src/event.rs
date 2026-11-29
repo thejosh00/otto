@@ -34,7 +34,7 @@ pub const OTTO_EVENTS: &[&str] = &[
     "check-set", "renamed", "renumbered", "period-set", "policy-set", "check-cleared", "notified", "message-sent",
     "message-done", "paused", "unpaused", "start-failed", "handoff-refused", "output-published", "output-state",
     "stages-set", "done-claimed", "done-verified", "done-reopened", "feedback-sent", "feedback-assigned", "waiting",
-    "wait-overdue", "chat-started", "chat-ended", "chat-undone", "change-submitted", "change-moved",
+    "wait-overdue", "chat-started", "chat-ended", "chat-undone", "change-submitted", "change-moved", "guide-read",
 ];
 
 /// What started a wake, as `wake-started` records it. It crosses a process boundary: whoever starts
@@ -240,6 +240,12 @@ pub enum Event {
         /// guess.
         #[serde(skip_serializing_if = "Option::is_none")]
         cause: Option<WakeCause>,
+        /// `policy.harness` when it started (`all` or `auto`), and the modules its harness held.
+        /// Absent before plan v3 item 3.3.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        harness: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        modules: Option<Vec<String>>,
     },
     WakeSpent {
         turns: u64,

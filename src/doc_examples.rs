@@ -220,7 +220,7 @@ fn one_of_each_event() -> Vec<crate::event::Event> {
         TimerArmed { next_wake_at: at, note: some(), cause: Some(crate::event::WakeCause::AskedMidWake) },
         Tick { ticks_without_progress: 0, note: some() },
         NoopTick { ticks_without_progress: 0, note: some() },
-        WakeStarted { wake: 1, deadline_at: at, launcher: s(), session: some(), cause: Some(crate::event::WakeCause::Period) },
+        WakeStarted { wake: 1, deadline_at: at, launcher: s(), session: some(), cause: Some(crate::event::WakeCause::Period), harness: some(), modules: Some(vec![s()]) },
         WakeSpent { turns: 0, spent_wakes: 0, spent_tokens: 0, input_tokens: 0, output_tokens: 0, cache_read: 0, cache_creation: 0, tool_errors: 0 },
         UsageUnavailable { note: s() },
         SandboxRefused { why: "no sandbox record for run 12".into() },

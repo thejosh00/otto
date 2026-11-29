@@ -1420,7 +1420,12 @@ pub fn set_policy(id: &str, pairs: &[String]) -> Result<PolicySetOutcome, OttoEr
             if known.contains(key) && policy.extra.remove(key).is_some() {
                 return Err(OttoError::usage(format!("{key}={value} — {key} takes {}", type_of(&before[key]))));
             }
-            previous.insert(key.clone(), before.get(key).cloned().unwrap_or(serde_json::Value::Null));
+            crate::state::refuse_bad_harness(&policy)?;
+            let was = match key.as_str() {
+                "harness" => serde_json::Value::String(state.policy.harness.as_str().to_string()),
+                _ => before.get(key).cloned().unwrap_or(serde_json::Value::Null),
+            };
+            previous.insert(key.clone(), was);
         }
         state.policy = policy;
         wake_running = state.wake.as_ref().is_some_and(|w| w.outcome.is_none());

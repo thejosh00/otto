@@ -25,6 +25,7 @@
 pub mod contract;
 pub mod launcher;
 pub mod prompt;
+pub mod select;
 pub mod transcript;
 
 use crate::clock::Timestamp;
@@ -128,7 +129,7 @@ pub fn dry_run_line(argv: &[String]) -> String {
     let shown: Vec<String> = argv
         .iter()
         .map(|a| {
-            if a.as_str() == prompt::HARNESS.as_str() || a == crate::chat::HARNESS {
+            if prompt::is_harness(a) || a == crate::chat::HARNESS {
                 format!("<harness: {} bytes>", a.len())
             } else {
                 a.clone()
@@ -286,7 +287,10 @@ fn run_one_wake(args: &WakeArgs, exec: &mut dyn Exec) -> Result<(), OttoError> {
 
     let argv = launcher::argv(&state, &launcher, &prompt, &session);
 
+    let modules = select::modules_for(&state);
+    let module_list: Vec<String> = modules.iter().map(|m| m.to_string()).collect();
     if args.dry_run {
+        println!("harness: {} — modules: {}", state.policy.harness.as_str(), if module_list.is_empty() { "none (core only)".to_string() } else { module_list.join(", ") });
         println!("{}", dry_run_line(&argv));
         return Ok(());
     }
@@ -353,6 +357,8 @@ fn run_one_wake(args: &WakeArgs, exec: &mut dyn Exec) -> Result<(), OttoError> {
                 launcher: launcher_name.clone(),
                 session: Some(session.clone()),
                 cause: args.cause,
+                harness: Some(state.policy.harness.as_str().to_string()),
+                modules: Some(module_list.clone()),
             },
         )
     })?;

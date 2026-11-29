@@ -672,9 +672,44 @@ pub struct Policy {
     /// How many times a check may send a done claim back before the run stops and asks the person.
     #[serde(rename = "maxDoneReopens", default = "default_max_done_reopens")]
     pub max_done_reopens: u32,
+    /// Which harness modules a wake is given: `all` (absent: every one, the pinned text) or `auto`
+    /// (the core plus those the run has used — `wake::select`).
+    #[serde(default, skip_serializing_if = "HarnessPolicy::is_all")]
+    pub harness: HarnessPolicy,
     /// Anything `--policy` set that isn't one of the fields above.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+/// `policy.harness`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HarnessPolicy {
+    #[default]
+    All,
+    Auto,
+}
+
+impl HarnessPolicy {
+    pub fn is_all(&self) -> bool {
+        *self == HarnessPolicy::All
+    }
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            HarnessPolicy::All => "all",
+            HarnessPolicy::Auto => "auto",
+        }
+    }
+}
+
+/// Refuses a `harness=` that `Policy::set` couldn't take (it is left in `extra`), naming the two
+/// values it takes — at `otto run --policy` as at `otto policy`, unlike other keys, since a
+/// mistyped harness would otherwise silently give every module.
+pub fn refuse_bad_harness(policy: &Policy) -> Result<(), crate::error::OttoError> {
+    match policy.extra.get("harness") {
+        Some(value) => Err(crate::error::OttoError::usage(format!("harness={value} — harness takes all or auto"))),
+        None => Ok(()),
+    }
 }
 
 impl Default for Policy {
@@ -693,6 +728,7 @@ impl Default for Policy {
             period_hours: None,
             verify_done: default_verify_done(),
             max_done_reopens: default_max_done_reopens(),
+            harness: HarnessPolicy::All,
             extra: Map::new(),
         }
     }
@@ -776,6 +812,19 @@ impl Policy {
             "maxDoneReopens" => match value.as_u64() {
                 Some(n) => self.max_done_reopens = n as u32,
                 None => {
+                    self.extra.insert(key, value);
+                }
+            },
+            "harness" => match value.as_str() {
+                Some("all") => {
+                    self.harness = HarnessPolicy::All;
+                    self.extra.remove("harness");
+                }
+                Some("auto") => {
+                    self.harness = HarnessPolicy::Auto;
+                    self.extra.remove("harness");
+                }
+                _ => {
                     self.extra.insert(key, value);
                 }
             },

@@ -327,6 +327,7 @@ pub fn plan_run(args: &InitArgs) -> Result<PlannedRun, OttoError> {
     for (k, v) in parse_kv(&args.policy, "--policy")? {
         policy.set(k, v);
     }
+    super::refuse_bad_harness(&policy)?;
     // After `--policy`, so the dedicated flag wins over a `periodMinutes=` said the long way.
     if let Some(period) = &args.period {
         policy.period_minutes = match crate::clock::parse_age(period) {
@@ -2611,6 +2612,21 @@ mod tests {
     }
 }
 
+/// `guide-read`, best effort: only for a run that exists, and nothing said when it can't be written.
+fn record_guide_read(topic: &str) {
+    let Some(id) = std::env::var("OTTO_RUN_ID").ok().filter(|id| !id.is_empty()) else {
+        return;
+    };
+    let Ok(dir) = crate::paths::run_dir(&id) else {
+        return;
+    };
+    let Ok(state) = read_run(&id) else {
+        return;
+    };
+    let wake = state.wake.as_ref().map(|w| w.n).unwrap_or(0);
+    let _ = super::journal(&dir, "guide-read", serde_json::json!({"topic": topic, "wake": wake}));
+}
+
 #[derive(clap::Args, Debug)]
 pub struct GuideArgs {
     /// The topic to print: one of those `otto state guide` lists
@@ -2618,14 +2634,19 @@ pub struct GuideArgs {
 }
 
 /// A part of the wake procedure, printed exactly as a wake is given it; with no topic, the topics.
-/// Reads only the text compiled in: no run, nothing written.
+/// Reads only the text compiled in. Inside a run (`OTTO_RUN_ID` naming one that exists) a topic read
+/// is journalled as `guide-read` {topic, wake}, which `wake::select` reads for the two-reads rule;
+/// outside one nothing is written, and a journal that can't be written never fails the guide.
 pub fn guide(args: GuideArgs) -> Result<(), OttoError> {
     use crate::wake::prompt::{guide, TOPICS};
     let listing = || TOPICS.iter().map(|(name, covers)| format!("{name} — {covers}\n")).collect::<String>();
     match args.topic {
         None => print!("{}", listing()),
         Some(topic) => match guide(&topic) {
-            Some(text) => print!("{text}"),
+            Some(text) => {
+                print!("{text}");
+                record_guide_read(&topic);
+            }
             None => return Err(OttoError::usage(format!("no guide topic {topic:?}; the topics are:\n{}", listing().trim_end()))),
         },
     }

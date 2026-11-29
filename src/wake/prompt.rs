@@ -77,27 +77,64 @@ pub fn index() -> String {
 const INDEX: &str = "index";
 
 /// The operating procedure every wake is given: the core with every module in its place.
-/// Embedded, not read from disk — see above.
+/// Embedded, not read from disk — see above. What an `all` run gets, byte for byte.
 pub static HARNESS: std::sync::LazyLock<String> = std::sync::LazyLock::new(compose);
 
 /// The core, each marker line replaced by its module file's text, in the core's order.
 fn compose() -> String {
+    compose_from(None)
+}
+
+/// The harness for a run on `policy.harness = auto`: the core with only `modules` in their places.
+/// A left-out module's marker line vanishes; the index still lists every topic, and one line under
+/// it says which are given in full and that the rest are an `otto state guide` away.
+pub fn compose_selected(modules: &std::collections::BTreeSet<&str>) -> String {
+    compose_from(Some(modules))
+}
+
+/// The line under the index that an `auto` wake is given, saying what it has and what it lacks.
+pub fn selected_line(modules: &std::collections::BTreeSet<&str>) -> String {
+    let given: Vec<String> = TOPICS.iter().filter(|t| modules.contains(t.0)).map(|t| format!("`{}`", t.0)).collect();
+    let all = TOPICS.iter().all(|t| modules.contains(t.0));
+    match (given.is_empty(), all) {
+        (_, true) => "\nThis wake is given every topic in full below.\n".to_string(),
+        (true, _) => "\nThis wake is given none of these topics in full below: each is an `otto state guide <topic>` away.\n".to_string(),
+        _ => format!(
+            "\nThis wake is given {} in full below; the rest are an `otto state guide <topic>` away.\n",
+            given.join(", ")
+        ),
+    }
+}
+
+fn compose_from(only: Option<&std::collections::BTreeSet<&str>>) -> String {
     let mut out = String::with_capacity(CORE.len() + MODULES.iter().map(|m| m.2.len()).sum::<usize>());
     for line in CORE.split_inclusive('\n') {
         match marker(line) {
-            Some(INDEX) => out.push_str(&index()),
+            Some(INDEX) => {
+                out.push_str(&index());
+                if let Some(modules) = only {
+                    out.push_str(&selected_line(modules));
+                }
+            }
             Some(file) => {
-                let text = MODULES
+                let module = MODULES
                     .iter()
                     .find(|m| m.1 == file)
-                    .unwrap_or_else(|| panic!("harness/wake/core.md marks {file:?}, which isn't a module"))
-                    .2;
-                out.push_str(text);
+                    .unwrap_or_else(|| panic!("harness/wake/core.md marks {file:?}, which isn't a module"));
+                if only.is_none_or(|set| set.contains(module.0)) {
+                    out.push_str(module.2);
+                }
             }
             None => out.push_str(line),
         }
     }
     out
+}
+
+/// Whether an argument is a composed wake harness, all or a selection — for showing it as a length.
+pub fn is_harness(arg: &str) -> bool {
+    let head = CORE.split_inclusive('\n').next().unwrap_or(CORE);
+    arg.len() > head.len() && arg.starts_with(head) && arg.contains("## Guides\n")
 }
 
 fn marker(line: &str) -> Option<&str> {

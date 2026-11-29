@@ -69,7 +69,7 @@ fn claude_tail(state: &RunState, session_id: &str) -> Vec<String> {
         "--permission-mode".to_string(),
         state.permission.mode.as_claude_arg().to_string(),
         "--append-system-prompt".to_string(),
-        super::prompt::HARNESS.to_string(),
+        super::select::harness_for(state),
     ];
     if !state.permission.allowed_tools.is_empty() {
         argv.push("--allowed-tools".to_string());
