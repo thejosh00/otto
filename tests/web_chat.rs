@@ -318,3 +318,48 @@ async fn a_chat_that_may_edit_holds_back_the_runs_wakes_until_it_ends() {
     assert!(journal.find("\"chat-ended\"").unwrap() < journal.find("\"wake-started\"").unwrap(), "{journal}");
     assert!(server.stop().success());
 }
+
+/// What a chat that may edit changed is written down as it ends — on `chat-ended`, and as a diff —
+/// and `otto chat undo` puts it back, but not while a chat is open, and not from a chat.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_chat_changed_is_on_record_and_can_be_put_back() {
+    let s = Scratch::new();
+    let id = s.run("recorded");
+    let folder = s.root.join("repo/thread");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("log.md"), "- met Priya\n").unwrap();
+    let set = s.command(&["chat-edits", &id, folder.to_str().unwrap()]).output().unwrap();
+    assert!(set.status.success(), "{}", String::from_utf8_lossy(&set.stderr));
+    let (mut server, port) = s.serve();
+
+    let mut page = open(port, &format!("/api/runs/{id}/chat"), &ours(port)).await.unwrap();
+    until(&mut page, "stub-ready").await;
+    // The chat's edits, as claude's Edit and Write would leave them.
+    std::fs::write(folder.join("log.md"), "- met Priya\n- going with option B\n").unwrap();
+    std::fs::write(folder.join("decisions.md"), "option B\n").unwrap();
+    let early = s.command(&["chat", "undo", &id]).output().unwrap();
+    assert_eq!(early.status.code(), Some(2), "{}", String::from_utf8_lossy(&early.stderr));
+    assert!(String::from_utf8_lossy(&early.stderr).contains("undo once it has ended"), "{}", String::from_utf8_lossy(&early.stderr));
+
+    post(port, &format!("/api/runs/{id}/chat/end"));
+    ended(&mut page).await;
+    let journal = s.journal(&id);
+    let end: serde_json::Value = serde_json::from_str(journal.lines().find(|l| l.contains("\"chat-ended\"")).unwrap()).unwrap();
+    assert_eq!(end["chat"], 1, "{end}");
+    let changed: Vec<&str> = end["changed"].as_array().unwrap().iter().map(|c| c.as_str().unwrap()).collect();
+    assert_eq!(changed.len(), 2, "{end}");
+    assert!(changed.iter().any(|c| c.ends_with("thread/log.md")) && changed.iter().any(|c| c.ends_with("thread/decisions.md")), "{end}");
+    let diff = std::fs::read_to_string(s.root.join("home/runs").join(&id).join("chats/1.diff")).unwrap();
+    assert!(diff.contains("+- going with option B") && diff.contains("+option B"), "{diff}");
+
+    let from_chat = s.command(&["chat", "undo", &id]).env("OTTO_CHAT", &id).output().unwrap();
+    assert!(!from_chat.status.success() && String::from_utf8_lossy(&from_chat.stderr).contains("person's to run"));
+    let undo = s.command(&["chat", "undo", &id]).output().unwrap();
+    assert!(undo.status.success(), "{}", String::from_utf8_lossy(&undo.stderr));
+    assert_eq!(std::fs::read_to_string(folder.join("log.md")).unwrap(), "- met Priya\n");
+    assert!(!folder.join("decisions.md").exists());
+    assert!(s.journal(&id).contains("\"chat-undone\""));
+    let again = s.command(&["chat", "undo", &id]).output().unwrap();
+    assert!(!again.status.success(), "nothing left to undo");
+    assert!(server.stop().success());
+}

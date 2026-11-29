@@ -71,9 +71,13 @@ pub const UNATTENDED_NOTE: &str = "Bash(otto note *)";
 const TRANSCRIPTS_LISTED: usize = 10;
 
 #[derive(clap::Args, Debug)]
+#[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
 pub struct ChatArgs {
+    #[command(subcommand)]
+    pub command: Option<ChatCommand>,
     /// The run: its number or name (a unique prefix of the name will do)
-    pub id: String,
+    #[arg(required = true)]
+    pub id: Option<String>,
     /// What to ask first. Without one, the chat opens by saying where the run stands. With no
     /// terminal — from a script, or into a file — it is answered once, and the chat ends
     pub question: Option<String>,
@@ -88,6 +92,19 @@ pub struct ChatArgs {
     /// Print the command the chat would run, and start nothing
     #[arg(long)]
     pub dry_run: bool,
+}
+
+#[derive(clap::Subcommand, Debug)]
+pub enum ChatCommand {
+    /// Put back the files a chat changed in the folders it may edit, as they were before it. Refused
+    /// once one of them has changed since — a wake or another chat has built on it
+    Undo {
+        /// The run: its number or name
+        id: String,
+        /// Which chat, by its number (`chat` on its `chat-ended` line). Without one, the newest that
+        /// changed something and isn't undone
+        chat: Option<u32>,
+    },
 }
 
 /// Beside the wake lock: a wake was asked for — `otto note --now` — while a chat that may edit held
@@ -135,7 +152,10 @@ fn hold(id: &str, edits: &[PathBuf], read_only: bool, dry_run: bool) -> Result<H
 }
 
 pub fn chat(args: ChatArgs) -> Result<(), OttoError> {
-    let id = crate::paths::resolve_run_id(&args.id)?;
+    if let Some(ChatCommand::Undo { id, chat }) = &args.command {
+        return undo(id, *chat);
+    }
+    let id = crate::paths::resolve_run_id(args.id.as_deref().expect("clap requires it without a subcommand"))?;
     let state = crate::state::read_run(&id)?;
     let dir = crate::paths::run_dir(&id)?;
     // A conversation needs a terminal both ways; anything less — a script, `> answer.md` — is one
@@ -183,9 +203,15 @@ pub fn chat(args: ChatArgs) -> Result<(), OttoError> {
         return Ok(());
     }
 
+    // What it may edit is copied first, to tell at its end what it changed (`chat_snapshot`).
+    let snapshot = match held {
+        Hold::Edits(_) => Some(crate::chat_snapshot::take(&dir, &edits, &session)?),
+        _ => None,
+    };
+    let chat_n = snapshot.as_ref().map(|s| s.n());
     crate::state::log_event(
         &id,
-        Event::ChatStarted { session: session.clone(), launcher: launcher_def.name.clone(), edits: edits_shown.clone() },
+        Event::ChatStarted { session: session.clone(), launcher: launcher_def.name.clone(), edits: edits_shown.clone(), chat: chat_n },
     )?;
     if attended {
         let label = crate::paths::label_of(&id);
@@ -202,6 +228,11 @@ pub fn chat(args: ChatArgs) -> Result<(), OttoError> {
     // The session is over whichever way it ended, so its end is journaled before any error is.
     let used = transcript::usage_for(&id, &session);
     let notes = notes_left_since(&dir, started);
+    let compared = snapshot.map(|s| s.end(&dir));
+    let changed = match &compared {
+        Some(Ok(record)) => record.shown_all(),
+        _ => Vec::new(),
+    };
     crate::state::log_event(
         &id,
         Event::ChatEnded {
@@ -212,6 +243,8 @@ pub fn chat(args: ChatArgs) -> Result<(), OttoError> {
             cache_read: used.as_ref().map(|u| u.cache_read),
             cache_creation: used.as_ref().map(|u| u.cache_creation),
             notes: notes.clone(),
+            chat: chat_n,
+            changed: changed.clone(),
         },
     )?;
     // The wakes it held back may run now, and one asked for while it was open starts.
@@ -223,6 +256,16 @@ pub fn chat(args: ChatArgs) -> Result<(), OttoError> {
         _ => None,
     };
     ran?;
+    let short = crate::paths::short_id(&id);
+    match (&compared, chat_n) {
+        (Some(Err(e)), Some(n)) => {
+            let _ = writeln!(std::io::stderr(), "\ncouldn't tell what chat {n} changed: {e}");
+        }
+        (Some(Ok(_)), Some(n)) if !changed.is_empty() => {
+            let _ = writeln!(std::io::stderr(), "\n{}", changed_line(&short, n, &changed, &dir));
+        }
+        _ => {}
+    }
     if attended {
         // The terminal may be gone — a window closed, End chat in the page — and that is no
         // failure: the end is already journaled.
@@ -252,6 +295,41 @@ fn wake_after(id: &str) -> String {
         Ok(_) => format!("waking {label} to read the note you asked it to read now"),
         Err(e) => format!("{label} did not start: {e}"),
     }
+}
+
+/// What a chat that may edit changed, and how to see it or put it back.
+fn changed_line(short: &str, n: u32, changed: &[String], dir: &Path) -> String {
+    format!(
+        "chat {n} changed {}; the diff is {} — `otto chat undo {short} {n}` puts {} back",
+        changed.join(", "),
+        crate::changes::home_relative(&crate::chat_snapshot::diff_path(dir, n).to_string_lossy()),
+        if changed.len() == 1 { "it" } else { "them" }
+    )
+}
+
+/// `otto chat undo`: the person's, with the run's wake lock held so nothing writes the folder
+/// meanwhile, and journaled.
+fn undo(id: &str, chat: Option<u32>) -> Result<(), OttoError> {
+    crate::chat_edits::person_only("otto chat undo", "putting back what a chat changed")?;
+    let id = crate::paths::resolve_run_id(id)?;
+    let dir = crate::paths::run_dir(&id)?;
+    let _lock = crate::liveness::WakeLock::acquire(&id).map_err(|e| {
+        if e.code == 2 {
+            OttoError::conflict(format!("{} — undo once it has ended", e.message))
+        } else {
+            e
+        }
+    })?;
+    let n = match chat {
+        Some(n) => n,
+        None => crate::chat_snapshot::latest_undoable(&dir)
+            .ok_or_else(|| OttoError::usage(format!("no chat about {} changed anything that is still to undo", crate::paths::label_of(&id))))?,
+    };
+    let undone = crate::chat_snapshot::undo(&dir, n)?;
+    let files = undone.record.shown_all();
+    crate::state::log_event(&id, Event::ChatUndone { chat: n, files: files.clone() })?;
+    println!("put back what chat {n} changed, as it was before the chat: {}", files.join(", "));
+    Ok(())
 }
 
 /// The line after a chat: what of it reached the run.

@@ -35,7 +35,8 @@ pub enum Command {
     /// Leave a note for the run, gated or not; its next wake reads it, verbatim.
     Note(crate::human::NoteArgs),
     /// Ask a run about its work, in a conversation. It reads everything the run has done and
-    /// changes none of it: what you decide, it leaves as a note.
+    /// changes none of it, but for any folders you let its chats edit (`otto chat-edits`): what you
+    /// decide, it leaves as a note.
     Chat(crate::chat::ChatArgs),
     /// See or set the folders a run's chats may edit — where what you tell a chat gets recorded.
     /// Yours to set: refused from a wake or a chat.

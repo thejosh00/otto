@@ -134,7 +134,7 @@ pub fn check(dir: &Path) -> Result<PathBuf, OttoError> {
 }
 
 /// Files and bytes under `dir`, `.git` aside, links not followed (a link counts as a file).
-fn size(dir: &Path) -> Result<(usize, u64), OttoError> {
+pub(crate) fn size(dir: &Path) -> Result<(usize, u64), OttoError> {
     let (mut files, mut bytes) = (0usize, 0u64);
     let mut todo = vec![dir.to_path_buf()];
     while let Some(at) = todo.pop() {
@@ -158,11 +158,12 @@ fn size(dir: &Path) -> Result<(usize, u64), OttoError> {
 }
 
 /// Refused from a wake or a chat, before anything is read or written.
-fn person_only() -> Result<(), OttoError> {
+/// `command` and `what` say which, in the refusal.
+pub(crate) fn person_only(command: &str, what: &str) -> Result<(), OttoError> {
     if std::env::var_os("OTTO_RUN_ID").is_some() || std::env::var_os(crate::chat::CHAT_ENV).is_some() {
-        return Err(OttoError::usage(
-            "`otto chat-edits` is the person's to run: what a run's chats may edit is refused from a wake or a chat, and nothing was changed. Ask them to run it",
-        ));
+        return Err(OttoError::usage(format!(
+            "`{command}` is the person's to run: {what} is refused from a wake or a chat, and nothing was changed. Ask them to run it"
+        )));
     }
     Ok(())
 }
@@ -170,7 +171,7 @@ fn person_only() -> Result<(), OttoError> {
 pub fn chat_edits(args: ChatEditsArgs) -> Result<(), OttoError> {
     let changing = args.clear || !args.dirs.is_empty();
     if changing {
-        person_only()?;
+        person_only("otto chat-edits", "what a run's chats may edit")?;
     }
     let id = crate::paths::resolve_run_id(&args.id)?;
     let short = crate::paths::short_id(&id);

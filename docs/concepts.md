@@ -295,6 +295,13 @@ says a chat is open, and a wake that falls due, or that a `--now` note asks for,
 ends. If a wake is already working when you open the chat, it only reads. `otto chat 7 --read-only`
 only asks, and holds nothing back.
 
+Each such chat is numbered. otto copies the folder (`.git` aside) as the chat opens and compares as
+it ends: `chat-ended` lists the files it changed, and the diff is `chats/<n>.diff` in the run
+directory. `otto chat undo 7` puts those files back as they were before the newest chat that changed
+something (`otto chat undo 7 3` for chat 3) — refused once any of them has changed since, because a
+wake or another chat has built on it. The newest 20 chats' copies are kept; older ones keep their
+diff but can no longer be undone.
+
 **What you decide leaves as a note.** When the conversation lands on something the run should do
 differently, the chat drafts a [note](#notes) for a wake that wasn't there, and leaves it with `otto
 note` once you say so — `--now` to act on it now. A note is the only way a chat reaches the run. If a

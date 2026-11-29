@@ -3252,6 +3252,8 @@ mod tests {
                     cache_read: usage,
                     cache_creation: usage,
                     notes: vec![],
+                    chat: None,
+                    changed: vec![],
                 },
             )
             .unwrap();

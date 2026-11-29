@@ -34,7 +34,7 @@ pub const OTTO_EVENTS: &[&str] = &[
     "check-set", "renamed", "renumbered", "period-set", "policy-set", "check-cleared", "notified", "message-sent",
     "message-done", "paused", "unpaused", "start-failed", "handoff-refused", "output-published", "output-state",
     "stages-set", "done-claimed", "done-verified", "done-reopened", "feedback-sent", "feedback-assigned", "waiting",
-    "wait-overdue", "chat-started", "chat-ended", "change-submitted", "change-moved",
+    "wait-overdue", "chat-started", "chat-ended", "chat-undone", "change-submitted", "change-moved",
 ];
 
 /// What started a wake, as `wake-started` records it. It crosses a process boundary: whoever starts
@@ -604,6 +604,9 @@ pub enum Event {
         launcher: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         edits: Vec<String>,
+        /// The chat's number under `chats/`, where its folders' copy is: present when it may edit.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chat: Option<u32>,
     },
     /// The chat ended. What it used, read from its transcript the way a wake's is — absent when
     /// that can't be read — and the notes left while it was open.
@@ -621,6 +624,17 @@ pub enum Event {
         cache_creation: Option<u64>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         notes: Vec<String>,
+        /// As on `chat-started`, for a chat that may edit.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chat: Option<u32>,
+        /// The files it changed, as a person writes them; the diff is `chats/<chat>.diff`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        changed: Vec<String>,
+    },
+    /// The person put back what a chat changed (`otto chat undo`).
+    ChatUndone {
+        chat: u32,
+        files: Vec<String>,
     },
 }
 

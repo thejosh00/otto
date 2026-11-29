@@ -279,7 +279,7 @@ fn one_of_each_event() -> Vec<crate::event::Event> {
         OutputPublished { output: s(), version: 1, title: s(), stage: some(), file: some(), link: some() },
         OutputState { output: s(), state: crate::outputs::OutputState::Done, by: s(), note: some() },
         StagesSet { stages: vec![s()] },
-        ChatStarted { session: s(), launcher: s(), edits: vec!["~/workspace/threads/srx".to_string()] },
+        ChatStarted { session: s(), launcher: s(), edits: vec!["~/workspace/threads/srx".to_string()], chat: Some(1) },
         ChatEnded {
             session: s(),
             turns: Some(1),
@@ -288,7 +288,10 @@ fn one_of_each_event() -> Vec<crate::event::Event> {
             cache_read: Some(1),
             cache_creation: Some(1),
             notes: vec![s()],
+            chat: Some(1),
+            changed: vec![s()],
         },
+        ChatUndone { chat: 1, files: vec![s()] },
         ChangeSubmitted { change: 1, version: 1, title: s(), sha: s(), branch: s() },
         ChangeMoved { change: 1, state: crate::changes::ChangeState::Landed, by: s(), what: s() },
     ];
@@ -306,7 +309,7 @@ fn one_of_each_event() -> Vec<crate::event::Event> {
             | PeriodSet { .. } | PolicySet { .. } | Renamed { .. } | Renumbered { .. } | CheckCleared { .. }
             | Notified { .. } | MessageSent { .. } | MessageDone { .. } | Paused { .. } | Unpaused { .. }
             | StartFailed { .. } | HandoffRefused { .. } | OutputPublished { .. } | OutputState { .. }
-            | StagesSet { .. } | ChatStarted { .. } | ChatEnded { .. } | ChangeSubmitted { .. } | ChangeMoved { .. }
+            | StagesSet { .. } | ChatStarted { .. } | ChatEnded { .. } | ChatUndone { .. } | ChangeSubmitted { .. } | ChangeMoved { .. }
             | LiveTestsRequested { .. } | LiveTestsFinished { .. } => {}
         }
     }

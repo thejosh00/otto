@@ -1,6 +1,6 @@
 # Plan: threads as otto agents, and chats that can record
 
-**Status:** steps 1–3 built, 8 and 9 checked (2026-11-28). Built interactively, outside `otto-driver`; `plans/v3.md` carries on beside it.
+**Status:** steps 1–4 built, 8 and 9 checked (2026-11-28). Built interactively, outside `otto-driver`; `plans/v3.md` carries on beside it.
 **Written:** 2026-11-28, against `bfb3a32`. Line references go stale, so check them against the code.
 
 ## What and why
@@ -96,6 +96,12 @@ poke. A second chat that may edit is refused, pointing at `--read-only`. `chat-s
 - `otto chat --read-only` for a chat that only asks, and so holds nothing.
 
 ### 4. Snapshot, diff and undo — M
+
+**Built (2026-11-28)** in `src/chat_snapshot.rs`. Per chat: `chats/<n>/before/<i>/` per folder,
+`chats/<n>/chat.json` (folders, changed files, each one's hash as left, `undoneAt`), `chats/<n>.diff`
+from the system `diff -u`. Undo puts back only the changed files, under the wake lock, person only,
+journaled as `chat-undone`. `chat-started`/`chat-ended` carry `chat: n`; `chat-ended` has `changed`.
+A folder grown past the bound since it was named refuses the chat, pointing at `--read-only`.
 
 - At the start: the folder (not `.git`) copied to `runs/<id>/chats/<n>/before/`.
 - At the end: the files that changed, a unified diff at `runs/<id>/chats/<n>.diff`, and a hash of

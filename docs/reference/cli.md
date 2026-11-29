@@ -534,9 +534,14 @@ Options:
 ## `otto chat`
 
 ```text
-Ask a run about its work, in a conversation. It reads everything the run has done and changes none of it: what you decide, it leaves as a note
+Ask a run about its work, in a conversation. It reads everything the run has done and changes none of it, but for any folders you let its chats edit (`otto chat-edits`): what you decide, it leaves as a note
 
 Usage: otto chat [OPTIONS] <ID> [QUESTION]
+       otto chat <COMMAND>
+
+Commands:
+  undo  Put back the files a chat changed in the folders it may edit, as they were before it. Refused once one of them has changed since — a wake or another chat has built on it
+  help  Print this message or the help of the given subcommand(s)
 
 Arguments:
   <ID>
@@ -555,6 +560,25 @@ Options:
       --dry-run
           Print the command the chat would run, and start nothing
 
+  -h, --help
+          Print help
+```
+
+### `otto chat undo`
+
+```text
+Put back the files a chat changed in the folders it may edit, as they were before it. Refused once one of them has changed since — a wake or another chat has built on it
+
+Usage: otto chat undo <ID> [CHAT]
+
+Arguments:
+  <ID>
+          The run: its number or name
+
+  [CHAT]
+          Which chat, by its number (`chat` on its `chat-ended` line). Without one, the newest that changed something and isn't undone
+
+Options:
   -h, --help
           Print help
 ```

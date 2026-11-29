@@ -3,6 +3,7 @@ mod approvals;
 mod changes;
 mod chat;
 mod chat_edits;
+mod chat_snapshot;
 mod check_history;
 mod cleanup;
 mod cli;
