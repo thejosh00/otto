@@ -1,0 +1,29 @@
+# Which live tests to run when a file a model reads changes: test/live.sh --changed reads this.
+#
+# One line per file: its path from the repository root, then the live tests (tests/<name>.rs) that
+# exercise its text. A lone "-" says, on purpose, that no live test covers it yet: a change to it
+# selects nothing and says so. A file a model reads (anything under harness/, workflows/ or skills/)
+# with no line here runs the whole routine set instead, and says why; so do new ones until they're
+# placed. tests/live_map.rs fails when a harness file has no line or a line names a test that
+# doesn't exist.
+#
+# Where the plan's table (plans/v3.md, Phase 3, "Design") put a test elsewhere: live_wait sits with
+# the core, because the text it tests ("Waiting", --give-up-after) is the core's, not check-scripts'.
+#
+# Not here, being about no file a model reads: live_tmux, live_revive, live_land_* (except
+# live_land_tests, the plan's), live_sandbox*, live_tests_outside, live_feedback_pair,
+# live_feedback_done, live_assign, live_driver_blocked (otto's own command output, not harness text).
+# workflows/*.md have no line, so a change to one runs the routine set.
+
+harness/wake/core.md                live_gate live_note live_background live_feedback live_wait live_guide live_guide_auto
+harness/wake/changes.md             live_changes live_land_tests live_change_summary live_change_answer live_long_summary live_note_relayed
+harness/wake/changes-repo-locks.md  live_changes live_land_tests live_change_summary
+harness/wake/check-scripts.md       live_check_sandboxed
+harness/wake/checking-done.md       live_verify
+harness/wake/outputs.md             live_outputs live_summary_added live_guide_auto
+harness/wake/messages.md            live_message
+harness/wake/todo.md                live_todo
+harness/wake/skill-files.md         -
+harness/chat.md                     live_chat live_chat_edits
+skills/witness/SKILL.md             live_witness
+skills/manage-pr/SKILL.md           -

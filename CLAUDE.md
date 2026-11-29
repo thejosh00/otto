@@ -15,4 +15,5 @@ README.md (Development) and ARCHITECTURE.md say how otto is built and tested; DE
 - `OTTO_UPDATE_DOCS=1 cargo test cli_reference` regenerates `docs/reference/cli.md` when a
   command's help text changes.
 - Live tests (`tests/live_*.rs`, ignored by default) cost real tokens: run them with `test/live.sh`,
-  never by un-ignoring them.
+  never by un-ignoring them. `test/live.sh --changed` runs the ones test/live-map ties to the harness
+  files the branch changed (`--list` first prints what and why, for free); the full set before a release.
