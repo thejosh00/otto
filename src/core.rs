@@ -3007,6 +3007,24 @@ mod tests {
     }
 
     #[test]
+    fn the_harness_policy_takes_all_or_auto_and_refuses_anything_else() {
+        let _h = TempHome::new();
+        test_init("2026-09-25-har", "a goal").unwrap();
+        assert_eq!(read_run("2026-09-25-har").unwrap().policy.harness, crate::state::HarnessPolicy::All, "absent is all");
+        let out = set_policy("har", &["harness=auto".into()]).unwrap();
+        assert_eq!(out.previous["harness"], serde_json::json!("all"));
+        assert_eq!(read_run("2026-09-25-har").unwrap().policy.harness, crate::state::HarnessPolicy::Auto);
+        let err = set_policy("har", &["harness=some".into()]).unwrap_err();
+        assert!(err.to_string().contains("all or auto"), "{err}");
+        let state = read_run("2026-09-25-har").unwrap();
+        assert_eq!(state.policy.harness, crate::state::HarnessPolicy::Auto, "a refused setting changes nothing");
+        assert!(!state.policy.extra.contains_key("harness"));
+        set_policy("har", &["harness=all".into()]).unwrap();
+        let text = std::fs::read_to_string(crate::paths::run_dir("2026-09-25-har").unwrap().join("run.json")).unwrap();
+        assert!(!text.contains("\"harness\""), "all is written as absent, as every run before it");
+    }
+
+    #[test]
     fn a_longer_period_moves_the_period_sleep_out() {
         let _h = TempHome::new();
         test_init("2026-09-25-long", "a goal").unwrap();

@@ -284,6 +284,12 @@ pub enum Event {
         n: u32,
         state: String,
     },
+    /// A wake read a guide topic on demand (`otto state guide <topic>`), in wake `wake` of its run.
+    /// `wake::select` gives a module in full to an `auto` run that read it in two or more wakes.
+    GuideRead {
+        topic: String,
+        wake: u32,
+    },
     /// A person put the run under observation (`otto sandbox observe`): its record says `report`, and its wakes
     /// go through `launcher` where they went through `previousLauncher`.
     SandboxObserved {

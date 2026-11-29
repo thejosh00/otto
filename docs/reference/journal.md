@@ -33,7 +33,7 @@ the budget events, the wake failures, and `usage-limited`.
 
 | Event | Fields | When |
 |---|---|---|
-| `wake-started` | `wake`, `deadlineAt`, `launcher`, `session`, `cause` | A wake began. `session` is the claude session it runs as, which names its transcript (`<session>.jsonl` under the run's own Claude folder, `$OTTO_HOME/sandbox/claude/<id>/projects/`, or else `~/.claude/projects/`); absent on wakes from before it was recorded. `cause` is [what started it](#why-a-wake-started); absent on wakes from before it was recorded, which `otto logs` shows as `not recorded` |
+| `wake-started` | `wake`, `deadlineAt`, `launcher`, `session`, `cause`, `harness`, `modules` | A wake began. `harness` is the run's `policy.harness` then (`all` or `auto`) and `modules` the harness modules it was given in full; both absent on wakes from before they were recorded. `session` is the claude session it runs as, which names its transcript (`<session>.jsonl` under the run's own Claude folder, `$OTTO_HOME/sandbox/claude/<id>/projects/`, or else `~/.claude/projects/`); absent on wakes from before it was recorded. `cause` is [what started it](#why-a-wake-started); absent on wakes from before it was recorded, which `otto logs` shows as `not recorded` |
 | `wake-spent` | `turns`, `spentWakes`, `spentTokens`, `inputTokens`, `outputTokens`, `cacheRead`, `cacheCreation`, `toolErrors` | What the wake used, read from its session transcript. `spentWakes` and `spentTokens` are the run's totals so far |
 | `usage-unavailable` | `note` | The transcript couldn't be read (common under a sandbox); the wake still counts |
 | `sandbox-refused` | `why` | [The sandbox wrapper](../guides/sandboxing.md#otto-s-own-sandbox) wouldn't start anything, or `otto wake` or `otto chat` wouldn't because the run [disagrees with its record](../guides/sandboxing.md#a-run-that-disagrees-with-its-record), and why |
@@ -94,6 +94,7 @@ the budget events, the wake failures, and `usage-limited`.
 | `paused` | `until`, `reason` | A person paused the run (`otto pause`) |
 | `chat-started` | `session`, `launcher`, `edits`, `chat` | A person opened a [chat](../concepts.md#chats) about the run (`otto chat`). Not a wake: it changes nothing but the folders in `edits`, present when it may edit (`otto chat-edits`); it then holds the wake lock, and the run's wakes wait until it ends. `chat` is its number: the folders' copy is `chats/<chat>/` |
 | `chat-ended` | `session`, `turns`, `inputTokens`, `outputTokens`, `cacheRead`, `cacheCreation`, `notes`, `chat`, `changed` | The chat ended: what it used, read from its transcript (the token fields are absent when that couldn't be read), and `notes`, those left while it was open. For a chat that may edit, `chat` as on `chat-started` and `changed`, the files it changed; the diff is `chats/<chat>.diff` |
+| `guide-read` | `topic`, `wake` | A wake read a guide topic on demand with `otto state guide <topic>` (`wake` is the run's current wake number). Written only when `OTTO_RUN_ID` names an existing run; a run on `policy.harness=auto` is given in full a module read in two or more wakes |
 | `chat-undone` | `chat`, `files` | The person put back the files chat `chat` changed, as they were before it (`otto chat undo`) |
 | `unpaused` | `by` | The pause ended: by a `person` (`otto resume`) or `time` |
 

@@ -2613,8 +2613,8 @@ mod tests {
 }
 
 /// `guide-read`, best effort: only for a run that exists, and nothing said when it can't be written.
-fn record_guide_read(topic: &str) {
-    let Some(id) = std::env::var("OTTO_RUN_ID").ok().filter(|id| !id.is_empty()) else {
+fn record_guide_read(run_id: Option<String>, topic: &str) {
+    let Some(id) = run_id.filter(|id| !id.is_empty()) else {
         return;
     };
     let Ok(dir) = crate::paths::run_dir(&id) else {
@@ -2624,7 +2624,43 @@ fn record_guide_read(topic: &str) {
         return;
     };
     let wake = state.wake.as_ref().map(|w| w.n).unwrap_or(0);
-    let _ = super::journal(&dir, "guide-read", serde_json::json!({"topic": topic, "wake": wake}));
+    let _ = crate::event::record(&dir, &crate::event::Event::GuideRead { topic: topic.to_string(), wake });
+}
+
+#[cfg(test)]
+mod guide_read_tests {
+    use super::*;
+    use crate::paths::test_support::TempHome;
+
+    fn journal_text(id: &str) -> String {
+        std::fs::read_to_string(crate::paths::run_dir(id).unwrap().join("journal.jsonl")).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_guide_read_inside_a_run_is_journalled_and_outside_one_nothing_is_written() {
+        let home = TempHome::new();
+        test_init("gr", "a goal").unwrap();
+        let before = journal_text("gr");
+        record_guide_read(None, "messages");
+        record_guide_read(Some("no-such-run".into()), "messages");
+        assert_eq!(journal_text("gr"), before, "no run, nothing written");
+        assert!(!home.path().join("runs/no-such-run").exists());
+        record_guide_read(Some("gr".into()), "messages");
+        let line: serde_json::Value = serde_json::from_str(journal_text("gr").lines().last().unwrap()).unwrap();
+        assert_eq!(line["event"], "guide-read");
+        assert_eq!(line["topic"], "messages");
+        assert_eq!(line["wake"], 0);
+    }
+
+    #[test]
+    fn a_journal_that_cant_be_written_never_fails_the_guide() {
+        let _home = TempHome::new();
+        test_init("gr2", "a goal").unwrap();
+        let journal = crate::paths::run_dir("gr2").unwrap().join("journal.jsonl");
+        let _ = std::fs::remove_file(&journal);
+        std::fs::create_dir_all(&journal).unwrap(); // a directory where the file goes: appends fail
+        record_guide_read(Some("gr2".into()), "todo"); // returns, doesn't panic
+    }
 }
 
 #[derive(clap::Args, Debug)]
@@ -2645,7 +2681,7 @@ pub fn guide(args: GuideArgs) -> Result<(), OttoError> {
         Some(topic) => match guide(&topic) {
             Some(text) => {
                 print!("{text}");
-                record_guide_read(&topic);
+                record_guide_read(std::env::var("OTTO_RUN_ID").ok(), &topic);
             }
             None => return Err(OttoError::usage(format!("no guide topic {topic:?}; the topics are:\n{}", listing().trim_end()))),
         },

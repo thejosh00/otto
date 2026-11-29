@@ -326,6 +326,34 @@ mod tests {
     /// A stand-in for the id the wake will be measured by.
     const SID: &str = "0f9a1c2b-3d4e-4f56-8789-abcdef012345";
 
+    fn system_prompt(argv: &[String]) -> String {
+        let i = argv.iter().position(|a| a == "--append-system-prompt").expect("a harness is passed");
+        argv[i + 1].clone()
+    }
+
+    #[test]
+    fn an_auto_run_is_given_its_selection_and_an_all_run_the_whole_harness() {
+        let _h = crate::paths::test_support::TempHome::new();
+        crate::state::commands::test_init("hsel", "a goal").unwrap();
+        let dir = crate::paths::run_dir("hsel").unwrap();
+        crate::state::journal(&dir, "wake-started", serde_json::json!({"wake": 1})).unwrap();
+        crate::state::journal(&dir, "message-sent", serde_json::json!({"message": "m1"})).unwrap();
+        let mut state = crate::state::read_run("hsel").unwrap();
+
+        let all = system_prompt(&argv(&state, &claude(), "go", SID));
+        assert_eq!(all, super::super::prompt::HARNESS.as_str(), "all is the pinned harness");
+
+        state.policy.harness = crate::state::HarnessPolicy::Auto;
+        let auto = system_prompt(&argv(&state, &claude(), "go", SID));
+        let expected = super::super::select::select_modules(
+            &state,
+            &super::super::select::Seen { journal: &[serde_json::json!({"event": "wake-started"}), serde_json::json!({"event": "message-sent"})], todo: false },
+        );
+        assert_eq!(expected.iter().copied().collect::<Vec<_>>(), vec!["messages"]);
+        assert_eq!(auto, super::super::prompt::compose_selected(&expected));
+        assert!(auto.len() < all.len());
+    }
+
     #[test]
     fn claude_gets_the_unattended_tail() {
         let argv = argv(&state(), &claude(), "wake r1", SID);

@@ -226,6 +226,7 @@ fn one_of_each_event() -> Vec<crate::event::Event> {
         SandboxRefused { why: "no sandbox record for run 12".into() },
         LiveTestsRequested { n: 1, commit: s(), tests: vec!["live_gate".into()] },
         LiveTestsFinished { n: 1, state: "ok".into() },
+        GuideRead { topic: s(), wake: 1 },
         SandboxObserved { mode: s(), launcher: s(), previous_launcher: s() },
         SandboxEnforced { mode: s(), launcher: s(), previous_launcher: s() },
         SandboxOff { launcher: s(), previous_launcher: s() },
@@ -310,7 +311,7 @@ fn one_of_each_event() -> Vec<crate::event::Event> {
             | Notified { .. } | MessageSent { .. } | MessageDone { .. } | Paused { .. } | Unpaused { .. }
             | StartFailed { .. } | HandoffRefused { .. } | OutputPublished { .. } | OutputState { .. }
             | StagesSet { .. } | ChatStarted { .. } | ChatEnded { .. } | ChatUndone { .. } | ChangeSubmitted { .. } | ChangeMoved { .. }
-            | LiveTestsRequested { .. } | LiveTestsFinished { .. } => {}
+            | LiveTestsRequested { .. } | LiveTestsFinished { .. } | GuideRead { .. } => {}
         }
     }
     events

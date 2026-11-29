@@ -343,10 +343,29 @@ mod tests {
     /// Hygiene, not economy — see the module note. Kept because a harness that varied per run
     /// would be a sign something run-specific had leaked into the shared procedure.
     #[test]
-    fn the_harness_is_byte_identical_across_runs() {
+    fn a_composition_is_stable_and_every_subset_composes_cleanly() {
         let one = HARNESS.as_str();
         let two = compose();
         assert_eq!(one.as_bytes(), two.as_bytes());
+        let names: Vec<&str> = TOPICS.iter().map(|t| t.0).collect();
+        for mask in 0u32..(1 << names.len()) {
+            let set: std::collections::BTreeSet<&str> =
+                names.iter().enumerate().filter(|(i, _)| mask & (1 << i) != 0).map(|(_, n)| *n).collect();
+            let text = compose_selected(&set);
+            assert_eq!(text.as_bytes(), compose_selected(&set).as_bytes(), "same set, same bytes");
+            assert!(!text.contains("<!-- harness:"), "a marker left in {set:?}");
+            assert!(text.contains(&index()), "the index lists every topic for {set:?}");
+            assert_eq!(text.matches(selected_line(&set).as_str()).count(), 1, "one line says what {set:?} is given");
+            for (module, _, body) in MODULES {
+                let count = text.matches(*body).count();
+                if set.contains(module) {
+                    assert_eq!(count, 1, "{module} once in {set:?}");
+                } else {
+                    assert_eq!(count, 0, "{module} absent from {set:?}");
+                }
+            }
+        }
+        assert!(!HARNESS.contains("This wake is given"), "an all run's harness has no such line");
         assert!(
             !HARNESS.contains("{}") && !HARNESS.contains("{run"),
             "the harness must not be a format template — the operating procedure is shared by \
