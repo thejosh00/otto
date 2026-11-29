@@ -674,7 +674,9 @@ pub struct Policy {
     pub max_done_reopens: u32,
     /// Which harness modules a wake is given: `all` (absent: every one, the pinned text) or `auto`
     /// (the core plus those the run has used — `wake::select`).
-    #[serde(default, skip_serializing_if = "HarnessPolicy::is_all")]
+    /// Read leniently: a value this otto doesn't know (a hand edit, a later otto's) reads as `all`,
+    /// today's text, rather than leaving the whole run unreadable.
+    #[serde(default, skip_serializing_if = "HarnessPolicy::is_all", deserialize_with = "lenient_harness")]
     pub harness: HarnessPolicy,
     /// Anything `--policy` set that isn't one of the fields above.
     #[serde(flatten)]
@@ -688,6 +690,14 @@ pub enum HarnessPolicy {
     #[default]
     All,
     Auto,
+}
+
+fn lenient_harness<'de, D: serde::Deserializer<'de>>(d: D) -> Result<HarnessPolicy, D::Error> {
+    let value = Value::deserialize(d)?;
+    Ok(match value.as_str() {
+        Some("auto") => HarnessPolicy::Auto,
+        _ => HarnessPolicy::All,
+    })
 }
 
 impl HarnessPolicy {
@@ -1481,6 +1491,18 @@ mod tests {
     use super::*;
     use crate::paths::test_support::TempHome;
     use std::sync::Arc;
+
+    #[test]
+    fn a_harness_value_this_otto_doesnt_know_reads_as_all_and_the_run_still_reads() {
+        let policy: Policy = serde_json::from_value(serde_json::json!({"harness": "most"})).unwrap();
+        assert_eq!(policy.harness, HarnessPolicy::All);
+        let policy: Policy = serde_json::from_value(serde_json::json!({"harness": 3})).unwrap();
+        assert_eq!(policy.harness, HarnessPolicy::All);
+        let policy: Policy = serde_json::from_value(serde_json::json!({"harness": "auto"})).unwrap();
+        assert_eq!(policy.harness, HarnessPolicy::Auto);
+        let policy: Policy = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(policy.harness, HarnessPolicy::All);
+    }
 
     #[test]
     fn a_daily_period_kept_to_weekdays_skips_the_weekend_at_its_time_of_day() {
