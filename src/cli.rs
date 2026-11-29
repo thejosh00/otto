@@ -5,7 +5,7 @@ use crate::state::commands::{
     AssignArgs,
     ArmTimerArgs, CloseGateArgs, FeedbackArgs, SetCheckArgs, GetArgs, HandoffArgs, InitArgs, ListArgs, LogArgs, MessageArgs,
     OpenGateArgs, OutputStateArgs, PublishArgs, RecordFactArgs, SetDoneConditionArgs, SetPhaseArgs, SetStatusArgs, StagesArgs, TailArgs,
-    TickArgs, VerifyArgs,
+    GuideArgs, TickArgs, VerifyArgs,
 };
 use crate::state::locks::{LockArgs, LocksArgs, UnlockArgs};
 
@@ -257,6 +257,8 @@ pub enum StateCommand {
     Log(LogArgs),
     /// Last N journal lines
     Tail(TailArgs),
+    /// Print a part of the wake procedure again, by topic; with no topic, list the topics. Needs no run
+    Guide(GuideArgs),
     /// Ask for a commit's live tests, run from outside the sandbox under this run's profile; poke starts them
     LiveTests(crate::live_tests::RequestArgs),
 }
@@ -267,11 +269,28 @@ impl StateCommand {
     pub fn writes(&self) -> bool {
         use StateCommand::*;
         match self {
-            Get(_) | List(_) | Due | CheckAuthorized(_) | Locks(_) | Tail(_) => false,
+            Get(_) | List(_) | Due | CheckAuthorized(_) | Locks(_) | Tail(_) | Guide(_) => false,
             Change { command } => command.writes(),
             Init(_) | SetPhase(_) | SetStatus(_) | Verify(_) | RecordFact(_) | SetDoneCondition(_) | OpenGate(_) | CloseGate(_)
             | Message(_) | Publish(_) | Stages(_) | OutputState(_) | ArmTimer(_) | SetCheck(_) | Tick(_)
             | Feedback(_) | Assign(_) | Authorize(_) | Lock(_) | Unlock(_) | Handoff(_) | Log(_) | LiveTests(_) => true,
+        }
+    }
+
+    /// The guide topic a refusal from this command points to (`otto state guide <topic>`): the
+    /// harness module that says how the command is used.
+    pub fn guide_topic(&self) -> Option<&'static str> {
+        use crate::state::change::ChangeCommand;
+        use StateCommand::*;
+        match self {
+            Change { command: ChangeCommand::Submit(_) } => Some("changes"),
+            Publish(_) => Some("outputs"),
+            Message(_) => Some("messages"),
+            SetCheck(_) => Some("check-scripts"),
+            ArmTimer(a) if a.check_script.is_some() => Some("check-scripts"),
+            SetStatus(a) if a.status == crate::state::Status::Done => Some("checking-done"),
+            Verify(_) => Some("checking-done"),
+            _ => None,
         }
     }
 }

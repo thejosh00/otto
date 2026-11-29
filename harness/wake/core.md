@@ -63,6 +63,13 @@ further per wake.
 
 **4. Stop properly.** See below. This is the part that matters most.
 
+## Guides
+
+Some of this procedure is also kept as topics, which you can read again at any time with
+`otto state guide <topic>`; a command that refuses you names the topic to read:
+
+<!-- harness: index -->
+
 ## Stopping
 
 **You must end this wake in one of these states.** They are the only states something exists

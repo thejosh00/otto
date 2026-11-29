@@ -2610,3 +2610,24 @@ mod tests {
         assert_eq!(read_run("run-f").unwrap().ticks_without_progress, 0, "by hand, at once");
     }
 }
+
+#[derive(clap::Args, Debug)]
+pub struct GuideArgs {
+    /// The topic to print: one of those `otto state guide` lists
+    pub topic: Option<String>,
+}
+
+/// A part of the wake procedure, printed exactly as a wake is given it; with no topic, the topics.
+/// Reads only the text compiled in: no run, nothing written.
+pub fn guide(args: GuideArgs) -> Result<(), OttoError> {
+    use crate::wake::prompt::{guide, TOPICS};
+    let listing = || TOPICS.iter().map(|(name, covers)| format!("{name} — {covers}\n")).collect::<String>();
+    match args.topic {
+        None => print!("{}", listing()),
+        Some(topic) => match guide(&topic) {
+            Some(text) => print!("{text}"),
+            None => return Err(OttoError::usage(format!("no guide topic {topic:?}; the topics are:\n{}", listing().trim_end()))),
+        },
+    }
+    Ok(())
+}

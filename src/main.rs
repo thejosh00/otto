@@ -156,8 +156,20 @@ fn run(command: Command) -> Result<(), OttoError> {
 }
 
 fn dispatch_state(command: StateCommand) -> Result<(), OttoError> {
-    use state::{authorize, commands, locks};
     chat::refuse_state_write(&command, std::env::var(chat::CHAT_ENV).ok().as_deref())?;
+    let topic = command.guide_topic();
+    dispatch_state_command(command).map_err(|mut err| {
+        // A refusal names the part of the procedure that says how the command is used. Not "no
+        // such run" (3): the guide can't help with that.
+        if let Some(topic) = topic.filter(|_| err.code != 3) {
+            err.message = format!("{}\nSee: otto state guide {topic}", err.message.trim_end());
+        }
+        err
+    })
+}
+
+fn dispatch_state_command(command: StateCommand) -> Result<(), OttoError> {
+    use state::{authorize, commands, locks};
     match command {
         StateCommand::Init(a) => commands::init(a),
         StateCommand::Get(a) => commands::get(a),
@@ -189,5 +201,6 @@ fn dispatch_state(command: StateCommand) -> Result<(), OttoError> {
         StateCommand::Log(a) => commands::log(a),
         StateCommand::Tail(a) => commands::tail(a),
         StateCommand::LiveTests(a) => live_tests::request(a),
+        StateCommand::Guide(a) => commands::guide(a),
     }
 }

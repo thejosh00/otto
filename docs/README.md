@@ -30,8 +30,10 @@ notes, and how they fit together. The guides assume it.
 - [harness/wake/](../harness/wake) — the operating procedure every wake is given, written as a core
   ([core.md](../harness/wake/core.md)) and modules (changes, check scripts, checking a done claim,
   outputs, messages, the todo, a skill's own files). Each module goes back where the core marks it
-  (`<!-- harness: … -->`), and every wake is given the whole. Written for the model, not for people,
-  but it is the authority on what a wake does.
+  (`<!-- harness: … -->`), and every wake is given the whole. Each module is also a topic:
+  `otto state guide <topic>` prints it again (with no topic, lists them; the core carries the same
+  list), and a refusal from a command a module covers ends `See: otto state guide <topic>`. Written
+  for the model, not for people, but it is the authority on what a wake does.
 - [workflows/](../workflows) — prose workflows to wrap with `--instructions`.
 
 ## Keeping these docs honest

@@ -49,6 +49,33 @@ pub const MODULES: &[(&str, &str, &str)] = &[
     ("changes", "changes-repo-locks", include_str!("../../harness/wake/changes-repo-locks.md")),
 ];
 
+/// The topics a wake can read again with `otto state guide <topic>`: one per module, in harness
+/// order, with what each covers. The one source for both the core's index and the command's
+/// listing.
+pub const TOPICS: &[(&str, &str)] = &[
+    ("checking-done", "claiming done, and checking a done claim as the wake that didn't do the work"),
+    ("todo", "the todo: artifacts/todo.md, the plan of record when the work comes in pieces"),
+    ("skill-files", "a wrapped skill that keeps its own files on disk"),
+    ("outputs", "outputs: publishing what the person would want to find again, and its versions"),
+    ("messages", "messages: delivering a report, a draft or news to the person's inbox"),
+    ("changes", "changes to code: submitting a branch for review and landing, and repo locks"),
+    ("check-scripts", "check scripts: a cheap script that decides whether a wake is worth starting"),
+];
+
+/// A topic's text, exactly as the harness has it: its module's files, in harness order.
+pub fn guide(topic: &str) -> Option<String> {
+    let text: String = MODULES.iter().filter(|m| m.0 == topic).map(|m| m.2).collect();
+    (!text.is_empty()).then_some(text)
+}
+
+/// The core's index of topics, one line each.
+pub fn index() -> String {
+    TOPICS.iter().map(|(name, covers)| format!("- `{name}` — {covers}\n")).collect()
+}
+
+/// The marker in the core where the index of topics goes.
+const INDEX: &str = "index";
+
 /// The operating procedure every wake is given: the core with every module in its place.
 /// Embedded, not read from disk — see above.
 pub static HARNESS: std::sync::LazyLock<String> = std::sync::LazyLock::new(compose);
@@ -58,6 +85,7 @@ fn compose() -> String {
     let mut out = String::with_capacity(CORE.len() + MODULES.iter().map(|m| m.2.len()).sum::<usize>());
     for line in CORE.split_inclusive('\n') {
         match marker(line) {
+            Some(INDEX) => out.push_str(&index()),
             Some(file) => {
                 let text = MODULES
                     .iter()
@@ -195,12 +223,54 @@ mod tests {
     use super::*;
     use std::path::Path;
 
-    /// Splitting the harness into modules changed nothing a wake is given: the composition is the
-    /// text of the wake harness (`harness/wake/`) as it stood before the split (34e9727), byte for byte.
+    /// The composition is pinned: what every wake is given changes only on purpose.
     #[test]
-    fn the_composed_harness_is_the_harness_before_the_split() {
-        assert_eq!(HARNESS.len(), 47873);
-        assert_eq!(crate::fnv::hex(HARNESS.as_bytes()), "5c2ef2b17e363fe7");
+    fn the_composed_harness_is_pinned() {
+        assert_eq!(HARNESS.len(), 48685);
+        assert_eq!(crate::fnv::hex(HARNESS.as_bytes()), "a8dbf9db65643f03");
+    }
+
+    /// Splitting the harness into modules changed nothing a wake is given, and the index of guide
+    /// topics is all that came after: without its section, the composition is the text of the wake
+    /// harness (`harness/wake/`) as it stood before the split (34e9727), byte for byte.
+    #[test]
+    fn without_the_index_the_harness_is_the_harness_before_the_split() {
+        let start = HARNESS.find("## Guides\n").expect("the core has a Guides section");
+        let end = start + HARNESS[start..].find("## Stopping\n").unwrap();
+        let without = format!("{}{}", &HARNESS[..start], &HARNESS[end..]);
+        assert_eq!(without.len(), 47873);
+        assert_eq!(crate::fnv::hex(without.as_bytes()), "5c2ef2b17e363fe7");
+    }
+
+    /// The core's index lists every topic, once, in the words `otto state guide` lists them in;
+    /// every module is a topic, and every topic a module.
+    #[test]
+    fn the_index_lists_every_topic() {
+        let mut modules: Vec<&str> = MODULES.iter().map(|m| m.0).collect();
+        modules.dedup_by(|a, b| a == b);
+        modules.sort();
+        modules.dedup();
+        let mut topics: Vec<&str> = TOPICS.iter().map(|t| t.0).collect();
+        topics.sort();
+        assert_eq!(topics, modules);
+        assert_eq!(TOPICS.len(), 7);
+        let guides = &HARNESS[HARNESS.find("## Guides\n").unwrap()..HARNESS.find("## Stopping\n").unwrap()];
+        for (name, covers) in TOPICS {
+            assert_eq!(guides.matches(&format!("- `{name}` — {covers}\n")).count(), 1, "{name} in the index");
+        }
+        assert!(guides.contains("otto state guide <topic>"));
+    }
+
+    /// A topic is its module's text exactly, its files in harness order; nothing else is one.
+    #[test]
+    fn a_guide_is_its_modules_text() {
+        assert_eq!(guide("outputs").unwrap(), include_str!("../../harness/wake/outputs.md"));
+        assert_eq!(
+            guide("changes").unwrap(),
+            [include_str!("../../harness/wake/changes.md"), include_str!("../../harness/wake/changes-repo-locks.md")].concat()
+        );
+        assert_eq!(guide("index"), None);
+        assert_eq!(guide("nope"), None);
     }
 
     /// Every module file is put in exactly once, the core marks nothing that isn't one, and no
@@ -211,7 +281,8 @@ mod tests {
         for (_, file, _) in MODULES {
             assert_eq!(marks.iter().filter(|m| *m == file).count(), 1, "{file} must be marked once in core.md");
         }
-        assert_eq!(marks.len(), MODULES.len(), "core.md marks {marks:?}");
+        assert_eq!(marks.iter().filter(|m| **m == INDEX).count(), 1, "the index must be marked once in core.md");
+        assert_eq!(marks.len(), MODULES.len() + 1, "core.md marks {marks:?}");
         assert!(!HARNESS.contains("<!-- harness:"));
     }
 

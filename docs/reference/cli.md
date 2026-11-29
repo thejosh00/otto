@@ -1644,6 +1644,7 @@ Commands:
   handoff             Rewrite handoff.md — the only thing the next wake gets for free (capped)
   log                 Append one journal line
   tail                Last N journal lines
+  guide               Print a part of the wake procedure again, by topic; with no topic, list the topics. Needs no run
   live-tests          Ask for a commit's live tests, run from outside the sandbox under this run's profile; poke starts them
   help                Print this message or the help of the given subcommand(s)
 
@@ -3011,6 +3012,22 @@ Options:
           
           [default: 20]
 
+  -h, --help
+          Print help
+```
+
+### `otto state guide`
+
+```text
+Print a part of the wake procedure again, by topic; with no topic, list the topics. Needs no run
+
+Usage: otto state guide [TOPIC]
+
+Arguments:
+  [TOPIC]
+          The topic to print: one of those `otto state guide` lists
+
+Options:
   -h, --help
           Print help
 ```

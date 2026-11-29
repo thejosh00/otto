@@ -136,6 +136,14 @@ fn a_new_commit_with_neither_flag_is_refused_with_nothing_written() {
     assert!(!journal.contains("change-submitted"), "{journal}");
 }
 
+/// The refusal ends by naming the part of the procedure that says how to hand code back.
+#[test]
+fn the_refusal_names_the_guide_to_read() {
+    let s = Scratch::new();
+    let message = assert_refused(&s, &[]);
+    assert!(message.trim_end().ends_with("\nSee: otto state guide changes"), "{message}");
+}
+
 #[test]
 fn a_next_version_with_neither_flag_is_refused_and_the_change_stays_at_its_last() {
     let s = Scratch::new();
