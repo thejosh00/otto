@@ -607,9 +607,15 @@ pub fn whole_days(period_minutes: u64) -> bool {
     period_minutes > 0 && period_minutes % (24 * 60) == 0
 }
 
-/// Whether a period is one day — the only kind days of the week (`periodDays`) fit.
-pub fn daily(period_minutes: u64) -> bool {
-    period_minutes == 24 * 60
+/// Whether a period is a day or less — the kinds days of the week (`periodDays`) fit.
+pub fn days_fit(period_minutes: u64) -> bool {
+    period_minutes > 0 && period_minutes <= 24 * 60
+}
+
+/// Whether a period is shorter than a day — the kind hours of the day (`periodHours`) fit. A
+/// longer one puts its wakes at a time of day (`periodAt`) instead.
+pub fn hours_fit(period_minutes: u64) -> bool {
+    period_minutes > 0 && period_minutes < 24 * 60
 }
 
 fn default_verify_done() -> bool {
@@ -648,11 +654,17 @@ pub struct Policy {
     /// wake arms, a check's own retry gap and an answered gate still wake when they say.
     #[serde(rename = "periodAt", default, skip_serializing_if = "Option::is_none")]
     pub period_at: Option<crate::clock::TimeOfDay>,
-    /// With a period of one day, the days of the week on the local clock its wakes fall on —
-    /// `otto period 7 1d --on mon-fri`. A period wake due on another day moves on to the next one
-    /// of these, at the same time. `None`: every day. Like `periodAt`, only the period's own sleeps.
+    /// With a period of a day or less, the days of the week on the local clock its wakes fall on —
+    /// `otto period 7 1d --on mon-fri`. A daily wake due on another day moves on to the next one of
+    /// these, at the same time; a shorter period's, to the start of that day, or of its `periodHours`.
+    /// `None`: every day. Like `periodAt`, only the period's own sleeps.
     #[serde(rename = "periodDays", default, skip_serializing_if = "Option::is_none")]
     pub period_days: Option<crate::clock::Weekdays>,
+    /// With a period shorter than a day, the hours of the local day its wakes fall in — `otto
+    /// period 7 1h --hours 9-18`. A period wake due outside them waits for the next opening. `None`:
+    /// round the clock. Like `periodAt`, only the period's own sleeps.
+    #[serde(rename = "periodHours", default, skip_serializing_if = "Option::is_none")]
+    pub period_hours: Option<crate::clock::Hours>,
     /// A wake's `set-status done` is a claim that a fresh wake checks before the run is done
     /// (`DoneClaim`). `false`: done is done, on the word of the wake that said it.
     #[serde(rename = "verifyDone", default = "default_verify_done")]
@@ -678,6 +690,7 @@ impl Default for Policy {
             period_minutes: default_period_minutes(),
             period_at: None,
             period_days: None,
+            period_hours: None,
             verify_done: default_verify_done(),
             max_done_reopens: default_max_done_reopens(),
             extra: Map::new(),
@@ -748,6 +761,12 @@ impl Policy {
                     self.extra.insert(key, value);
                 }
             },
+            "periodHours" => match value.as_str().and_then(crate::clock::Hours::parse) {
+                Some(hours) => self.period_hours = Some(hours),
+                None => {
+                    self.extra.insert(key, value);
+                }
+            },
             "verifyDone" => match value.as_bool() {
                 Some(b) => self.verify_done = b,
                 None => {
@@ -769,16 +788,23 @@ impl Policy {
     /// When a period's sleep anchored on `anchor` ends: one period on, then onto `periodAt` when
     /// the run has one (`TimeOfDay::snap`), so a wake poke started a few minutes late, or a
     /// catch-up hours off, doesn't move every wake after it — and on past any day `periodDays`
-    /// leaves out (`Weekdays::next_on`).
+    /// leaves out (`Weekdays::next_on`). A period shorter than a day waits, instead, for the next
+    /// opening of its `periodHours` on one of its `periodDays` (`Hours::next_open`).
     pub fn period_due(&self, anchor: time::OffsetDateTime) -> time::OffsetDateTime {
         let offset = crate::clock::local_offset();
         let due = anchor + time::Duration::minutes(self.period_minutes as i64);
+        if hours_fit(self.period_minutes) {
+            return match (self.period_hours, self.period_days) {
+                (None, None) => due,
+                (hours, days) => crate::clock::Hours::next_open(hours, days, due, offset),
+            };
+        }
         let due = match self.period_at {
             Some(at) if whole_days(self.period_minutes) => at.snap(due, offset),
             _ => due,
         };
         match self.period_days {
-            Some(days) if daily(self.period_minutes) => days.next_on(due, offset),
+            Some(days) if days_fit(self.period_minutes) => days.next_on(due, offset),
             _ => due,
         }
     }
@@ -1431,6 +1457,27 @@ mod tests {
         assert_eq!(policy.period_days, None);
         policy.set("periodDays".into(), Value::String("someday".into()));
         assert_eq!(policy.extra["periodDays"], Value::String("someday".into()));
+    }
+
+    /// An hourly run kept to office hours on weekdays: each wake an hour after the last, until the
+    /// close; then the next opening, past the weekend. Hours don't touch a period of a day.
+    #[test]
+    fn an_hourly_period_kept_to_hours_waits_for_the_next_opening() {
+        let local = crate::clock::local_offset();
+        let at = |text: &str| time::PrimitiveDateTime::parse(text, time::macros::format_description!("[year]-[month]-[day] [hour]:[minute]")).unwrap().assume_offset(local);
+        let mut policy = Policy { period_minutes: 60, ..Policy::default() };
+        policy.set("periodHours".into(), Value::String("9-18".into()));
+        policy.set("periodDays".into(), Value::String("mon-fri".into()));
+        // 2026-10-23 is a Friday.
+        assert_eq!(policy.period_due(at("2026-10-23 10:05")), at("2026-10-23 11:05"));
+        assert_eq!(policy.period_due(at("2026-10-23 16:30")), at("2026-10-23 17:30"));
+        assert_eq!(policy.period_due(at("2026-10-23 17:05")), at("2026-10-26 09:00"), "the close, and the weekend");
+        assert_eq!(policy.period_due(at("2026-10-22 07:00")), at("2026-10-22 09:00"), "before the opening");
+        policy.period_hours = None;
+        assert_eq!(policy.period_due(at("2026-10-24 10:00")), at("2026-10-26 00:00"), "days alone");
+        policy.period_minutes = 24 * 60;
+        policy.set("periodHours".into(), Value::String("9-18".into()));
+        assert_eq!(policy.period_due(at("2026-10-22 20:00")), at("2026-10-23 20:00"), "a day's period: hours don't apply");
     }
 
     /// Plan v3, 2.1: a key this otto doesn't name is kept, not dropped, and an empty catch-all

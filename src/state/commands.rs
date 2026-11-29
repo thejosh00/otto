@@ -107,11 +107,16 @@ pub struct InitArgs {
     /// heavy work you want done while you aren't using the machine. The first wake still starts now
     #[arg(long, value_name = "TIME", requires = "period", help_heading = "When it is done")]
     pub at: Option<String>,
-    /// With a period of 1d, the days of the week it wakes on, on your clock: `mon-fri`,
-    /// `mon,wed,fri`, `weekends`. A wake due on any other day waits for the next of these. The
-    /// first wake still starts now
+    /// With a period of a day or less, the days of the week it wakes on, on your clock:
+    /// `mon-fri`, `mon,wed,fri`, `weekends`. A wake due on any other day waits for the next of
+    /// these. The first wake still starts now
     #[arg(long, value_name = "DAYS", requires = "period", help_heading = "When it is done")]
     pub on: Option<String>,
+    /// With a period shorter than a day, the hours of the day it wakes in, on your clock: `9-18`,
+    /// `8:30-17:30`, `9am-6pm`. A wake due outside them waits for the next opening. The first wake
+    /// still starts now
+    #[arg(long, value_name = "FROM-TO", requires = "period", help_heading = "When it is done")]
+    pub hours: Option<String>,
     /// Block with a gate after this many wakes (0: unlimited)
     #[arg(long = "budget-wakes", value_name = "N", default_value_t = 0, help_heading = "When it is done")]
     pub budget_wakes: u32,
@@ -190,6 +195,7 @@ impl Default for InitArgs {
             period: None,
             at: None,
             on: None,
+            hours: None,
             target: None,
             id: None,
             name: None,
@@ -348,9 +354,20 @@ pub fn plan_run(args: &InitArgs) -> Result<PlannedRun, OttoError> {
             .ok_or_else(|| OttoError::usage(format!("--on takes days of the week (mon-fri, mon,wed,fri, weekends), not {on:?}")))?
             .limiting();
     }
-    if policy.period_days.is_some() && !super::daily(policy.period_minutes) {
+    if policy.period_days.is_some() && !super::days_fit(policy.period_minutes) {
         return Err(OttoError::usage(format!(
-            "--on needs a period of 1d, not {}",
+            "--on needs a period of a day or less, not {}",
+            crate::clock::format_minutes(policy.period_minutes)
+        )));
+    }
+    if let Some(hours) = &args.hours {
+        policy.period_hours = Some(crate::clock::Hours::parse(hours).ok_or_else(|| {
+            OttoError::usage(format!("--hours takes hours of the day, from before to (9-18, 8:30-17:30, 9am-6pm), not {hours:?}"))
+        })?);
+    }
+    if policy.period_hours.is_some() && !super::hours_fit(policy.period_minutes) {
+        return Err(OttoError::usage(format!(
+            "--hours needs a period shorter than a day, not {} — a period of days takes a time of day, --at",
             crate::clock::format_minutes(policy.period_minutes)
         )));
     }

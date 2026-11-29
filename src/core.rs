@@ -561,6 +561,9 @@ pub fn list_runs(all: bool) -> Result<LsView, OttoError> {
                 if let Some(days) = state.policy.period_days {
                     period += &format!(" {days}");
                 }
+                if let Some(hours) = state.policy.period_hours {
+                    period += &format!(" {hours}");
+                }
                 period
             },
             next_wake_at: state.next_wake_at,
@@ -1213,6 +1216,9 @@ pub struct PeriodSetOutcome {
     /// The days of the week its period wakes fall on now, if it keeps to some.
     pub period_days: Option<crate::clock::Weekdays>,
     pub previous_days: Option<crate::clock::Weekdays>,
+    /// The hours of the day its period wakes fall in now, if it keeps to some.
+    pub period_hours: Option<crate::clock::Hours>,
+    pub previous_hours: Option<crate::clock::Hours>,
     pub next_wake_at: Option<crate::clock::Timestamp>,
     /// Whether the sleep already scheduled was moved onto the new period. False when the run is
     /// not sleeping, or is sleeping on a timer a wake armed for its own reasons.
@@ -1229,10 +1235,20 @@ pub enum PeriodAt {
     Clear,
 }
 
+/// What `otto period` does to the hours of the day a run's period wakes fall in (`periodHours`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PeriodHours {
+    /// Leave them — unless the new period is a day or more, which hours of the day don't fit.
+    Keep,
+    Set(crate::clock::Hours),
+    /// Round the clock.
+    Clear,
+}
+
 /// What `otto period` does to the days of the week a run's period wakes fall on (`periodDays`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PeriodDays {
-    /// Leave them — unless the new period isn't one day, which days of the week don't fit.
+    /// Leave them — unless the new period is longer than a day, which days of the week don't fit.
     Keep,
     /// All seven is the same as `Clear`.
     Set(crate::clock::Weekdays),
@@ -1246,7 +1262,13 @@ pub enum PeriodDays {
 /// that sleep began, sooner or later. A timer a wake armed itself (`arm-timer --in 600` because CI takes ten
 /// minutes) is left alone: that wake knew something the period does not. A re-anchored wake
 /// whose time has already passed is due now, and the next poke starts it.
+#[cfg(test)]
 pub fn set_period(id: &str, minutes: Option<u64>, at: PeriodAt, days: PeriodDays) -> Result<PeriodSetOutcome, OttoError> {
+    set_schedule(id, minutes, at, days, PeriodHours::Keep)
+}
+
+/// `set_period`, and the hours of the day its wakes fall in.
+pub fn set_schedule(id: &str, minutes: Option<u64>, at: PeriodAt, days: PeriodDays, hours: PeriodHours) -> Result<PeriodSetOutcome, OttoError> {
     let id = crate::paths::resolve_run_id(id)?;
     if minutes == Some(0) {
         return Err(OttoError::usage("the period must be positive"));
@@ -1254,6 +1276,7 @@ pub fn set_period(id: &str, minutes: Option<u64>, at: PeriodAt, days: PeriodDays
     let mut previous = 0;
     let mut previous_at = None;
     let mut previous_days = None;
+    let mut previous_hours = None;
     let mut rescheduled = false;
     crate::state::transaction(&id, |path, state| {
         if state.status.is_terminal() {
@@ -1265,9 +1288,11 @@ pub fn set_period(id: &str, minutes: Option<u64>, at: PeriodAt, days: PeriodDays
         previous = state.policy.period_minutes;
         previous_at = state.policy.period_at;
         previous_days = state.policy.period_days;
+        previous_hours = state.policy.period_hours;
         let minutes = minutes.unwrap_or(previous);
         let whole_days = crate::state::whole_days(minutes);
-        let daily = crate::state::daily(minutes);
+        let days_fit = crate::state::days_fit(minutes);
+        let hours_fit = crate::state::hours_fit(minutes);
         state.policy.period_minutes = minutes;
         state.policy.period_at = match at {
             PeriodAt::Keep if whole_days => previous_at,
@@ -1281,12 +1306,23 @@ pub fn set_period(id: &str, minutes: Option<u64>, at: PeriodAt, days: PeriodDays
             }
         };
         state.policy.period_days = match days {
-            PeriodDays::Keep if daily => previous_days,
+            PeriodDays::Keep if days_fit => previous_days,
             PeriodDays::Keep | PeriodDays::Clear => None,
-            PeriodDays::Set(days) if daily => days.limiting(),
+            PeriodDays::Set(days) if days_fit => days.limiting(),
             PeriodDays::Set(_) => {
                 return Err(OttoError::usage(format!(
-                    "days of the week need a period of 1d, not {}",
+                    "days of the week need a period of a day or less, not {}",
+                    crate::clock::format_minutes(minutes)
+                )))
+            }
+        };
+        state.policy.period_hours = match hours {
+            PeriodHours::Keep if hours_fit => previous_hours,
+            PeriodHours::Keep | PeriodHours::Clear => None,
+            PeriodHours::Set(hours) if hours_fit => Some(hours),
+            PeriodHours::Set(_) => {
+                return Err(OttoError::usage(format!(
+                    "hours of the day need a period shorter than a day, not {} — a period of days takes a time of day instead",
                     crate::clock::format_minutes(minutes)
                 )))
             }
@@ -1296,8 +1332,8 @@ pub fn set_period(id: &str, minutes: Option<u64>, at: PeriodAt, days: PeriodDays
                 // The period's sleep began one old period before it ends — at the last wake's
                 // start, or at the check that last put it off. Not with a time of day or days of the
                 // week, which moved the end: then it began at whichever of those was last.
-                let began = match (previous_at, previous_days) {
-                    (None, None) => next.dt() - time::Duration::minutes(previous as i64),
+                let began = match (previous_at, previous_days, previous_hours) {
+                    (None, None, None) => next.dt() - time::Duration::minutes(previous as i64),
                     _ => [state.wake.as_ref().map(|w| w.started_at), state.check.as_ref().and_then(|c| c.last_at)]
                         .into_iter()
                         .flatten()
@@ -1319,6 +1355,8 @@ pub fn set_period(id: &str, minutes: Option<u64>, at: PeriodAt, days: PeriodDays
                 previous_at,
                 days: state.policy.period_days,
                 previous_days,
+                hours: state.policy.period_hours,
+                previous_hours,
             },
         )
     })?;
@@ -1331,6 +1369,8 @@ pub fn set_period(id: &str, minutes: Option<u64>, at: PeriodAt, days: PeriodDays
         previous_at,
         period_days: state.policy.period_days,
         previous_days,
+        period_hours: state.policy.period_hours,
+        previous_hours,
         next_wake_at: state.next_wake_at,
         rescheduled,
         id,
@@ -1360,7 +1400,7 @@ pub fn set_policy(id: &str, pairs: &[String]) -> Result<PolicySetOutcome, OttoEr
     if wanted.is_empty() {
         return Err(OttoError::usage("give at least one key=value"));
     }
-    if let Some(key) = wanted.keys().find(|k| matches!(k.as_str(), "periodMinutes" | "periodAt" | "periodDays")) {
+    if let Some(key) = wanted.keys().find(|k| matches!(k.as_str(), "periodMinutes" | "periodAt" | "periodDays" | "periodHours")) {
         return Err(OttoError::usage(format!("{key} is set with `otto period`, which also moves the next wake")));
     }
     let known = known_policy_keys();
@@ -3097,14 +3137,15 @@ mod tests {
     }
 
     #[test]
-    fn days_of_the_week_need_a_period_of_one_day_and_go_when_it_stops_being_one() {
+    fn days_of_the_week_need_a_period_of_a_day_or_less_and_go_when_it_stops_being_one() {
         let _h = TempHome::new();
         test_init("2026-09-25-on", "a goal").unwrap();
         let weekdays = crate::clock::Weekdays::parse("weekdays").unwrap();
         let three = crate::clock::TimeOfDay::parse("3:00").unwrap();
-        let err = set_period("on", None, PeriodAt::Keep, PeriodDays::Set(weekdays)).unwrap_err();
-        assert!(err.to_string().contains("1d"), "an hourly run: {err}");
-        assert!(set_period("on", Some(2 * 24 * 60), PeriodAt::Keep, PeriodDays::Set(weekdays)).is_err());
+        let hourly = set_period("on", None, PeriodAt::Keep, PeriodDays::Set(weekdays)).unwrap();
+        assert_eq!((hourly.period_minutes, hourly.period_days), (60, Some(weekdays)), "an hourly run keeps to days too");
+        let err = set_period("on", Some(2 * 24 * 60), PeriodAt::Keep, PeriodDays::Set(weekdays)).unwrap_err();
+        assert!(err.to_string().contains("a day or less"), "{err}");
 
         let out = set_period("on", Some(24 * 60), PeriodAt::Set(three), PeriodDays::Set(weekdays)).unwrap();
         assert_eq!((out.period_at, out.period_days), (Some(three), Some(weekdays)));
@@ -3119,6 +3160,29 @@ mod tests {
         assert!(journal.contains(r#""days":["mon","tue","wed","thu","fri"]"#), "{journal}");
         let err = set_policy("on", &["periodDays=weekends".into()]).unwrap_err();
         assert!(err.to_string().contains("otto period"), "{err}");
+    }
+
+    /// Hours of the day fit a period shorter than a day: kept while it stays one, gone — and said —
+    /// when it becomes a day or more, and refused outright for one. On record, and not a policy key.
+    #[test]
+    fn hours_of_the_day_need_a_period_shorter_than_a_day() {
+        let _h = TempHome::new();
+        test_init("2026-09-25-hours", "a goal").unwrap();
+        let office = crate::clock::Hours::parse("9-18").unwrap();
+        let weekdays = crate::clock::Weekdays::parse("mon-fri").unwrap();
+        let out = set_schedule("hours", Some(60), PeriodAt::Keep, PeriodDays::Set(weekdays), PeriodHours::Set(office)).unwrap();
+        assert_eq!((out.period_hours, out.period_days), (Some(office), Some(weekdays)));
+        assert_eq!(set_period("hours", Some(30), PeriodAt::Keep, PeriodDays::Keep).unwrap().period_hours, Some(office), "kept");
+        let out = set_period("hours", Some(24 * 60), PeriodAt::Keep, PeriodDays::Keep).unwrap();
+        assert_eq!((out.period_hours, out.previous_hours), (None, Some(office)), "a day: dropped, and said so");
+        assert_eq!(out.period_days, Some(weekdays), "days still fit a day");
+        let err = set_schedule("hours", None, PeriodAt::Keep, PeriodDays::Keep, PeriodHours::Set(office)).unwrap_err();
+        assert!(err.to_string().contains("shorter than a day"), "{err}");
+        set_schedule("hours", Some(60), PeriodAt::Keep, PeriodDays::Keep, PeriodHours::Set(office)).unwrap();
+        assert_eq!(set_schedule("hours", None, PeriodAt::Keep, PeriodDays::Keep, PeriodHours::Clear).unwrap().period_hours, None);
+        let journal = std::fs::read_to_string(crate::paths::run_dir("2026-09-25-hours").unwrap().join("journal.jsonl")).unwrap();
+        assert!(journal.contains(r#""hours":"09:00-18:00""#), "{journal}");
+        assert!(set_policy("hours", &["periodHours=9-18".into()]).unwrap_err().to_string().contains("otto period"));
     }
 
     #[test]

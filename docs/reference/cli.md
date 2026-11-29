@@ -55,7 +55,10 @@ When it is done:
           With a period of whole days, the local time its wakes are due: `3:00`, `22:30`, `3am` — for heavy work you want done while you aren't using the machine. The first wake still starts now
 
       --on <DAYS>
-          With a period of 1d, the days of the week it wakes on, on your clock: `mon-fri`, `mon,wed,fri`, `weekends`. A wake due on any other day waits for the next of these. The first wake still starts now
+          With a period of a day or less, the days of the week it wakes on, on your clock: `mon-fri`, `mon,wed,fri`, `weekends`. A wake due on any other day waits for the next of these. The first wake still starts now
+
+      --hours <FROM-TO>
+          With a period shorter than a day, the hours of the day it wakes in, on your clock: `9-18`, `8:30-17:30`, `9am-6pm`. A wake due outside them waits for the next opening. The first wake still starts now
 
       --budget-wakes <N>
           Block with a gate after this many wakes (0: unlimited)
@@ -954,10 +957,16 @@ Options:
           Drop the time of day: it wakes whenever the period comes round
 
       --on <DAYS>
-          With a period of 1d, the days of the week it wakes on, on your clock: `mon-fri`, `mon,wed,fri`, `weekends`. A wake due on any other day waits for the next of these
+          With a period of a day or less, the days of the week it wakes on, on your clock: `mon-fri`, `mon,wed,fri`, `weekends`. A wake due on any other day waits for the next of these
 
       --any-day
           Drop the days of the week: it wakes every day
+
+      --hours <FROM-TO>
+          With a period shorter than a day, the hours of the day it wakes in, on your clock: `9-18`, `8:30-17:30`, `9am-6pm`. A wake due outside them waits for the next opening
+
+      --any-hour
+          Drop the hours: it wakes round the clock
 
   -h, --help
           Print help
@@ -1687,7 +1696,10 @@ When it is done:
           With a period of whole days, the local time its wakes are due: `3:00`, `22:30`, `3am` — for heavy work you want done while you aren't using the machine. The first wake still starts now
 
       --on <DAYS>
-          With a period of 1d, the days of the week it wakes on, on your clock: `mon-fri`, `mon,wed,fri`, `weekends`. A wake due on any other day waits for the next of these. The first wake still starts now
+          With a period of a day or less, the days of the week it wakes on, on your clock: `mon-fri`, `mon,wed,fri`, `weekends`. A wake due on any other day waits for the next of these. The first wake still starts now
+
+      --hours <FROM-TO>
+          With a period shorter than a day, the hours of the day it wakes in, on your clock: `9-18`, `8:30-17:30`, `9am-6pm`. A wake due outside them waits for the next opening. The first wake still starts now
 
       --budget-wakes <N>
           Block with a gate after this many wakes (0: unlimited)

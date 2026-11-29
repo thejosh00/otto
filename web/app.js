@@ -150,11 +150,22 @@ function formatMinutes(m) {
 
 // How often, in words: `every hour`, `every 2 days`, `every day at 3:00 AM`, `on weekdays at
 // 3:00 AM`, `every 30 minutes`.
-function everyText(m, at, days) {
+function everyText(m, at, days, hours) {
   if (m === 1440 && days && days.length) return `on ${daysText(days)}` + (at ? ` at ${clockText(at)}` : "");
   if (m % 1440 === 0) return (m === 1440 ? "every day" : `every ${m / 1440} days`) + (at ? ` at ${clockText(at)}` : "");
-  if (m % 60 === 0) return m === 60 ? "every hour" : `every ${m / 60} hours`;
-  return `every ${m} minutes`;
+  let every = m % 60 === 0 ? (m === 60 ? "every hour" : `every ${m / 60} hours`) : `every ${m} minutes`;
+  if (days && days.length) every += ` on ${daysText(days)}`;
+  if (hours) {
+    const [from, to] = hours.split("-");
+    every += `, ${clockText(from)} to ${clockText(to)}`;
+  }
+  return every;
+}
+
+// A period as typed — `30m`, `4h`, `1d` — in minutes; null when it isn't one.
+function typedMinutes(text) {
+  const m = /^\s*([1-9]\d*)\s*([mhd])\s*$/.exec(text || "");
+  return m ? Number(m[1]) * { m: 1, h: 60, d: 1440 }[m[2]] : null;
 }
 
 // `03:00` → `3:00 AM`, as clock::TimeOfDay::plain says it.
@@ -165,8 +176,10 @@ function clockText(at) {
 
 // Whether `1d`, `2d`… — the only periods a time of day fits (state::whole_days).
 const wholeDays = (text) => /^\s*[1-9]\d*d\s*$/.test(text || "");
-// Whether `1d` — the only period days of the week fit (state::daily).
-const oneDay = (text) => /^\s*1d\s*$/.test(text || "");
+// Whether a day or less — the periods days of the week fit (state::days_fit).
+const dayOrLess = (text) => { const m = typedMinutes(text); return m != null && m <= 1440; };
+// Whether less than a day — the periods hours of the day fit (state::hours_fit).
+const underADay = (text) => { const m = typedMinutes(text); return m != null && m < 1440; };
 
 const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const dayKey = (name) => name.slice(0, 3).toLowerCase();
@@ -1874,7 +1887,7 @@ function runView(id, opened) {
     if (head.querySelector(".menu:not([hidden])")) return; // nor a menu someone has open
     const s = d.state;
     const key = JSON.stringify([d.name, d.glance, d.running, d.chatOpen, s.status, s.paused, s.gate && s.gate.id, s.nextWakeAt,
-      d.lastRun && d.lastRun.at, s.goal, s.policy.periodMinutes, s.policy.periodAt, s.policy.periodDays, Math.floor(Date.now() / 60000)]);
+      d.lastRun && d.lastRun.at, s.goal, s.policy.periodMinutes, s.policy.periodAt, s.policy.periodDays, s.policy.periodHours, Math.floor(Date.now() / 60000)]);
     if (key === shownHead) return;
     shownHead = key;
     const over = ["done", "stopped", "failed"].includes(s.status);
@@ -1917,7 +1930,7 @@ function runView(id, opened) {
     else if (!["done", "stopped", "failed"].includes(s.status) && !s.gate && !paused && s.nextWakeAt) {
       bits.push(`next run ${nextAt(s.nextWakeAt)}`);
     }
-    if (!["done", "stopped", "failed"].includes(s.status)) bits.push(s.policy.perpetual ? `${everyText(s.policy.periodMinutes || 60, s.policy.periodAt, s.policy.periodDays)}, until you stop it` : everyText(s.policy.periodMinutes || 60, s.policy.periodAt, s.policy.periodDays));
+    if (!["done", "stopped", "failed"].includes(s.status)) bits.push(s.policy.perpetual ? `${everyText(s.policy.periodMinutes || 60, s.policy.periodAt, s.policy.periodDays, s.policy.periodHours)}, until you stop it` : everyText(s.policy.periodMinutes || 60, s.policy.periodAt, s.policy.periodDays, s.policy.periodHours));
     if (d.lastRun) bits.push(`last ran ${relative(d.lastRun.at)}`);
     return bits.join(" · ");
   }
@@ -2227,7 +2240,7 @@ function runView(id, opened) {
         h("dt", "Runs"), h("dd", `${s.budget.spentWakes}${s.budget.wakes ? " of " + s.budget.wakes : ""}${s.budget.hours ? `, ${s.budget.hours}h budget` : ""}`),
         d.usage.wakes ? [h("dt", "Tokens"), h("dd", tokenSummary(d.usage))] : null,
         d.wakeCost ? [h("dt", "A run costs"), h("dd", `~${d.wakeCost.avgTurns} turns, ${humaniseTokens(d.wakeCost.avgCacheCreation)} cache-write tokens (last ${d.wakeCost.wakes})`)] : null,
-        over ? null : [h("dt", "How often"), h("dd", everyText(s.policy.periodMinutes || 60, s.policy.periodAt, s.policy.periodDays))]),
+        over ? null : [h("dt", "How often"), h("dd", everyText(s.policy.periodMinutes || 60, s.policy.periodAt, s.policy.periodDays, s.policy.periodHours))]),
       over ? "" : renderCheck(d));
     factsEl.replaceChildren(h("dl.facts", settingRows(d).map(([k, v]) => [h("dt", k), h("dd", v)])));
     if (!settingsForm.dataset.open) {
@@ -2265,23 +2278,35 @@ function runView(id, opened) {
     const days = dayPicker(d.state.policy.periodDays);
     const daysField = h("div.field", h("span", "On"), days,
       h("small", "Your clock. A run due on a day left out waits for the next one that's on."));
-    const syncAt = () => { atField.hidden = !wholeDays(input.value); daysField.hidden = !oneDay(input.value); };
+    const [was, until] = (d.state.policy.periodHours || "-").split("-");
+    const from = h("input", { type: "time", value: was || "", "aria-label": "From" });
+    const to = h("input", { type: "time", value: until || "", "aria-label": "Until" });
+    const hoursField = h("div.field", h("span", "Between (optional)"), h("div.row.hours-row", from, h("span.faint", "and"), to),
+      h("small", "Your clock. A run due outside these hours waits for the next time they open. Leave them empty to run round the clock."));
+    const syncAt = () => {
+      atField.hidden = !wholeDays(input.value);
+      daysField.hidden = !dayOrLess(input.value);
+      hoursField.hidden = !underADay(input.value);
+    };
     input.addEventListener("input", syncAt);
     syncAt();
     const close = () => { delete settingsForm.dataset.open; refresh(); };
     let saveButton;
     settingsForm.replaceChildren(h("div.card", { style: "margin-top:10px" },
-      h("p", `How often it runs when nothing else says otherwise — now ${everyText(d.state.policy.periodMinutes || 60, d.state.policy.periodAt, d.state.policy.periodDays)}.`),
+      h("p", `How often it runs when nothing else says otherwise — now ${everyText(d.state.policy.periodMinutes || 60, d.state.policy.periodAt, d.state.policy.periodDays, d.state.policy.periodHours)}.`),
       h("div.grid2", h("div.field", h("span", "Every"), input), atField),
       daysField,
+      hoursField,
       h("div.row.end", { style: "margin-top:10px" },
         h("button.ghost.small", { onclick: close }, "Cancel"),
         (saveButton = h("button.primary.small", {
           onclick: (e) => busy(e.currentTarget, async () => {
-            const on = oneDay(input.value) ? days.picked() : "";
+            const on = dayOrLess(input.value) ? days.picked() : "";
             if (on === null) throw new Error("Pick at least one day for it to run on");
-            const r = await api(path + "/period", { period: input.value, at: wholeDays(input.value) ? at.value : "", days: on });
-            toast(`Runs ${everyText(r.periodMinutes, r.periodAt, r.periodDays)}` + (r.rescheduled && r.nextWakeAt ? ` — next ${nextAt(r.nextWakeAt)}` : ""));
+            if (underADay(input.value) && !from.value !== !to.value) throw new Error("Give both ends of its hours, or neither");
+            const hours = underADay(input.value) && from.value && to.value ? `${from.value}-${to.value}` : "";
+            const r = await api(path + "/period", { period: input.value, at: wholeDays(input.value) ? at.value : "", days: on, hours });
+            toast(`Runs ${everyText(r.periodMinutes, r.periodAt, r.periodDays, r.periodHours)}` + (r.rescheduled && r.nextWakeAt ? ` — next ${nextAt(r.nextWakeAt)}` : ""));
             close();
           }),
         }, "Save")))));
@@ -2518,7 +2543,16 @@ function newRunView() {
   f.on = days;
   const daysField = h("div.field", h("span", "On"), days,
     h("small", "Leave them all on to run every day. The first run still starts now."));
-  const syncAt = () => { atField.hidden = !wholeDays(period.value); daysField.hidden = !oneDay(period.value); };
+  const hoursFrom = h("input", { type: "time", "aria-label": "From" });
+  const hoursTo = h("input", { type: "time", "aria-label": "Until" });
+  f.hours = [hoursFrom, hoursTo];
+  const hoursField = h("div.field", h("span", "Between (optional)"), h("div.row.hours-row", hoursFrom, h("span.faint", "and"), hoursTo),
+    h("small", "Your clock — keep it to working hours. A run due outside them waits for the next opening."));
+  const syncAt = () => {
+    atField.hidden = !wholeDays(period.value);
+    daysField.hidden = !dayOrLess(period.value);
+    hoursField.hidden = !underADay(period.value);
+  };
   period.addEventListener("input", syncAt);
   syncAt();
 
@@ -2558,7 +2592,8 @@ function newRunView() {
         h("div",
           h("label.field", h("span", "How often it looks"), period, h("small", "30m, 1h, 1d. It only spends a full run when there's something to do, if it can check for free.")),
           atField,
-          daysField),
+          daysField,
+          hoursField),
         h("div.field", h("span", "When it's finished"),
           h("label.check", keepsGoing, "It keeps going until I stop it"), untilField))),
     h("details.more",
@@ -2631,7 +2666,8 @@ function newRunView() {
       perpetual: f.perpetual.checked,
       period: text("period"),
       at: wholeDays(f.period.value) ? text("at") : null,
-      on: oneDay(f.period.value) ? f.on.picked() || null : null,
+      on: dayOrLess(f.period.value) ? f.on.picked() || null : null,
+      hours: underADay(f.period.value) && f.hours[0].value && f.hours[1].value ? `${f.hours[0].value}-${f.hours[1].value}` : null,
       budgetWakes: Number(f.budgetWakes.value) || 0,
       budgetHours: Number(f.budgetHours.value) || 0,
       launcher: f.launcher.value,
@@ -2653,7 +2689,8 @@ function newRunView() {
   async function submit(button, dry) {
     const b = body();
     if (!b.goal) { toast("Say what it should do first", true); f.goal.focus(); return; }
-    if (oneDay(f.period.value) && f.on.picked() === null) { toast("Pick at least one day for it to run on", true); return; }
+    if (dayOrLess(f.period.value) && f.on.picked() === null) { toast("Pick at least one day for it to run on", true); return; }
+    if (underADay(f.period.value) && !f.hours[0].value !== !f.hours[1].value) { toast("Give both ends of its hours, or neither", true); return; }
     if (/<[^>]+>/.test(b.goal)) { toast("Fill in the <…> parts of the template first", true); f.goal.focus(); return; }
     if (b.skill === undefined && wrap.querySelector("input:checked").value === "skill") { toast("Name the skill", true); return; }
     if (!b.workdir && !defaultWorkdir) { toast("Give a working directory — there is no default yet", true); f.workdir.focus(); return; }

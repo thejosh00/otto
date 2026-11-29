@@ -499,6 +499,11 @@ pub enum Event {
         days: Option<crate::clock::Weekdays>,
         #[serde(rename = "previousDays", default, skip_serializing_if = "Option::is_none")]
         previous_days: Option<crate::clock::Weekdays>,
+        /// The hours of the day its period wakes fall in, when it keeps to some.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hours: Option<crate::clock::Hours>,
+        #[serde(rename = "previousHours", default, skip_serializing_if = "Option::is_none")]
+        previous_hours: Option<crate::clock::Hours>,
     },
     /// A person changed the run's policy (`otto policy`): each key it set, with what it was before
     /// (`null` when it had no value of its own).

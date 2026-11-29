@@ -1,6 +1,6 @@
 # Plan: threads as otto agents, and chats that can record
 
-**Status:** steps 1–6 built, 8 and 9 checked (2026-11-28). Built interactively, outside `otto-driver`; `plans/v3.md` carries on beside it.
+**Status:** steps 1–7 built, 8 and 9 checked (2026-11-28). Built interactively, outside `otto-driver`; `plans/v3.md` carries on beside it.
 **Written:** 2026-11-28, against `bfb3a32`. Line references go stale, so check them against the code.
 
 ## What and why
@@ -138,6 +138,11 @@ git header line) and Undo, confirmed in the bar. The agent page sets, changes an
 - The agent page: the folder, and a way to set or clear it.
 
 ### 7. Hours for periods shorter than a day — S
+
+**Built (2026-11-28).** `periodHours` (`"09:00-18:00"`, from up to but not at `to`, within one day)
+for periods under a day; `periodDays` now fits any period of a day or less. `Hours::next_open` moves a
+sub-day period's due time to the next opening on a day kept. `otto period --hours/--any-hour`,
+`otto state init --hours`, and the web page's period and new-agent forms.
 
 `--on` and `--at` apply to whole-day periods only. Add `--hours 9-18` and allow `--on` with any
 period: `otto period <run> 1h --on mon-fri --hours 9-18`. A wake due outside them waits for the

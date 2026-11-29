@@ -210,6 +210,85 @@ impl<'de> Deserialize<'de> for TimeOfDay {
     }
 }
 
+/// The hours of the day, on the local clock, a run whose period is shorter than a day wakes in
+/// (`otto period 7 1h --hours 9-18`): from `from`, up to but not at `to`. A period wake due outside
+/// them waits for the next opening. Within one day: `from` is before `to`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hours {
+    pub from: TimeOfDay,
+    pub to: TimeOfDay,
+}
+
+impl Hours {
+    /// `9-18`, `9:30-17:00`, `9am-6pm`, `09:00-18:00`. `None` for anything else — a window that
+    /// ends before it starts included — so each caller says in its own words what it expected.
+    pub fn parse(text: &str) -> Option<Self> {
+        let (from, to) = text.trim().split_once('-')?;
+        let side = |t: &str| {
+            let t = t.trim();
+            match t.parse::<u8>() {
+                Ok(hour) if hour <= 24 => time::Time::from_hms(hour % 24, 0, 0).ok().map(TimeOfDay).map(|at| (at, hour == 24)),
+                Ok(_) => None,
+                Err(_) => TimeOfDay::parse(t).map(|at| (at, false)),
+            }
+        };
+        let ((from, _), (to, end_of_day)) = (side(from)?, side(to)?);
+        // `-24` is the end of the day: as late as a day goes.
+        let to = if end_of_day { TimeOfDay(time::Time::from_hms(23, 59, 0).ok()?) } else { to };
+        (from.0 < to.0).then_some(Hours { from, to })
+    }
+
+    /// `due`, or the first moment from it that falls in these hours and on `days`, on the local
+    /// clock: a wake due in the evening waits for the morning, one due on a day left out for the
+    /// next day kept to. `hours: None` is the whole day, which only `days` can rule out.
+    pub fn next_open(hours: Option<Hours>, days: Option<Weekdays>, due: OffsetDateTime, offset: UtcOffset) -> OffsetDateTime {
+        let opening = |date: time::Date| date.with_time(hours.map_or(time::Time::MIDNIGHT, |h| h.from.0)).assume_offset(offset);
+        let mut at = due.to_offset(offset);
+        for _ in 0..8 {
+            let date = at.date();
+            if days.is_some_and(|d| !d.contains(at.weekday())) {
+                at = opening(date.next_day().unwrap_or(date));
+                continue;
+            }
+            match hours {
+                Some(h) if at.time() < h.from.0 => at = opening(date),
+                Some(h) if at.time() >= h.to.0 => {
+                    at = opening(date.next_day().unwrap_or(date));
+                    continue;
+                }
+                _ => {}
+            }
+            break;
+        }
+        at.to_offset(UtcOffset::UTC)
+    }
+
+    /// `9:00 AM to 6:00 PM`, for the plain-words lines and the web page.
+    pub fn plain(self) -> String {
+        format!("{} to {}", self.from.plain(), self.to.plain())
+    }
+}
+
+/// `09:00-18:00`: as `run.json` keeps it, and `--hours` reads it back.
+impl fmt::Display for Hours {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}-{}", self.from, self.to)
+    }
+}
+
+impl Serialize for Hours {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.to_string())
+    }
+}
+
+impl<'de> Deserialize<'de> for Hours {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Hours::parse(&text).ok_or_else(|| serde::de::Error::custom(format!("not hours of the day: {text:?}")))
+    }
+}
+
 const DAY_NAMES: [&str; 7] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 
 /// The days of the week a daily run's period wakes fall on (`otto period 7 1d --on mon-fri`), on
@@ -474,6 +553,40 @@ pub fn slugify(text: &str, fallback: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// Hours read as a person writes them, and only a window that ends after it starts.
+    #[test]
+    fn hours_of_the_day_read_as_written() {
+        let at = |t: &str| TimeOfDay::parse(t).unwrap();
+        for (text, from, to) in [("9-18", "9:00", "18:00"), ("8:30-17:30", "8:30", "17:30"), ("9am-6pm", "9:00", "18:00"), (" 09:00 - 18:00 ", "9:00", "18:00")] {
+            assert_eq!(Hours::parse(text), Some(Hours { from: at(from), to: at(to) }), "{text}");
+        }
+        for bad in ["18-9", "9-9", "9", "9-25", "nine-five", "-18"] {
+            assert_eq!(Hours::parse(bad), None, "{bad}");
+        }
+        assert_eq!(Hours::parse("9-18").unwrap().to_string(), "09:00-18:00");
+        assert_eq!(Hours::parse(&Hours::parse("8:30-17:30").unwrap().to_string()), Hours::parse("8:30-17:30"));
+    }
+
+    /// A wake due in the hours stays; one before them waits for the opening, one at or after the
+    /// close waits for tomorrow's, and a day left out passes to the next day kept — at its opening.
+    #[test]
+    fn a_wake_due_outside_the_hours_waits_for_the_next_opening() {
+        let utc = UtcOffset::UTC;
+        let office = Hours::parse("9-18");
+        let weekdays = Weekdays::parse("mon-fri");
+        // 2026-11-27 is a Friday; the 28th and 29th the weekend; the 30th a Monday.
+        let on = |d: u8, h: u8, m: u8| {
+            time::Date::from_calendar_date(2026, time::Month::November, d).unwrap().with_hms(h, m, 0).unwrap().assume_utc()
+        };
+        assert_eq!(Hours::next_open(office, None, on(27, 11, 30), utc), on(27, 11, 30), "inside");
+        assert_eq!(Hours::next_open(office, None, on(27, 6, 0), utc), on(27, 9, 0), "early");
+        assert_eq!(Hours::next_open(office, None, on(27, 18, 0), utc), on(28, 9, 0), "at the close");
+        assert_eq!(Hours::next_open(office, weekdays, on(27, 18, 0), utc), on(30, 9, 0), "Friday's close: Monday's opening");
+        assert_eq!(Hours::next_open(office, weekdays, on(28, 11, 0), utc), on(30, 9, 0), "a Saturday");
+        assert_eq!(Hours::next_open(None, weekdays, on(28, 11, 0), utc), on(30, 0, 0), "days alone: the day's start");
+        assert_eq!(Hours::next_open(None, weekdays, on(27, 23, 0), utc), on(27, 23, 0), "days alone: any hour of a day kept");
+    }
+
     use super::*;
     use time::macros::datetime;
 

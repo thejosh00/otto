@@ -502,20 +502,28 @@ pub fn lately(dir: &Path, limit: usize) -> Vec<Happening> {
             "unpaused" => happening("you", if str_of(v, "by") == Some("time") { "The pause ended" } else { "You resumed it" }.to_string()),
             "period-set" => happening(
                 "you",
-                format!(
-                    "You set it to run {}{}",
-                    match v.get("days").and_then(|d| serde_json::from_value::<crate::clock::Weekdays>(d.clone()).ok()) {
-                        Some(days) => format!("on {}", days.plain()),
-                        None => format!(
-                            "every {}",
-                            crate::clock::format_minutes(v.get("periodMinutes").and_then(Value::as_u64).unwrap_or(0))
-                        ),
-                    },
-                    str_of(v, "at")
-                        .and_then(crate::clock::TimeOfDay::parse)
-                        .map(|at| format!(" at {}", at.plain()))
-                        .unwrap_or_default()
-                ),
+                {
+                    let minutes = v.get("periodMinutes").and_then(Value::as_u64).unwrap_or(0);
+                    let every = format!("every {}", crate::clock::format_minutes(minutes));
+                    let days = v.get("days").and_then(|d| serde_json::from_value::<crate::clock::Weekdays>(d.clone()).ok());
+                    format!(
+                        "You set it to run {}{}{}",
+                        match days {
+                            // A day's period on some days is those days; a shorter one keeps its rhythm on them.
+                            Some(days) if minutes == 24 * 60 => format!("on {}", days.plain()),
+                            Some(days) => format!("{every} on {}", days.plain()),
+                            None => every,
+                        },
+                        str_of(v, "at")
+                            .and_then(crate::clock::TimeOfDay::parse)
+                            .map(|at| format!(" at {}", at.plain()))
+                            .unwrap_or_default(),
+                        str_of(v, "hours")
+                            .and_then(crate::clock::Hours::parse)
+                            .map(|hours| format!(", {}", hours.plain()))
+                            .unwrap_or_default()
+                    )
+                },
             ),
             "policy-set" => happening(
                 "you",

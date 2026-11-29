@@ -162,6 +162,9 @@ pub struct PeriodBody {
     /// The days of the week it wakes on, as `otto period --on` takes them: `mon,wed,fri`. Empty:
     /// every day. Left out: unchanged.
     days: Option<String>,
+    /// The hours of the day it wakes in, as `otto period --hours` takes them: `9-18`. Empty: round
+    /// the clock. Left out: unchanged.
+    hours: Option<String>,
 }
 
 pub async fn period(Path(id): Path<String>, Json(body): Json<PeriodBody>) -> Response {
@@ -186,7 +189,15 @@ pub async fn period(Path(id): Path<String>, Json(body): Json<PeriodBody>) -> Res
                     .ok_or_else(|| OttoError::usage(format!("days of the week are like mon,wed,fri or mon-fri, not \"{text}\"")))?,
             ),
         };
-        crate::core::set_period(&id, Some(minutes as u64), at, days)
+        let hours = match body.hours.as_deref().map(str::trim) {
+            None => crate::core::PeriodHours::Keep,
+            Some("") => crate::core::PeriodHours::Clear,
+            Some(text) => crate::core::PeriodHours::Set(
+                crate::clock::Hours::parse(text)
+                    .ok_or_else(|| OttoError::usage(format!("hours of the day are like 9-18 or 8:30-17:30, not \"{text}\"")))?,
+            ),
+        };
+        crate::core::set_schedule(&id, Some(minutes as u64), at, days, hours)
     })
     .await
 }

@@ -137,12 +137,15 @@ otto period my-run 1d --at 3:00   # once a day, at 3 AM — out of your way if t
 otto period my-run --any-time     # drop the time of day
 otto period my-run 1d --on mon-fri   # once a day, on weekdays only (also mon,wed,fri or weekends)
 otto period my-run --any-day      # every day again
+otto period my-run 1h --on mon-fri --hours 9-18   # hourly in working hours, on weekdays
+otto period my-run --any-hour     # round the clock again
 ```
 
 If the run is sleeping on its period, that sleep moves to the new period (sooner or later). A
 timer a wake armed for its own reason is kept, and the new period applies after it. A time of day
-needs a period of whole days, and days of the week a period of `1d`; switching such a run to
-another period drops what no longer fits, and says so. To spend
+needs a period of whole days, days of the week a period of a day or less, and hours of the day
+(`--hours`, from 9:00 up to 18:00) a period shorter than a day: a wake due outside them waits for
+the next opening. Switching such a run to another period drops what no longer fits, and says so. To spend
 tokens only when something changed, add a [check script](check-scripts.md).
 
 ## Looking at what happened

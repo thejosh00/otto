@@ -1672,7 +1672,8 @@ pub fn show(args: ShowArgs) -> Result<(), OttoError> {
             _ if state.gate.is_some() => println!("  next wake after the gate is answered"),
             _ => println!("  next wake nothing scheduled"),
         }
-        println!("  period    {}", every(state.policy.period_minutes, state.policy.period_at, state.policy.period_days));
+        let p = &state.policy;
+        println!("  period    {}", every(p.period_minutes, p.period_at, p.period_days, p.period_hours));
     }
     if detail.usage.wakes > 0 {
         println!("  tokens    {}", detail.usage.summary());
@@ -2095,24 +2096,34 @@ pub struct PeriodArgs {
     /// Drop the time of day: it wakes whenever the period comes round
     #[arg(long, conflicts_with = "at")]
     pub any_time: bool,
-    /// With a period of 1d, the days of the week it wakes on, on your clock: `mon-fri`,
+    /// With a period of a day or less, the days of the week it wakes on, on your clock: `mon-fri`,
     /// `mon,wed,fri`, `weekends`. A wake due on any other day waits for the next of these
     #[arg(long, value_name = "DAYS")]
     pub on: Option<String>,
     /// Drop the days of the week: it wakes every day
     #[arg(long, conflicts_with = "on")]
     pub any_day: bool,
+    /// With a period shorter than a day, the hours of the day it wakes in, on your clock: `9-18`,
+    /// `8:30-17:30`, `9am-6pm`. A wake due outside them waits for the next opening
+    #[arg(long, value_name = "FROM-TO")]
+    pub hours: Option<String>,
+    /// Drop the hours: it wakes round the clock
+    #[arg(long, conflicts_with = "hours")]
+    pub any_hour: bool,
 }
 
 /// `every 1d at 03:00 on mon-fri`, or `every 4h`: how often a run wakes, as `otto show` and
 /// `otto period` say it.
-pub(crate) fn every(minutes: u64, at: Option<crate::clock::TimeOfDay>, days: Option<crate::clock::Weekdays>) -> String {
+pub(crate) fn every(minutes: u64, at: Option<crate::clock::TimeOfDay>, days: Option<crate::clock::Weekdays>, hours: Option<crate::clock::Hours>) -> String {
     let mut every = format!("every {}", crate::clock::format_minutes(minutes));
     if let Some(at) = at {
         every += &format!(" at {at}");
     }
     if let Some(days) = days {
         every += &format!(" on {days}");
+    }
+    if let Some(hours) = hours {
+        every += &format!(" from {} to {}", hours.from, hours.to);
     }
     every
 }
@@ -2132,10 +2143,21 @@ pub fn period(args: PeriodArgs) -> Result<(), OttoError> {
         (None, true) => crate::core::PeriodDays::Clear,
         (None, false) => crate::core::PeriodDays::Keep,
     };
-    if args.period.is_none() && at == crate::core::PeriodAt::Keep && days == crate::core::PeriodDays::Keep {
+    let hours = match (&args.hours, args.any_hour) {
+        (Some(text), _) => crate::core::PeriodHours::Set(crate::clock::Hours::parse(text).ok_or_else(|| {
+            OttoError::usage(format!("--hours takes hours of the day, from before to, like 9-18, 8:30-17:30 or 9am-6pm, not \"{text}\""))
+        })?),
+        (None, true) => crate::core::PeriodHours::Clear,
+        (None, false) => crate::core::PeriodHours::Keep,
+    };
+    if args.period.is_none()
+        && at == crate::core::PeriodAt::Keep
+        && days == crate::core::PeriodDays::Keep
+        && hours == crate::core::PeriodHours::Keep
+    {
         let state = crate::state::read_run(&args.id)?;
         let p = &state.policy;
-        println!("{} wakes {}", state.label(), every(p.period_minutes, p.period_at, p.period_days));
+        println!("{} wakes {}", state.label(), every(p.period_minutes, p.period_at, p.period_days, p.period_hours));
         return Ok(());
     }
     let minutes = match &args.period {
@@ -2148,18 +2170,21 @@ pub fn period(args: PeriodArgs) -> Result<(), OttoError> {
         }
         None => None,
     };
-    let outcome = crate::core::set_period(&args.id, minutes, at, days)?;
+    let outcome = crate::core::set_schedule(&args.id, minutes, at, days, hours)?;
     println!(
         "{} now wakes {} (was {})",
         crate::paths::label_of(&outcome.id),
-        every(outcome.period_minutes, outcome.period_at, outcome.period_days),
-        every(outcome.previous_minutes, outcome.previous_at, outcome.previous_days)
+        every(outcome.period_minutes, outcome.period_at, outcome.period_days, outcome.period_hours),
+        every(outcome.previous_minutes, outcome.previous_at, outcome.previous_days, outcome.previous_hours)
     );
     if let (Some(was), None, crate::core::PeriodAt::Keep) = (outcome.previous_at, outcome.period_at, at) {
         println!("it no longer waits for {was} — a time of day needs a period of whole days");
     }
     if let (Some(was), None, crate::core::PeriodDays::Keep) = (outcome.previous_days, outcome.period_days, days) {
-        println!("it no longer keeps to {was} — days of the week need a period of 1d");
+        println!("it no longer keeps to {was} — days of the week need a period of a day or less");
+    }
+    if let (Some(was), None, crate::core::PeriodHours::Keep) = (outcome.previous_hours, outcome.period_hours, hours) {
+        println!("it no longer keeps to {was} — hours of the day need a period shorter than a day");
     }
     match (outcome.rescheduled, outcome.next_wake_at) {
         (true, Some(at)) if at.is_past() => println!("its period has already passed — the next poke wakes it"),
