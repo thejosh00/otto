@@ -62,7 +62,8 @@ Items you assigned have `assignedBy` set to this run and start with their plan i
 them with your ledger. If an item was assigned but isn't in the ledger, record it and adopt it. Never
 assign an item twice.
 
-**2. Read any notes.** A note starting `About change` is about a change you made to the plan.
+**2. Read any notes.** A note whose header says `about change <n>` (or, in an older note, whose
+text starts `About change`) is about a change you made to the plan.
 
 **3. Do whichever one of these applies, and stop:**
 

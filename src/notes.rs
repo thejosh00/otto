@@ -191,9 +191,13 @@ fn numbers(notes: &[&Note]) -> String {
     format!("{} {}", if ids.len() == 1 { "note" } else { "notes" }, ids.join(", "))
 }
 
+/// A person's note. One about something of the run's — their reply to a message, their answer about
+/// a change, a note left on an output — says what in its header, so a wake can tell which without
+/// reading the text's opening words (plan v3, 2.5).
 fn render(run_dir: &Path, note: &Note) -> String {
     let kind = if note.standing { "standing" } else { "one-off" };
-    format!("--- note {} ({kind}, added {}) ---\n{}\n---", note.id, note.added_at, read_text(run_dir, note).trim_end())
+    let about = note.about.as_ref().map(about).map(|a| format!(", about {a}")).unwrap_or_default();
+    format!("--- note {} ({kind}, added {}){about} ---\n{}\n---", note.id, note.added_at, read_text(run_dir, note).trim_end())
 }
 
 /// A note about the run's work: as `render`, saying who it is from and what it is about — and, for
@@ -587,6 +591,25 @@ mod tests {
         assert!(block.starts_with("Notes from the person (notes 001, 002)."), "{block}");
         assert!(block.contains("A person has left notes for this run — their words, verbatim."), "{block}");
         assert!(block.contains("--- note 001 (one-off, added ") && block.contains("Standing notes"), "{block}");
+        assert!(!block.contains("What happened"), "{block}");
+    }
+
+    /// Plan v3, 2.5: a person's note about something of the run's says what in its header, as a
+    /// work note does — so a wake can tell which change, output or message without the text's
+    /// opening words. A plain note has no `about`.
+    #[test]
+    fn a_persons_note_about_the_work_says_what_in_its_header() {
+        let _h = TempHome::new();
+        test_init("n-person-about", "a goal").unwrap();
+        add_from("n-person-about", "About change 7@v1, \"x\":\n\nSplit it.", false, from(NoteFrom::Person, "7", "asked-changes")).unwrap();
+        let reply = crate::state::NoteAbout { kind: crate::state::NoteAboutKind::Message, reference: "011".into(), version: None, event: None };
+        add_from("n-person-about", "Thanks.", false, Origin { from: Some(NoteFrom::Person), about: Some(reply) }).unwrap();
+        add("n-person-about", "Skip the e2e suite.", false).unwrap();
+        let block = block("n-person-about");
+        assert!(block.starts_with("Notes from the person (notes 001, 002, 003)."), "{block}");
+        assert!(block.contains("), about change 7@v1 (asked-changes) ---\nAbout change 7@v1"), "{block}");
+        assert!(block.contains("), about message 011 ---\nThanks."), "{block}");
+        assert!(block.contains(") ---\nSkip the e2e suite."), "a plain note has no about: {block}");
         assert!(!block.contains("What happened"), "{block}");
     }
 
