@@ -40,9 +40,17 @@ fn each_topic_prints_its_module_exactly() {
 
 #[test]
 fn reading_a_guide_needs_no_run_and_writes_nothing() {
-    let home = support::own_home();
+    // A home no other test in this file shares: they make runs in theirs while this one compares.
+    let _ = support::own_home();
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().to_path_buf();
     let before: Vec<_> = walk(&home);
-    let out = support::otto(&["state", "guide", "outputs"]);
+    let out = support::otto_command()
+        .env("OTTO_HOME", &home)
+        .env_remove("OTTO_RUN_ID")
+        .args(["state", "guide", "outputs"])
+        .output()
+        .unwrap();
     assert!(out.status.success(), "{}", said(&out));
     assert_eq!(walk(&home), before);
 }
