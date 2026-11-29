@@ -2632,6 +2632,17 @@ mod guide_read_tests {
     use super::*;
     use crate::paths::test_support::TempHome;
 
+    #[test]
+    fn a_new_run_refuses_a_harness_it_doesnt_know_and_takes_auto() {
+        let home = TempHome::new();
+        let err = init(InitArgs { goal: "g".into(), id: Some("h-bad".into()), policy: vec!["harness=most".into()], ..Default::default() })
+            .unwrap_err();
+        assert!(err.to_string().contains("all or auto"), "{err}");
+        assert!(!home.path().join("runs/h-bad").exists());
+        init(InitArgs { goal: "g".into(), id: Some("h-auto".into()), policy: vec!["harness=auto".into()], ..Default::default() }).unwrap();
+        assert_eq!(read_run("h-auto").unwrap().policy.harness, crate::state::HarnessPolicy::Auto);
+    }
+
     fn journal_text(id: &str) -> String {
         std::fs::read_to_string(crate::paths::run_dir(id).unwrap().join("journal.jsonl")).unwrap_or_default()
     }

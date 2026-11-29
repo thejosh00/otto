@@ -556,6 +556,7 @@ dollar budget — nothing can price a wake on a subscription (see [cost](#what-a
 | `handoffMaxBytes` | 8192 | The handoff's cap |
 | `verifyDone` | true | A wake's `done` is a claim the next wake [checks](#checking-done); `false` trusts it as said |
 | `maxDoneReopens` | 2 | How many times a check may send a claim back before the run asks you; 0 is no limit |
+| `harness` | all | Which harness modules a wake is given in full: `all` (the whole procedure) or `auto` (the core, plus the modules the run has used — its first wake, and whatever its state and journal show it uses; anything else is an `otto state guide <topic>` away). `otto wake <id> --dry-run` shows the set. Any other value is refused |
 | `autoMergeWhenGreen` | false | A policy flag a workflow may cite as authorization to merge |
 
 Any other key is kept in `policy` for the wrapped instructions to read.

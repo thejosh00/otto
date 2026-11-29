@@ -44,7 +44,7 @@ pub struct WakeArgs {
     /// A person's answer to the open gate, handed to the wake verbatim
     #[arg(long)]
     pub answer: Option<String>,
-    /// Print the command that would run, and change nothing
+    /// Print the run's harness policy and the modules the wake would be given, then the command that would run, and change nothing
     #[arg(long = "dry-run")]
     pub dry_run: bool,
     /// Run this wake in your terminal instead of backgrounding it
@@ -290,7 +290,7 @@ fn run_one_wake(args: &WakeArgs, exec: &mut dyn Exec) -> Result<(), OttoError> {
     let modules = select::modules_for(&state);
     let module_list: Vec<String> = modules.iter().map(|m| m.to_string()).collect();
     if args.dry_run {
-        println!("harness: {} — modules: {}", state.policy.harness.as_str(), if module_list.is_empty() { "none (core only)".to_string() } else { module_list.join(", ") });
+        println!("{}", select::dry_run_line(state.policy.harness, &modules));
         println!("{}", dry_run_line(&argv));
         return Ok(());
     }
@@ -2065,6 +2065,36 @@ mod tests {
         let parsed = Line::parse_from(["wake", "w-cause", "--foreground", "--cause", "check-changed"]);
         run_wake(&parsed.wake, &mut exec).unwrap();
         assert_eq!(causes("w-cause"), [Some("check-changed".to_string())]);
+    }
+
+    /// What each wake was given goes on its `wake-started` line, for `all` too; a dry run writes nothing.
+    #[test]
+    fn wake_started_records_the_harness_policy_and_its_modules() {
+        let _h = TempHome::new();
+        test_init("w-harn", "a goal").unwrap();
+        let (mut exec, _) = script("w-harn", |_| {});
+        let journal_len = || journal_of("w-harn").len();
+        let before = journal_len();
+        run_wake(&WakeArgs { dry_run: true, ..args("w-harn") }, &mut exec).unwrap();
+        assert_eq!(journal_len(), before, "a dry run writes nothing");
+        run_wake(&args("w-harn"), &mut exec).unwrap();
+        crate::core::set_policy("w-harn", &["harness=auto".into()]).unwrap();
+        crate::state::transaction("w-harn", |_, state| {
+            state.status = Status::Sleeping;
+            Ok(())
+        })
+        .unwrap();
+        run_wake(&args("w-harn"), &mut exec).unwrap();
+        let started: Vec<Value> = journal_of("w-harn")
+            .lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .filter(|l| l["event"] == "wake-started")
+            .collect();
+        assert_eq!(started.len(), 2);
+        assert_eq!(started[0]["harness"], "all");
+        assert_eq!(started[0]["modules"].as_array().unwrap().len(), crate::wake::select::all_modules().len());
+        assert_eq!(started[1]["harness"], "auto");
+        assert_eq!(started[1]["modules"], serde_json::json!([]), "a second wake that used nothing gets the core");
     }
 
     /// Nothing is guessed when nobody said.

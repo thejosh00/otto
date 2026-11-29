@@ -97,6 +97,12 @@ pub fn modules_for(state: &RunState) -> BTreeSet<&'static str> {
     }
 }
 
+/// What `otto wake <id> --dry-run` says of the harness, ahead of the command line.
+pub fn dry_run_line(policy: HarnessPolicy, modules: &BTreeSet<&str>) -> String {
+    let list = if modules.is_empty() { "none (the core only)".to_string() } else { modules.iter().copied().collect::<Vec<_>>().join(", ") };
+    format!("harness: {} — modules: {list}", policy.as_str())
+}
+
 /// The harness text the run's next wake is given: exactly `HARNESS` under `all`.
 pub fn harness_for(state: &RunState) -> String {
     match state.policy.harness {
@@ -126,6 +132,14 @@ mod tests {
         let mut j = woke();
         j.push(event);
         j
+    }
+
+    #[test]
+    fn the_dry_run_line_names_the_policy_and_the_modules() {
+        let set: BTreeSet<&str> = ["messages", "todo"].into_iter().collect();
+        assert_eq!(dry_run_line(HarnessPolicy::Auto, &set), "harness: auto — modules: messages, todo");
+        assert_eq!(dry_run_line(HarnessPolicy::Auto, &BTreeSet::new()), "harness: auto — modules: none (the core only)");
+        assert!(dry_run_line(HarnessPolicy::All, &all_modules()).starts_with("harness: all — modules: changes, check-scripts"));
     }
 
     #[test]

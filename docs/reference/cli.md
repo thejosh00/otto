@@ -1151,7 +1151,7 @@ Options:
           A person's answer to the open gate, handed to the wake verbatim
 
       --dry-run
-          Print the command that would run, and change nothing
+          Print the run's harness policy and the modules the wake would be given, then the command that would run, and change nothing
 
       --watch
           Run this wake in your terminal instead of backgrounding it
