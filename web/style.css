@@ -604,6 +604,15 @@ button.toggle[aria-pressed="true"] { background: var(--accent-soft); border-colo
 
 /* Its work */
 .work { margin-bottom: 16px; scroll-margin-top: 70px; }
+.status-block { margin-bottom: 16px; }
+.status-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.status-head .faint { font-size: 14px; }
+.status-head .seg-pills { margin-left: auto; }
+.status-title { margin: 0; font-weight: 600; }
+.status-block .stale { margin: 0; color: var(--warn); }
+.status-body { max-height: 40lh; overflow: hidden; }
+.status-body.all { max-height: none; }
+.status-block > button { justify-self: start; }
 .work-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .work-head .faint { font-size: 14px; }
 .work-search { margin-left: auto; width: min(240px, 100%); min-height: 34px; }

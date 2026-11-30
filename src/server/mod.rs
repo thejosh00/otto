@@ -684,6 +684,36 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
+    /// What the Status block reads: the status apart from the work, whether it is stale, and its text.
+    #[test]
+    fn the_status_comes_apart_from_the_work_and_says_whether_it_is_stale() {
+        let _h = TempHome::new();
+        test_init("2026-09-21-stat", "a goal").unwrap();
+        let publish = |key, text| {
+            let p = crate::outputs::Publish { key, title: "GT2 waits on PR #179", text: Some((text, "md")), ..Default::default() };
+            crate::outputs::publish("2026-09-21-stat", &p).unwrap();
+        };
+        publish(crate::outputs::STATUS_KEY, "Where it stands.");
+        publish("2026-11-30-report", "No regression.");
+
+        let (status, run) = rt().block_on(send(get_req("/api/runs/stat")));
+        assert_eq!(status, StatusCode::OK, "{run}");
+        assert_eq!(run["outputs"]["status"]["key"], "status");
+        assert_eq!(run["outputs"]["statusStale"], false);
+        let keys: Vec<_> = run["outputs"]["outputs"].as_array().unwrap().iter().map(|o| o["key"].as_str().unwrap()).collect();
+        assert_eq!(keys, vec!["2026-11-30-report"]);
+
+        let dir = crate::paths::run_dir("2026-09-21-stat").unwrap();
+        let flag = crate::event::Event::StatusNotUpdated { wake: 1, since: None, said: vec!["an output".into()] };
+        crate::event::record(&dir, &flag).unwrap();
+        let (_, run) = rt().block_on(send(get_req("/api/runs/stat")));
+        assert_eq!(run["outputs"]["statusStale"], true);
+
+        let (status, doc) = rt().block_on(send(get_req("/api/runs/stat/outputs/status?v=1")));
+        assert_eq!(status, StatusCode::OK, "{doc}");
+        assert_eq!(doc["text"], "Where it stands.\n");
+    }
+
     #[test]
     fn a_run_is_paused_and_resumed_from_the_page() {
         let _h = TempHome::new();

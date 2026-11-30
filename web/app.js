@@ -1558,8 +1558,8 @@ function workPanel(runId, initial, onChanged) {
   function render(d) {
     last = d;
     const { stages, status } = d.outputs;
-    // The status is kept apart from the rest (`OutputsView.status`); until the page pins it, it is listed first.
-    const outputs = status ? [status, ...d.outputs.outputs] : d.outputs.outputs;
+    // The status is pinned above (`statusBlock`); it joins the list only when its history is opened.
+    const outputs = status && sel && sel.key === status.key ? [status, ...d.outputs.outputs] : d.outputs.outputs;
     el.hidden = !outputs.length;
     if (!outputs.length) return;
     const messages = d.messages.filter((m) => m.output);
@@ -1838,12 +1838,70 @@ function download(text, name) {
 }
 
 // ---------------------------------------------------------------------------
+// The status — where the work stands, pinned under an agent's name (`otto state publish --status`)
+// ---------------------------------------------------------------------------
+
+function statusBlock(runId, openHistory) {
+  const path = `/runs/${enc(runId)}`;
+  const el = h("section.panel.status-block");
+  el.hidden = true;
+  let showFull = false;
+  let showAll = false;
+  let shown = null;
+  let doc = null; // the latest version, with its text
+
+  async function render(d) {
+    const s = d.outputs.status;
+    el.hidden = !s;
+    if (!s) return;
+    const latest = latestOf(s);
+    const ended = ["done", "stopped", "failed"].includes(d.state.status);
+    const key = JSON.stringify([latest.n, d.outputs.statusStale, ended, d.state.status, showFull, showAll, Math.floor(Date.now() / 60000)]);
+    if (key === shown) return;
+    shown = key;
+    if (!doc || doc.version.n !== latest.n) {
+      try {
+        doc = await api(`${path}/outputs/${enc(s.key)}?v=${latest.n}`);
+      } catch (err) {
+        el.replaceChildren(h("div.banner.bad", err.message));
+        return;
+      }
+    }
+    const said = doc.summary && !showFull ? doc.summary : doc.text;
+    const body = h(showAll ? "div.status-body.all" : "div.status-body", md(said || ""));
+    const meta = [`as of ${relative(latest.at)}`];
+    if (latest.n > 1) meta.push(`v${latest.n}`);
+    if (ended) meta.push(`${d.state.status === "done" ? "finished" : d.state.status} ${dayText(d.state.updatedAt)}`);
+    el.replaceChildren(
+      h("div.status-head",
+        h("p.label", "Status"),
+        h("span.faint", meta.join(" · "), " · ",
+          h("a", { href: `#/run/${enc(runId)}/work/${enc(s.key)}`, onclick: (e) => { e.preventDefault(); openHistory(s.key); } }, "History")),
+        doc.summary && doc.text != null ? summaryPills(showFull, latest.words, (full) => { showFull = full; render(d); }) : null),
+      h("p.status-title", s.title),
+      ...(d.outputs.statusStale && !ended
+        ? [h("p.hint.stale", "A later run said something new and left this as it was, so it may be out of date.")]
+        : []),
+      body);
+    // Capped so the controls and its work stay in sight; "Show all" only when the cap cut something.
+    requestAnimationFrame(() => {
+      if (!showAll && body.scrollHeight > body.clientHeight + 1) {
+        el.append(h("button.ghost.small", { type: "button", onclick: () => { showAll = true; render(d); } }, "Show all"));
+      }
+    });
+  }
+
+  return { el, render };
+}
+
+// ---------------------------------------------------------------------------
 // #/run/:id — one agent
 // ---------------------------------------------------------------------------
 
 function runView(id, opened) {
   const path = `/runs/${enc(id)}`;
   const work = workPanel(id, opened, () => refresh());
+  const status = statusBlock(id, (key) => work.select(key));
   const head = h("div");
   const ask = h("div");
   const alerts = h("div");
@@ -1856,7 +1914,7 @@ function runView(id, opened) {
 
   view.replaceChildren(
     h("a.back", { href: "#/" }, "← Agents"),
-    head, ask, alerts, work.el,
+    head, status.el, ask, alerts, work.el,
     h("div.agent-grid",
       h("div.col", picture, lately, tell, chat),
       h("aside.col", hood)));
@@ -1872,6 +1930,7 @@ function runView(id, opened) {
     last = d;
     runNameCache[d.state.id] = d.name;
     renderHead(d);
+    status.render(d);
     renderAsk(d);
     renderAlerts(d);
     work.render(d);
