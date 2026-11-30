@@ -19,6 +19,11 @@
 //! - a version over a page may carry a **summary**, and the page opens on that, with the whole a
 //!   click away: a person reads the finding, and the document only when they want the rest.
 //!
+//! - one output, keyed `status`, is the run's **status**: where the work stands, for the person,
+//!   rewritten as it moves and kept apart from the rest so the page can pin it. Every version is
+//!   kept like any output's. It is a document about the whole run, so it has no link, draft, about,
+//!   stage or state.
+//!
 //! The page picks its layout from which of those are present. A question can be **about** a version
 //! (`open-gate --about design`), and the answer is kept on that version as its review.
 //!
@@ -48,6 +53,8 @@ pub const PAGE_WORDS: u32 = 500;
 pub const ABOUT_MAX_CHARS: usize = 400;
 pub const STAGES_MAX: usize = 12;
 pub const STAGE_MAX_CHARS: usize = 40;
+/// The key of the run's status (`otto state publish --status`).
+pub const STATUS_KEY: &str = "status";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -312,6 +319,9 @@ pub fn publish(run_id: &str, p: &Publish) -> Result<Published, OttoError> {
         }
         None => None,
     };
+    if key == STATUS_KEY {
+        check_status(p)?;
+    }
     if text.is_some() == link.is_some() {
         return Err(OttoError::usage("give the output either a file (--file, --stdin) or a --link, not both and not neither"));
     }
@@ -450,6 +460,28 @@ pub fn publish(run_id: &str, p: &Publish) -> Result<Published, OttoError> {
     })
 }
 
+/// A status says where the whole run stands, in a document the person reads.
+fn check_status(p: &Publish) -> Result<(), OttoError> {
+    let given: Vec<&str> = [
+        ("--link", p.link.is_some()),
+        ("--draft", p.draft.is_some()),
+        ("--about", p.about.is_some()),
+        ("--stage", p.stage.is_some()),
+        ("--state", p.state.is_some()),
+    ]
+    .into_iter()
+    .filter_map(|(flag, given)| given.then_some(flag))
+    .collect();
+    if given.is_empty() {
+        Ok(())
+    } else {
+        Err(OttoError::usage(format!(
+            "the status is a document about the whole run, from --file or --stdin: it takes no {}",
+            given.join(", ")
+        )))
+    }
+}
+
 fn summary_file(key: &str, n: u32) -> String {
     format!("{OUTPUTS_DIR}/{key}/v{n}.summary.md")
 }
@@ -519,6 +551,9 @@ pub fn set_stages(run_id: &str, stages: &[String]) -> Result<Vec<String>, OttoEr
 /// else answered the question its draft was for).
 pub fn set_state(run_id: &str, key: &str, state: OutputState, note: Option<&str>, by: &str) -> Result<Output, OttoError> {
     let key = normalise_key(key)?;
+    if key == STATUS_KEY {
+        return Err(OttoError::usage("the status waits on nobody: it has no state — what waits on the person goes in its own output"));
+    }
     let note = note.map(str::trim).filter(|n| !n.is_empty()).map(str::to_string);
     crate::state::transaction(run_id, |path, run| {
         let mut index = read_index(path)?;
@@ -625,6 +660,8 @@ pub struct StageView {
 #[serde(rename_all = "camelCase")]
 pub struct OutputsView {
     pub stages: Vec<StageView>,
+    /// The run's status, when it has published one; never in `outputs`.
+    pub status: Option<OutputLine>,
     /// Newest change first.
     pub outputs: Vec<OutputLine>,
 }
@@ -648,7 +685,9 @@ pub fn view(run_dir: &Path, state: &crate::state::RunState) -> OutputsView {
         .collect();
     // Newest change first; within one second, the one published later.
     outputs.sort_by(|(i, a), (j, b)| b.latest_at.cmp(&a.latest_at).then(j.cmp(i)));
-    let outputs: Vec<OutputLine> = outputs.into_iter().map(|(_, o)| o).collect();
+    let (status, outputs): (Vec<OutputLine>, Vec<OutputLine>) =
+        outputs.into_iter().map(|(_, o)| o).partition(|o| o.output.key == STATUS_KEY);
+    let status = status.into_iter().next();
     let current_stage = asking_key
         .as_deref()
         .and_then(|k| outputs.iter().find(|o| o.output.key == k))
@@ -672,7 +711,7 @@ pub fn view(run_dir: &Path, state: &crate::state::RunState) -> OutputsView {
             outputs: outputs.iter().filter(|o| o.output.stage.as_deref() == Some(name)).count(),
         })
         .collect();
-    OutputsView { stages, outputs }
+    OutputsView { stages, status, outputs }
 }
 
 /// One version of one output, with its text.
@@ -915,5 +954,33 @@ mod tests {
         assert_eq!(r.link.as_deref(), Some("https://jira.example/browse/PROJ-4412"));
         let note = note_text(&dir, "proj-4412", "  wrong component  ").unwrap();
         assert_eq!(note, "About output proj-4412@1, \"Add rate_tier to key_metadata\":\n\nwrong component");
+    }
+
+    #[test]
+    fn the_status_is_one_output_kept_apart_from_the_work() {
+        let _h = TempHome::new();
+        test_init("o-status", "a goal").unwrap();
+        publish("o-status", &doc("2026-11-30-report", "today: no regression", "Nothing moved.")).unwrap();
+        assert_eq!(publish("o-status", &doc(STATUS_KEY, "GT2 waits on PR #179", "Where it stands.")).unwrap().version, 1);
+        assert_eq!(publish("o-status", &doc("Status", "GT2 fixed", "Where it stands now.")).unwrap().version, 2, "a status is the same key every time");
+
+        let dir = crate::paths::run_dir("o-status").unwrap();
+        let state = crate::state::read_state(&dir).unwrap();
+        let view = view(&dir, &state);
+        let status = view.status.expect("the status");
+        assert_eq!((status.output.title.as_str(), status.output.versions.len()), ("GT2 fixed", 2));
+        assert_eq!(view.outputs.iter().map(|o| o.output.key.as_str()).collect::<Vec<_>>(), vec!["2026-11-30-report"], "and not in the work");
+
+        for p in [
+            Publish { link: Some("https://x.example/1"), text: None, ..doc(STATUS_KEY, "t", "x") },
+            Publish { draft: Some("Hi"), ..doc(STATUS_KEY, "t", "x") },
+            Publish { about: Some("https://x.example/1"), ..doc(STATUS_KEY, "t", "x") },
+            Publish { state: Some(OutputState::Waiting), ..doc(STATUS_KEY, "t", "x") },
+        ] {
+            let err = publish("o-status", &p).unwrap_err().to_string();
+            assert!(err.contains("document about the whole run"), "{err}");
+        }
+        assert!(set_state("o-status", STATUS_KEY, OutputState::Done, None, "person").is_err(), "the status has no state");
+        assert_eq!(read_index(&dir).unwrap().outputs[1].versions.len(), 2, "nothing refused was kept");
     }
 }

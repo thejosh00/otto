@@ -2051,7 +2051,7 @@ Options:
 ```text
 Keep something the run made where the person can find it: a new key is a new output, the same key again its next version
 
-Usage: otto state publish [OPTIONS] --key <KEY> --title <TITLE> <ID>
+Usage: otto state publish [OPTIONS] --title <TITLE> <ID>
 
 Arguments:
   <ID>
@@ -2060,6 +2060,9 @@ Arguments:
 Options:
       --key <KEY>
           What it is, for good: a new key is a new output (a report a day: `2026-10-16-refund-policy-qa`); the same key again is the next version of it (`design`)
+
+      --status
+          It is the run's status: where the work stands, for the person, pinned to the run's page. The same as `--key status`; every publish is its next version
 
       --title <TITLE>
           What it is in a few words, for a list: "refund-policy-qa: a stale index, not the model"

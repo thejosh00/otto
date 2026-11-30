@@ -1368,8 +1368,12 @@ pub struct PublishArgs {
     pub id: String,
     /// What it is, for good: a new key is a new output (a report a day: `2026-10-16-refund-policy-qa`);
     /// the same key again is the next version of it (`design`)
-    #[arg(long, required = true)]
-    pub key: String,
+    #[arg(long, required_unless_present = "status")]
+    pub key: Option<String>,
+    /// It is the run's status: where the work stands, for the person, pinned to the run's page. The
+    /// same as `--key status`; every publish is its next version
+    #[arg(long, conflicts_with_all = ["key", "link", "stage", "about", "draft", "draft_file", "state"])]
+    pub status: bool,
     /// What it is in a few words, for a list: "refund-policy-qa: a stale index, not the model"
     #[arg(long, required = true)]
     pub title: String,
@@ -1450,7 +1454,7 @@ pub fn publish(args: PublishArgs) -> Result<(), OttoError> {
     let out = crate::outputs::publish(
         &id,
         &crate::outputs::Publish {
-            key: &args.key,
+            key: if args.status { crate::outputs::STATUS_KEY } else { args.key.as_deref().unwrap_or_default() },
             title: &args.title,
             text: text.as_ref().map(|(t, e)| (t.as_str(), e.as_str())),
             link: args.link.as_deref(),

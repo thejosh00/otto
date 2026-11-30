@@ -1413,9 +1413,13 @@ pub fn outputs(args: OutputsArgs) -> Result<(), OttoError> {
         println!("{}", serde_json::to_string_pretty(&view)?);
         return Ok(());
     }
-    if view.outputs.is_empty() {
+    if view.outputs.is_empty() && view.status.is_none() {
         println!("{} has published nothing yet", state.label());
         return Ok(());
+    }
+    if let Some(line) = &view.status {
+        let n = line.output.latest().n;
+        println!("status  {}  ({}, v{n})\n", line.output.title, crate::clock::relative(line.latest_at));
     }
     if !view.stages.is_empty() {
         let track: Vec<String> = view

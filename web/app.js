@@ -1557,7 +1557,9 @@ function workPanel(runId, initial, onChanged) {
 
   function render(d) {
     last = d;
-    const { outputs, stages } = d.outputs;
+    const { stages, status } = d.outputs;
+    // The status is kept apart from the rest (`OutputsView.status`); until the page pins it, it is listed first.
+    const outputs = status ? [status, ...d.outputs.outputs] : d.outputs.outputs;
     el.hidden = !outputs.length;
     if (!outputs.length) return;
     const messages = d.messages.filter((m) => m.output);
@@ -2067,7 +2069,7 @@ function runView(id, opened) {
           h("span.d", relative(l.since)), h("span.t", l.title), changeChip(l)))));
     }
     // An agent that keeps its work shows it under "Its work"; one that only sends messages, here.
-    if (d.messages.length && !d.outputs.outputs.length) {
+    if (d.messages.length && !d.outputs.outputs.length && !d.outputs.status) {
       parts.push(h("p.label", "What it has sent you"),
         h("div.tiles", d.messages.slice(0, 12).map((m) => h(`a.tile${m.open ? ".open" : ""}`, { href: `#/inbox/${enc(d.state.id)}/m${m.id}` },
           h("span.d", clockTime(m.sentAt)), h("span.t", m.title), kindChip(m.kind, m.open)))));
