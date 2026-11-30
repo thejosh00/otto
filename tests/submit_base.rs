@@ -65,8 +65,11 @@ impl Scratch {
     }
 
     /// As otto's landing does it: to the remote's URL, so `origin/main` here stays where it was.
-    fn land(&self, what: &str) {
-        git(&self.repo(), &["push", "-q", self.origin().to_str().unwrap(), &format!("{what}:refs/heads/main")]);
+    /// `branch` lands on the remote's main the way someone else's landing does: the remote moves and
+    /// this checkout's `origin/main` doesn't. Not a push from here, because git 2.56 moves the
+    /// tracking ref on a push to the remote's own URL.
+    fn land(&self, branch: &str) {
+        git(&self.origin(), &["fetch", "-q", self.repo().to_str().unwrap(), &format!("refs/heads/{branch}:refs/heads/main")]);
     }
 
     fn otto(&self, args: &[&str]) -> Output {
