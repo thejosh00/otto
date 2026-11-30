@@ -33,7 +33,7 @@ pub const OTTO_EVENTS: &[&str] = &[
     "wake-killed", "spawn-abandoned", "check-ran", "note-added", "notes-delivered", "notes-given-late", "note-dropped",
     "check-set", "renamed", "renumbered", "period-set", "policy-set", "check-cleared", "notified", "message-sent",
     "message-done", "paused", "unpaused", "start-failed", "handoff-refused", "output-published", "output-state",
-    "stages-set", "done-claimed", "done-verified", "done-reopened", "feedback-sent", "feedback-assigned", "waiting",
+    "stages-set", "status-not-updated", "done-claimed", "done-verified", "done-reopened", "feedback-sent", "feedback-assigned", "waiting",
     "wait-overdue", "chat-started", "chat-ended", "chat-undone", "change-submitted", "change-moved", "guide-read",
 ];
 
@@ -596,6 +596,14 @@ pub enum Event {
     /// A wake declared the steps its work moves through (`otto state stages`).
     StagesSet {
         stages: Vec<String>,
+    },
+    /// Wake `wake` said something new — what `said` names — and left the run's status as it was,
+    /// published by wake `since` (`outputs::status_not_updated`). Flagged, not refused.
+    StatusNotUpdated {
+        wake: u32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        since: Option<u32>,
+        said: Vec<String>,
     },
     /// A wake submitted a version of a change — code on a branch, to be reviewed and landed (`changes`).
     ChangeSubmitted {

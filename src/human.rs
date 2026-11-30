@@ -1718,6 +1718,15 @@ pub fn show(args: ShowArgs) -> Result<(), OttoError> {
         }
         _ => {}
     }
+    if let Some(status) = &detail.outputs.status {
+        let latest = status.output.latest();
+        let stale = match (detail.outputs.status_stale, latest.wake) {
+            (true, Some(w)) => format!(" — not updated since wake {w}"),
+            (true, None) => " — a later wake left it as it was".to_string(),
+            (false, _) => String::new(),
+        };
+        println!("  status    {} — as of {}{stale} · `otto outputs {short} status`", status.output.title, crate::clock::relative(latest.at));
+    }
     if let Some(newest) = detail.outputs.outputs.first() {
         let n = detail.outputs.outputs.len();
         println!(

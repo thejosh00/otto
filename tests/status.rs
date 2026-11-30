@@ -1,6 +1,6 @@
 //! tests/status.rs — a run's status through the real binary: `otto state publish --status` is the
 //! `status` output every time, refuses what a status can't carry, and `otto outputs` shows it ahead
-//! of the work. No tmux, no model.
+//! of the work, and `otto show` with it. No tmux, no model.
 
 mod support;
 
@@ -66,6 +66,10 @@ fn the_status_is_published_again_and_again_and_shown_first() {
     assert!(first.starts_with("status  GT2 passes  (") && first.ends_with(", v2)"), "the status heads the list: {listed}");
     assert_eq!(listed.matches("GT2 passes").count(), 1, "and isn't listed again with the work: {listed}");
     assert!(listed.contains("2026-11-30-report"), "{listed}");
+
+    let shown = said(&s.otto(&["show", "eval"]));
+    let line = shown.lines().find(|l| l.trim_start().starts_with("status ")).unwrap_or_default();
+    assert!(line.contains("GT2 passes — as of") && line.contains("`otto outputs") && !line.contains("not updated"), "{shown}");
 }
 
 #[test]

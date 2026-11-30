@@ -499,6 +499,7 @@ fn finish_wake(
             // Taken outside the lock: it runs git in the run's repos.
             let mark = crate::progress::mark(run_path, &state);
             let mut stalled = None;
+            let mut status_left = None;
             transaction(id, |path, state| {
                 if let Some(wake) = state.wake.as_mut() {
                     wake.outcome = Some(WakeOutcome::Complete);
@@ -536,6 +537,14 @@ fn finish_wake(
                         },
                     )?;
                 }
+                if n > 0 && !state.status.is_terminal() {
+                    if let Some(flag) = crate::outputs::status_not_updated(path, n) {
+                        crate::event::record(path, &flag)?;
+                        if let Event::StatusNotUpdated { said, .. } = flag {
+                            status_left = Some(said.join(", "));
+                        }
+                    }
+                }
                 crate::event::record(
                     path,
                     &Event::WakeComplete { status: crate::state::commands::status_str(state.status).to_string(), progress },
@@ -554,6 +563,9 @@ fn finish_wake(
                 used.output_tokens,
                 if usage_found { "" } else { " — usage unavailable" },
             );
+            if let Some(said) = status_left {
+                println!("  status not updated — the wake said something new ({said}) and left the status as it was");
+            }
             Ok(())
         }
         contract::Outcome::Incomplete(why) => {
@@ -1887,6 +1899,55 @@ mod tests {
         let (mut exec, _) = script("w-unasked", |_| {});
         run_wake(&args("w-unasked"), &mut exec).unwrap();
         assert!(!read_run("w-unasked").unwrap().next_wake_at.unwrap().is_past());
+    }
+
+    /// A status a wake left behind after saying something new is flagged, not refused; a tick
+    /// that said nothing, or a wake that republished it, leaves it current.
+    #[test]
+    fn a_wake_that_says_something_new_and_leaves_the_status_is_flagged() {
+        let _h = TempHome::new();
+        test_init("w-status", "a goal").unwrap();
+        let publish = |key: &'static str, text: &'static str| {
+            let p = crate::outputs::Publish { key, title: "t", text: Some((text, "md")), ..Default::default() };
+            crate::outputs::publish("w-status", &p).unwrap();
+        };
+        let (mut exec, _) = script("w-status", move |n| match n {
+            1 => publish(crate::outputs::STATUS_KEY, "Where it stands."),
+            3 => publish("2026-11-30-report", "No regression."),
+            4 => {
+                publish("2026-12-01-report", "Still none.");
+                publish(crate::outputs::STATUS_KEY, "Where it stands now.");
+            }
+            _ => {}
+        });
+        let stale = || {
+            let dir = crate::paths::run_dir("w-status").unwrap();
+            crate::outputs::view(&dir, &read_run("w-status").unwrap()).status_stale
+        };
+        let flags = || {
+            std::fs::read_to_string(crate::paths::run_dir("w-status").unwrap().join("journal.jsonl"))
+                .unwrap()
+                .lines()
+                .map(|l| serde_json::from_str::<Value>(l).unwrap())
+                .filter(|l| l["event"] == "status-not-updated")
+                .collect::<Vec<_>>()
+        };
+
+        run_wake(&args("w-status"), &mut exec).unwrap();
+        run_wake(&args("w-status"), &mut exec).unwrap();
+        assert!(flags().is_empty() && !stale(), "a tick that said nothing leaves it current");
+
+        run_wake(&args("w-status"), &mut exec).unwrap();
+        assert_eq!(read_run("w-status").unwrap().wake.unwrap().outcome, Some(WakeOutcome::Complete), "flagged, not refused");
+        let flagged = flags();
+        assert_eq!(flagged.len(), 1);
+        assert_eq!((flagged[0]["wake"].as_u64(), flagged[0]["since"].as_u64()), (Some(3), Some(1)));
+        assert_eq!(flagged[0]["said"], serde_json::json!(["an output"]));
+        assert!(stale());
+
+        run_wake(&args("w-status"), &mut exec).unwrap();
+        assert_eq!(flags().len(), 1, "republished with the report, so nothing new to flag");
+        assert!(!stale());
     }
 
     #[test]

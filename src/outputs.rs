@@ -460,6 +460,36 @@ pub fn publish(run_id: &str, p: &Publish) -> Result<Published, OttoError> {
     })
 }
 
+/// What wake `n` said that is new — another output, a message, a question — when it left the run's
+/// status as it was. `None` when the run has no status, the wake republished it, or it said nothing
+/// new: a cheap tick never makes a status stale.
+pub fn status_not_updated(run_dir: &Path, n: u32) -> Option<Event> {
+    let index = index_or_empty(run_dir);
+    let since = index.outputs.iter().find(|o| o.key == STATUS_KEY)?.latest().wake;
+    let journal = read_journal(run_dir);
+    let start = journal.iter().rposition(|l| l["event"] == "wake-started" && l["wake"].as_u64() == Some(u64::from(n)))?;
+    let mut said = Vec::new();
+    for line in &journal[start + 1..] {
+        let what = match line["event"].as_str() {
+            Some("output-published") if line["output"] == STATUS_KEY => return None,
+            Some("output-published") => "an output",
+            Some("message-sent") => "a message",
+            Some("gate-opened") => "a question",
+            _ => continue,
+        };
+        if !said.contains(&what) {
+            said.push(what);
+        }
+    }
+    (!said.is_empty()).then(|| Event::StatusNotUpdated { wake: n, since, said: said.into_iter().map(str::to_string).collect() })
+}
+
+fn read_journal(run_dir: &Path) -> Vec<serde_json::Value> {
+    crate::state::links::read_to_string(run_dir.join("journal.jsonl"))
+        .map(|text| text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect())
+        .unwrap_or_default()
+}
+
 /// A status says where the whole run stands, in a document the person reads.
 fn check_status(p: &Publish) -> Result<(), OttoError> {
     let given: Vec<&str> = [
@@ -662,6 +692,9 @@ pub struct OutputsView {
     pub stages: Vec<StageView>,
     /// The run's status, when it has published one; never in `outputs`.
     pub status: Option<OutputLine>,
+    /// A wake since the status's latest version said something new and left it as it was. Never
+    /// for a run that has ended: its status is the last word.
+    pub status_stale: bool,
     /// Newest change first.
     pub outputs: Vec<OutputLine>,
 }
@@ -688,6 +721,13 @@ pub fn view(run_dir: &Path, state: &crate::state::RunState) -> OutputsView {
     let (status, outputs): (Vec<OutputLine>, Vec<OutputLine>) =
         outputs.into_iter().map(|(_, o)| o).partition(|o| o.output.key == STATUS_KEY);
     let status = status.into_iter().next();
+    let status_stale = !state.status.is_terminal()
+        && status.as_ref().is_some_and(|s| {
+            let since = s.output.latest().wake.unwrap_or(0);
+            read_journal(run_dir).iter().any(|l| {
+                l["event"] == "status-not-updated" && l["wake"].as_u64().is_some_and(|w| w > u64::from(since))
+            })
+        });
     let current_stage = asking_key
         .as_deref()
         .and_then(|k| outputs.iter().find(|o| o.output.key == k))
@@ -711,7 +751,7 @@ pub fn view(run_dir: &Path, state: &crate::state::RunState) -> OutputsView {
             outputs: outputs.iter().filter(|o| o.output.stage.as_deref() == Some(name)).count(),
         })
         .collect();
-    OutputsView { stages, status, outputs }
+    OutputsView { stages, status, status_stale, outputs }
 }
 
 /// One version of one output, with its text.

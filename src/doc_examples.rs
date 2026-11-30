@@ -293,6 +293,7 @@ fn one_of_each_event() -> Vec<crate::event::Event> {
             changed: vec![s()],
         },
         ChatUndone { chat: 1, files: vec![s()] },
+        StatusNotUpdated { wake: 2, since: Some(1), said: vec![s()] },
         ChangeSubmitted { change: 1, version: 1, title: s(), sha: s(), branch: s() },
         ChangeMoved { change: 1, state: crate::changes::ChangeState::Landed, by: s(), what: s() },
     ];
@@ -310,7 +311,7 @@ fn one_of_each_event() -> Vec<crate::event::Event> {
             | PeriodSet { .. } | PolicySet { .. } | Renamed { .. } | Renumbered { .. } | CheckCleared { .. }
             | Notified { .. } | MessageSent { .. } | MessageDone { .. } | Paused { .. } | Unpaused { .. }
             | StartFailed { .. } | HandoffRefused { .. } | OutputPublished { .. } | OutputState { .. }
-            | StagesSet { .. } | ChatStarted { .. } | ChatEnded { .. } | ChatUndone { .. } | ChangeSubmitted { .. } | ChangeMoved { .. }
+            | StagesSet { .. } | StatusNotUpdated { .. } | ChatStarted { .. } | ChatEnded { .. } | ChatUndone { .. } | ChangeSubmitted { .. } | ChangeMoved { .. }
             | LiveTestsRequested { .. } | LiveTestsFinished { .. } | GuideRead { .. } => {}
         }
     }

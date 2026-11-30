@@ -1,8 +1,9 @@
 # Plan: a run's status, pinned to its page
 
-**Status:** step 1 built. Beyond the plan: a status also refuses `--state`, and `otto state
+**Status:** steps 1 and 2 built. Beyond the plan: a status also refuses `--state`, and `otto state
 output-state` refuses it too, because nothing about it waits on the person. Until step 3, the page
-lists the status first in Its work.
+lists the status first in Its work. The check in step 2 lives in `wake::run_wake`'s completion (`src/wake/mod.rs`),
+not `src/core.rs`, and the event is in `docs/reference/journal.md`.
 **Written:** 2026-11-30, against `7ee8af6`. Line references go stale, so check them against the code.
 
 ## What and why
