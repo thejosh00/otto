@@ -200,6 +200,12 @@ mod tests {
     }
 
     #[test]
+    fn a_status_alone_gives_outputs() {
+        let published = json!({"event": "output-published", "output": crate::outputs::STATUS_KEY});
+        assert_eq!(pick(&state(), &with(published), false), vec!["outputs"]);
+    }
+
+    #[test]
     fn an_output_or_stages_give_outputs() {
         assert_eq!(pick(&state(), &with(json!({"event": "output-published"})), false), vec!["outputs"]);
         assert_eq!(pick(&state(), &with(json!({"event": "stages-set"})), false), vec!["outputs"]);

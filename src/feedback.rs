@@ -714,7 +714,7 @@ mod tests {
         let from_all = send("f-all", "the gate refusal did not say what to do").unwrap();
         let from_auto = send("f-auto", "nothing told me how to publish").unwrap();
         assert_eq!(from_auto.harness, from_all.harness, "auto and all wakes carry one stamp");
-        assert_eq!(from_auto.harness, "a8dbf9db65643f03", "the stamp did not move with plan 3.4");
+        assert_eq!(from_auto.harness, crate::wake::prompt::harness_id(), "the stamp is the whole module set's");
         let selected = crate::wake::prompt::compose_selected(&["todo"].into_iter().collect());
         assert_ne!(from_auto.harness, crate::fnv::hex(selected.as_bytes()), "never the run's own text");
         assert_eq!(from_auto.modules, Some(vec!["todo".to_string()]), "wake 2's modules, not wake 1's");

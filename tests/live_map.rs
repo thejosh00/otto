@@ -156,7 +156,7 @@ fn a_changed_module_selects_its_tests() {
     let s = Scratch::new();
     let (said, ok) = s.touch(&["harness/wake/outputs.md"]);
     assert!(ok, "{said}");
-    assert_eq!(would_run(&said), ["live_outputs", "live_summary_added", "live_guide_auto"], "{said}");
+    assert_eq!(would_run(&said), ["live_outputs", "live_summary_added", "live_guide_auto", "live_status"], "{said}");
     assert!(said.contains("harness/wake/outputs.md: live_outputs"), "{said}");
 
     let (said, ok) = s.touch(&["harness/wake/messages.md"]);

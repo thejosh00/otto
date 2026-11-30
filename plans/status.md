@@ -1,9 +1,13 @@
 # Plan: a run's status, pinned to its page
 
-**Status:** steps 1–3 built. Beyond the plan: a status also refuses `--state`, and `otto state
+**Status:** steps 1–4 built. The live tests step 4 selects pass (2026-11-30), after the first
+round found that "publish it every wake that changes it" left a document the run already kept
+unshown until it next changed: the rule is now every wake, changed or not. Beyond the plan: a status also refuses `--state`, and `otto state
 output-state` refuses it too, because nothing about it waits on the person. Its work lists the status
 only while its History is open, so the reader can show its versions. The check in step 2 lives in `wake::run_wake`'s completion (`src/wake/mod.rs`),
-not `src/core.rs`, and the event is in `docs/reference/journal.md`.
+not `src/core.rs`, and the event is in `docs/reference/journal.md`. Step 4 is the first change to a harness module since the split, so the
+harness's pins moved (`src/wake/prompt.rs`), and `without_the_index_the_harness_is_the_harness_before_the_split`
+is gone: what it proved, the split, holds at `9ac1b22`, and can't hold of a module that has changed.
 **Written:** 2026-11-30, against `7ee8af6`. Line references go stale, so check them against the code.
 
 ## What and why

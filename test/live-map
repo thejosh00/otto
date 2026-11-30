@@ -20,7 +20,7 @@ harness/wake/changes.md             live_changes live_land_tests live_change_sum
 harness/wake/changes-repo-locks.md  live_changes live_land_tests live_change_summary
 harness/wake/check-scripts.md       live_check_sandboxed
 harness/wake/checking-done.md       live_verify
-harness/wake/outputs.md             live_outputs live_summary_added live_guide_auto
+harness/wake/outputs.md             live_outputs live_summary_added live_guide_auto live_status
 harness/wake/messages.md            live_message
 harness/wake/todo.md                live_todo
 harness/wake/skill-files.md         -

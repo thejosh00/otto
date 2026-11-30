@@ -22,6 +22,16 @@ otto state publish <id> --key <key> --title "refund-policy-qa: a stale index, no
   contents, not "this document describes". It stands alone; nothing in it needs the rest to make
   sense. Each version gets its own: a revision republished without one has none, because the old
   one describes the old text. Under a page, no summary — the document is its own.
+- **Where the work stands is the status.** If you keep one document saying where things stand —
+  a `SUMMARY.md`, a status page — publish it with `--status` (no `--key`) at the end of every wake,
+  changed or not: `otto state publish <id> --status --title "GT2 passes; GT4 waits on your review"
+  --file SUMMARY.md`. The same text again makes no new version, so a wake that changed nothing
+  costs one command, and a document the run kept before it had a status is shown from the first
+  wake. Keep writing it where it lives; the published copy is what the run's page pins under
+  its name. It is one output, every version kept, so the title says the state, not "Status". Over a
+  page, a summary, like any output. A wake that publishes other work, sends a message or asks a
+  question and leaves the status as it was is flagged: the page tells the person it may be out of
+  date. It is for the person, not the next wake — don't copy it into `handoff.md`.
 - **Work that moves through steps** declares them once, first: `otto state stages <id> Research
   Design Plan`, then `--stage <one of them>` on each output. The page shows them as a track.
 - **One output per thing to deal with**: an answer to a question in a channel is an output with

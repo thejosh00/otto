@@ -274,7 +274,7 @@ mod tests {
     #[test]
     fn the_harness_id_is_the_whole_module_set_and_did_not_move() {
         assert_eq!(harness_id(), crate::fnv::hex(HARNESS.as_bytes()));
-        assert_eq!(harness_id(), "a8dbf9db65643f03");
+        assert_eq!(harness_id(), "b9cdda9ba3b15b8f");
         let all: std::collections::BTreeSet<&str> = crate::wake::select::all_modules();
         // An auto wake given every module still has a line saying so: its text isn't the id either.
         assert_ne!(crate::fnv::hex(compose_selected(&all).as_bytes()), harness_id());
@@ -287,20 +287,8 @@ mod tests {
     /// The composition is pinned: what every wake is given changes only on purpose.
     #[test]
     fn the_composed_harness_is_pinned() {
-        assert_eq!(HARNESS.len(), 48685);
-        assert_eq!(crate::fnv::hex(HARNESS.as_bytes()), "a8dbf9db65643f03");
-    }
-
-    /// Splitting the harness into modules changed nothing a wake is given, and the index of guide
-    /// topics is all that came after: without its section, the composition is the text of the wake
-    /// harness (`harness/wake/`) as it stood before the split (34e9727), byte for byte.
-    #[test]
-    fn without_the_index_the_harness_is_the_harness_before_the_split() {
-        let start = HARNESS.find("## Guides\n").expect("the core has a Guides section");
-        let end = start + HARNESS[start..].find("## Stopping\n").unwrap();
-        let without = format!("{}{}", &HARNESS[..start], &HARNESS[end..]);
-        assert_eq!(without.len(), 47873);
-        assert_eq!(crate::fnv::hex(without.as_bytes()), "5c2ef2b17e363fe7");
+        assert_eq!(HARNESS.len(), 49647);
+        assert_eq!(crate::fnv::hex(HARNESS.as_bytes()), "b9cdda9ba3b15b8f");
     }
 
     /// The core's index lists every topic, once, in the words `otto state guide` lists them in;
