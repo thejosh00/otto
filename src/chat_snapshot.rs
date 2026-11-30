@@ -387,6 +387,7 @@ pub fn tell_run(id: &str, run_dir: &Path, record: &Record, undone: bool) -> Opti
             reference: record.n.to_string(),
             version: None,
             event: Some(if undone { "undone" } else { "changed" }.to_string()),
+            title: None,
         }),
     };
     match crate::notes::add_from(id, &note_text(record, run_dir, undone), false, origin) {

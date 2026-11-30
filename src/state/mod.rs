@@ -400,6 +400,11 @@ pub struct NoteAbout {
     /// For a change: what happened, from a small fixed vocabulary (docs/reference/run-json.md).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event: Option<String>,
+    /// The change's, output's or message's title when the note was written, so the note's header
+    /// can name it and its text need not (plan v3, 2.6). Absent on notes from before 2.6, whose text
+    /// opens with it instead, and on a chat's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 /// A person's answer to a gate that no wake has yet been given — and completed with.

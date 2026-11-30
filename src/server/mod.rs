@@ -676,7 +676,8 @@ mod tests {
         let note = serde_json::json!({"text": "shorter, please", "standing": false, "now": false, "about": "thread-1@1"});
         let (status, noted) = rt().block_on(send(post_req("/api/runs/work/notes", note)));
         assert_eq!(status, StatusCode::OK, "{noted}");
-        assert!(noted["note"]["text"].as_str().unwrap().starts_with("About output thread-1@1, \"Sam asked about rate limits\""), "{noted}");
+        assert_eq!(noted["note"]["text"].as_str(), Some("shorter, please\n"), "plan v3 2.6: no \"About output\" opener: {noted}");
+        assert_eq!(noted["note"]["about"].as_str(), Some("output thread-1@v1, \"Sam asked about rate limits\""), "{noted}");
 
         let (status, _) = rt().block_on(send(get_req("/api/runs/work/outputs/nope")));
         assert_eq!(status, StatusCode::NOT_FOUND);

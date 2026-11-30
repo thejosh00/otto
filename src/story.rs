@@ -432,7 +432,12 @@ pub fn lately(dir: &Path, limit: usize) -> Vec<Happening> {
                 // always has for lines written before these were.
                 let from = v.get("from").and_then(|f| serde_json::from_value::<NoteFrom>(f.clone()).ok());
                 let about = v.get("about").and_then(|a| serde_json::from_value::<NoteAbout>(a.clone()).ok());
-                let words = || text.split_once("\n\n").map(|(_, w)| w).unwrap_or("");
+                // A note from before plan v3 2.6 opens with a line naming what it is about; the
+                // person's words follow the blank line. A newer one is the person's words alone.
+                let prefixed = [crate::outputs::NOTE_ABOUT_PREFIX, crate::changes::NOTE_ABOUT_PREFIX, "In reply to message "]
+                    .iter()
+                    .any(|p| text.starts_with(p));
+                let words = || if prefixed { text.split_once("\n\n").map(|(_, w)| w).unwrap_or("") } else { text.as_str() };
                 if let Some(about) = about {
                     match about.kind {
                         // Told elsewhere: a reply by `message-done`, a change's note by `change-moved`,
@@ -440,7 +445,12 @@ pub fn lately(dir: &Path, limit: usize) -> Vec<Happening> {
                         NoteAboutKind::Message | NoteAboutKind::Change | NoteAboutKind::Chat => None,
                         NoteAboutKind::Output => {
                             let key = about.reference.as_str();
-                            let title = made.get(key).cloned().unwrap_or_else(|| key.to_string());
+                            let title = about
+                                .title
+                                .clone()
+                                .filter(|t| !t.trim().is_empty())
+                                .or_else(|| made.get(key).cloned())
+                                .unwrap_or_else(|| key.to_string());
                             about_output("you", format!("You said about “{title}”: {}", first_line(words(), 200)), key)
                         }
                     }
@@ -755,14 +765,17 @@ mod tests {
         assert_eq!(told(&change, none.clone()), vec![]);
 
         // The field is read, not the text: no prefix, yet about an output — and its key, not a guess.
+        // Since 2.6 a note with no prefix is the person's words from its first line.
+        assert_eq!(told("shorter, please\n\nand bolder", person(serde_json::json!({"kind": "output", "ref": "design", "version": 1}))), said);
         assert_eq!(
-            told("Front-load the summary.\n\nshorter, please", person(serde_json::json!({"kind": "output", "ref": "design", "version": 1}))),
-            said
-        );
-        assert_eq!(
-            told("x\n\nwords", person(serde_json::json!({"kind": "output", "ref": "gone"}))),
+            told("words", person(serde_json::json!({"kind": "output", "ref": "gone"}))),
             vec![("you", "You said about “gone”: words".to_string(), Some("gone".to_string()))],
             "an output it no longer knows is named by its key"
+        );
+        assert_eq!(
+            told("words", person(serde_json::json!({"kind": "output", "ref": "gone", "title": "Old design"}))),
+            vec![("you", "You said about “Old design”: words".to_string(), Some("gone".to_string()))],
+            "and by the title its about kept, when it kept one"
         );
         // A value this otto can't read falls back to the text.
         assert_eq!(told(output, serde_json::json!({"from": 7, "about": {"kind": "song"}})), said);
@@ -789,8 +802,8 @@ mod tests {
         crate::outputs::publish("t-made", &link).unwrap();
         crate::outputs::set_stages("t-made", &["Design".into(), "Build".into()]).unwrap();
         crate::outputs::set_state("t-made", "proj-1", crate::outputs::OutputState::Done, None, "person").unwrap();
-        let text = crate::core::note_about("t-made", Some("design"), "shorter").unwrap();
-        crate::notes::add("t-made", &text, false).unwrap();
+        let (text, origin) = crate::core::note_about_origin("t-made", Some("design"), "shorter").unwrap();
+        crate::notes::add_from("t-made", &text, false, origin).unwrap();
 
         let told: Vec<(String, Option<String>)> = lately(&dir, 20).into_iter().map(|h| (h.text, h.output)).collect();
         let design = Some("design".to_string());

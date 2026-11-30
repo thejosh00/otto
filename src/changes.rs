@@ -9,7 +9,7 @@
 //! otto to push (`crate::landing`), which no run does to a base branch itself.
 //!
 //! - **A change doesn't stop its run.** Submitting is not a gate: the run goes on with its next
-//!   piece of work, and whatever happens to the change reaches it as a note ("About change 3@v2").
+//!   piece of work, and whatever happens to the change reaches it as a note about it (`about change 3@v2 (landed)`, in the note's header).
 //! - **What is approved is a snapshot.** The patch is kept as it was submitted, so the page shows
 //!   exactly what will land, and an approval names the version, its commit and its `git patch-id`.
 //!   Just before it pushes, the lander checks the commit against that (`check`): the same commit,
@@ -60,7 +60,8 @@ const EVIDENCE_TEXT: &[&str] = &["txt", "log", "md", "json"];
 pub const SAY_MAX_BYTES: usize = 3072;
 /// A finished change stays in "done this week" for this long.
 pub const DONE_SHOWN_DAYS: i64 = 7;
-/// The opening of a note about a change, so the wake knows which, and the page can say so.
+/// The opening a note about a change had before plan v3 2.6 put it in the note's `about`. New notes
+/// don't write it; readers still tell an older note by it, for good (2.3).
 pub const NOTE_ABOUT_PREFIX: &str = "About change ";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1406,16 +1407,18 @@ fn settle_if_nothing_to_clean(c: &mut Change) {
     }
 }
 
-/// The opening line of a note about a change, then what is said.
-fn note_text(c: &Change, body: &str) -> String {
-    format!("{NOTE_ABOUT_PREFIX}{}@v{}, \"{}\":\n\n{}", c.n, c.latest().k, c.title, body.trim())
+/// What a note about a change says. Which change, its version and its title are in the note's
+/// `about`, which the wake's prompt renders as the note's header, so the text no longer opens with
+/// them (plan v3, 2.6). Notes written before that still do: `NOTE_ABOUT_PREFIX` is how readers tell.
+fn note_text(body: &str) -> String {
+    body.trim().to_string()
 }
 
 /// Who a note about this change is from, and what it says happened to it.
 fn note_origin(c: &Change, from: NoteFrom, event: &str) -> crate::notes::Origin {
     crate::notes::Origin {
         from: Some(from),
-        about: Some(NoteAbout { kind: NoteAboutKind::Change, reference: c.n.to_string(), version: Some(c.latest().k), event: Some(event.to_string()) }),
+        about: Some(NoteAbout { kind: NoteAboutKind::Change, reference: c.n.to_string(), version: Some(c.latest().k), event: Some(event.to_string()), title: Some(c.title.clone()) }),
     }
 }
 
@@ -1440,7 +1443,7 @@ fn tell_author(path: &Path, state: &mut RunState, c: &mut Change, from: NoteFrom
         return Ok(None);
     }
     let origin = note_origin(c, from, event);
-    let note = crate::notes::add_in(path, state, &note_text(c, body), false, origin)?;
+    let note = crate::notes::add_in(path, state, &note_text(body), false, origin)?;
     Ok(Some(note.id))
 }
 
@@ -2893,7 +2896,7 @@ pub fn answer(r: &ChangeRef, text: &str) -> Result<Decided, OttoError> {
         // Back on its pull request, the babysitter's to act on.
         c.enter(ChangeState::PrOpen);
         origin = Some(note_origin(c, NoteFrom::Person, "answered"));
-        Ok(Decided { reference: r.display(), title: c.title.clone(), state: c.state, note: Some(note_text(c, &said)), how: None, wake: Some(babysitter) })
+        Ok(Decided { reference: r.display(), title: c.title.clone(), state: c.state, note: Some(note_text(&said)), how: None, wake: Some(babysitter) })
     })
     .and_then(|mut d| {
         // Its note is left once the change is written, outside its run's lock.
@@ -3483,8 +3486,8 @@ pub(crate) mod tests {
         (text, serde_json::to_value(&note).unwrap())
     }
 
-    fn about_change(n: u32, version: u32, event: &str) -> serde_json::Value {
-        serde_json::json!({ "kind": "change", "ref": n.to_string(), "version": version, "event": event })
+    fn about_change(n: u32, version: u32, event: &str, title: &str) -> serde_json::Value {
+        serde_json::json!({ "kind": "change", "ref": n.to_string(), "version": version, "event": event, "title": title })
     }
 
     /// Plan v3, 2.2: who said it, by the source `relay` is handed.
@@ -4041,10 +4044,11 @@ pub(crate) mod tests {
         // Asking for changes takes the approval back, and the record with it.
         revise(&r("c-rec", 1), "louder").unwrap();
         assert!(crate::approvals::read("c-rec", 1).is_none(), "revise removes the record");
-        // Plan v3, 2.2: the person's words, about version 1, asking for changes — the text as before.
+        // Plan v3, 2.2: the person's words, about version 1, asking for changes. Since 2.6 the text no
+        // longer opens with which change: the note's `about` says it, title and all.
         let (text, json) = last_note("c-rec");
-        assert!(text.starts_with("About change 1@v1, \"t\":\n\nThe person asked for changes") && text.contains("louder"), "{text}");
-        assert_eq!((&json["from"], &json["about"]), (&serde_json::json!("person"), &about_change(1, 1, "asked-changes")));
+        assert!(text.starts_with("The person asked for changes") && text.contains("louder"), "{text}");
+        assert_eq!((&json["from"], &json["about"]), (&serde_json::json!("person"), &about_change(1, 1, "asked-changes", "t")));
 
         std::fs::write(repo.wt.join("a.txt"), "one\nTWO!\nthree\n").unwrap();
         sh(&repo.wt, &["commit", "--quiet", "-am", "louder"]);
@@ -4287,10 +4291,12 @@ pub(crate) mod tests {
         let state = crate::state::read_run("c-land").unwrap();
         let note = state.notes.last().expect("the author is told");
         let text = crate::notes::read_text(&crate::paths::run_dir("c-land").unwrap(), note);
-        assert!(text.starts_with("About change 1@v1") && text.contains("landed on main"), "{text}");
+        assert!(!text.starts_with(NOTE_ABOUT_PREFIX) && text.contains("landed on main"), "plan v3 2.6: no prefix: {text}");
         // Plan v3, 2.2: otto reporting what the lander did.
         let json = serde_json::to_value(note).unwrap();
-        assert_eq!((&json["from"], &json["about"]), (&serde_json::json!("otto"), &about_change(1, 1, "landed")));
+        assert_eq!((&json["from"], &json["about"]), (&serde_json::json!("otto"), &about_change(1, 1, "landed", "t")));
+        let block = crate::notes::for_wake(&crate::paths::run_dir("c-land").unwrap(), &state).unwrap().block;
+        assert!(block.contains(", from otto, about change 1@v1 (landed), \"t\" ---\n") && !block.contains(NOTE_ABOUT_PREFIX), "{block}");
 
         // Cleaning up is checked, not taken on the lander's word.
         assert!(cleaned("c-l", &r("c-land", 1), None).unwrap_err().message.contains("still a worktree"));
@@ -4612,10 +4618,15 @@ pub(crate) mod tests {
         assert_eq!((c.state, c.whose_move()), (ChangeState::Revising, Move::Author));
         assert!(c.decision.is_some(), "the approval to open it as a pull request stands");
         assert!(note_texts("c-pr").last().unwrap().contains("call it louder"));
-        // Plan v3, 2.2: the reviewer's words, not the person's; the text as before.
+        // Plan v3, 2.2: the reviewer's words, not the person's. Since 2.6 with no "About change" opener.
         let (text, json) = last_note("c-pr");
-        assert!(text.starts_with("About change 1@v1, \"Shout\":\n\nOn its pull request (") && text.contains("a reviewer (sam) said:\n\ncall it louder, please"), "{text}");
-        assert_eq!((&json["from"], &json["about"]), (&serde_json::json!("reviewer"), &about_change(1, 1, "reviewer-said")));
+        assert!(text.starts_with("On its pull request (") && text.contains("a reviewer (sam) said:\n\ncall it louder, please"), "{text}");
+        assert_eq!((&json["from"], &json["about"]), (&serde_json::json!("reviewer"), &about_change(1, 1, "reviewer-said", "Shout")));
+        // What the wake reads names the change and its title in the header, and says it once.
+        let state = crate::state::read_run("c-pr").unwrap();
+        let block = crate::notes::for_wake(&crate::paths::run_dir("c-pr").unwrap(), &state).unwrap().block;
+        assert!(block.contains("about change 1@v1 (reviewer-said), \"Shout\" — their words"), "{block}");
+        assert!(!block.contains(NOTE_ABOUT_PREFIX), "{block}");
 
         // The next version goes back to the person (nothing is allowed without them), and once they
         // approve it, to the pull request.

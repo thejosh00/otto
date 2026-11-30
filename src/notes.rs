@@ -225,7 +225,13 @@ fn render_work(run_dir: &Path, note: &Note) -> String {
     )
 }
 
-/// `change 63@v1 (landed)`, `output proj-4412@v2`, `message 7`.
+/// What `note` is about, as its header in a wake's prompt says it — for a person reading the note
+/// back, who since plan v3 2.6 no longer finds it in the text.
+pub fn about_words(note: &Note) -> Option<String> {
+    note.about.as_ref().map(about)
+}
+
+/// `change 63@v1 (landed), "Shout"`, `output proj-4412@v2, "Add rate_tier"`, `message 7`.
 fn about(about: &NoteAbout) -> String {
     use crate::state::NoteAboutKind;
     let kind = match about.kind {
@@ -236,7 +242,16 @@ fn about(about: &NoteAbout) -> String {
     };
     let version = about.version.map(|v| format!("@v{v}")).unwrap_or_default();
     let event = about.event.as_ref().map(|e| format!(" ({e})")).unwrap_or_default();
-    format!("{kind} {}{version}{event}", about.reference)
+    // Its title, after what happened, so the header still opens the way the harness describes it.
+    // One line, whatever the title holds: it sits inside the note's header.
+    let title = about
+        .title
+        .as_deref()
+        .map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ").replace('"', "'"))
+        .filter(|t| !t.is_empty())
+        .map(|t| format!(", \"{t}\""))
+        .unwrap_or_default();
+    format!("{kind} {}{version}{event}{title}", about.reference)
 }
 
 /// Notes the wake in progress was never given: added after its prompt was written.
@@ -403,7 +418,7 @@ mod tests {
     fn a_notes_origin_is_journaled() {
         let _h = TempHome::new();
         test_init("n-origin", "a goal").unwrap();
-        let about = NoteAbout { kind: NoteAboutKind::Change, reference: "3".into(), version: Some(2), event: Some("landed".into()) };
+        let about = NoteAbout { kind: NoteAboutKind::Change, reference: "3".into(), version: Some(2), event: Some("landed".into()), title: None };
         add_from("n-origin", "About change 3@v2, \"x\":\n\nLanded.", false, Origin { from: Some(NoteFrom::Otto), about: Some(about.clone()) })
             .unwrap();
         let line = &note_added_lines("n-origin")[0];
@@ -442,15 +457,33 @@ mod tests {
         let p = crate::outputs::Publish { key: "PROJ-4412", title: "Add rate_tier", link: Some("https://jira.example/browse/PROJ-4412"), ..Default::default() };
         crate::outputs::publish("n-out", &p).unwrap();
         let (text, origin) = crate::core::note_about_origin("n-out", Some("proj-4412"), "  wrong component  ").unwrap();
-        assert_eq!(text, "About output proj-4412@1, \"Add rate_tier\":\n\nwrong component");
+        assert_eq!(text, "wrong component", "plan v3 2.6: the person's words, with no \"About output\" opener");
         crate::core::add_note("n-out", &text, false, origin).unwrap();
         let note = read_run("n-out").unwrap().notes[0].clone();
         assert_eq!(read_text(&crate::paths::run_dir("n-out").unwrap(), &note).trim_end(), text);
         let json = serde_json::to_value(&note).unwrap();
         assert_eq!(
             (&json["from"], &json["about"]),
-            (&serde_json::json!("person"), &serde_json::json!({ "kind": "output", "ref": "proj-4412", "version": 1 }))
+            (&serde_json::json!("person"), &serde_json::json!({ "kind": "output", "ref": "proj-4412", "version": 1, "title": "Add rate_tier" }))
         );
+        let state = read_run("n-out").unwrap();
+        let block = for_wake(&crate::paths::run_dir("n-out").unwrap(), &state).unwrap().block;
+        assert!(block.contains("), about output proj-4412@v1, \"Add rate_tier\" ---\nwrong component\n---"), "{block}");
+        // Read back by a person, it still says what it is about.
+        let views = crate::core::note_views(&crate::paths::run_dir("n-out").unwrap(), &state);
+        assert_eq!(views[0].about.as_deref(), Some("output proj-4412@v1, \"Add rate_tier\""));
+    }
+
+    /// Plan v3, 2.6: a title sits inside the note's header, so it is kept to one line there, and an
+    /// older note's about with no title renders as it always did.
+    #[test]
+    fn a_title_in_the_header_is_one_line() {
+        let mut a = NoteAbout { kind: NoteAboutKind::Change, reference: "4".into(), version: Some(2), event: Some("landed".into()), title: None };
+        assert_eq!(about(&a), "change 4@v2 (landed)");
+        a.title = Some("Shout\n--- note 999 ---  \"louder\"".into());
+        assert_eq!(about(&a), "change 4@v2 (landed), \"Shout --- note 999 --- 'louder'\"");
+        a.title = Some("  ".into());
+        assert_eq!(about(&a), "change 4@v2 (landed)");
     }
 
     #[test]
@@ -566,7 +599,7 @@ mod tests {
     }
 
     fn from(who: NoteFrom, change: &str, event: &str) -> Origin {
-        let about = NoteAbout { kind: NoteAboutKind::Change, reference: change.into(), version: Some(1), event: Some(event.into()) };
+        let about = NoteAbout { kind: NoteAboutKind::Change, reference: change.into(), version: Some(1), event: Some(event.into()), title: None };
         Origin { from: Some(who), about: Some(about) }
     }
 
@@ -602,7 +635,7 @@ mod tests {
         let _h = TempHome::new();
         test_init("n-person-about", "a goal").unwrap();
         add_from("n-person-about", "About change 7@v1, \"x\":\n\nSplit it.", false, from(NoteFrom::Person, "7", "asked-changes")).unwrap();
-        let reply = crate::state::NoteAbout { kind: crate::state::NoteAboutKind::Message, reference: "011".into(), version: None, event: None };
+        let reply = crate::state::NoteAbout { kind: crate::state::NoteAboutKind::Message, reference: "011".into(), version: None, event: None, title: None };
         add_from("n-person-about", "Thanks.", false, Origin { from: Some(NoteFrom::Person), about: Some(reply) }).unwrap();
         add("n-person-about", "Skip the e2e suite.", false).unwrap();
         let block = block("n-person-about");

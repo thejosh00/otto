@@ -64,13 +64,15 @@ written back unchanged, so rolling back doesn't erase it. Older binaries still d
 ### `notes`: `from` and `about`
 
 Both optional, and absent on a plain `otto note` — a note with neither is a person's own (as is every
-note written before they existed). The note's text, and its opening line ("About change 3@v2, …",
-"About output key@n, …", "In reply to message 005, …"), are the same with or without them.
+note written before they existed). A note written before plan v3 2.6 also opens its text with what it
+is about ("About change 3@v2, …", "About output key@n, …", "In reply to message 005, …"); a newer one
+doesn't, and its `about` carries the title instead. Notes already written are never rewritten, so
+readers tell an older note by those words for good.
 
 | Field | Meaning |
 |---|---|
 | `from` | Whose words it carries: `person`, `otto` (what the lander or babysitter did, reported by otto), `reviewer` or `ci` (relayed from a change's pull request) |
-| `about` | `{kind, ref, version, event}`: `kind` is `change`, `output`, `message` or `chat`; `ref` the change's number, the output's key, the message's id or the chat's number; `version` the change's or output's version (absent for a message); `event` what happened, for a change or a chat only |
+| `about` | `{kind, ref, version, event, title}`: `kind` is `change`, `output`, `message` or `chat`; `ref` the change's number, the output's key, the message's id or the chat's number; `version` the change's or output's version (absent for a message); `event` what happened, for a change or a chat only; `title` the change's, output's or message's title when the note was written (absent for a chat, and on notes from before 2.6) |
 
 `about.event` for a change, and the `from` each is written with:
 

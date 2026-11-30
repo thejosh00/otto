@@ -361,11 +361,12 @@ pub fn done(run_id: &str, which: Option<&str>, reply: Option<&str>) -> Result<Do
     let note = match reply {
         Some(reply) => Some(crate::notes::add_from(
             &run_id,
-            &format!("In reply to message {id}, \"{title}\":\n\n{reply}"),
+            // Which message, and its title, are the note's `about`, rendered as its header (plan v3, 2.6).
+            reply,
             false,
             crate::notes::Origin {
                 from: Some(crate::state::NoteFrom::Person),
-                about: Some(crate::state::NoteAbout { kind: crate::state::NoteAboutKind::Message, reference: id.clone(), version: None, event: None }),
+                about: Some(crate::state::NoteAbout { kind: crate::state::NoteAboutKind::Message, reference: id.clone(), version: None, event: None, title: Some(title.clone()).filter(|t| !t.trim().is_empty()) }),
             },
         )?),
         None => None,
@@ -524,12 +525,18 @@ mod tests {
         assert!(state.messages.is_empty());
         let dir = crate::paths::run_dir("m-done").unwrap();
         let text = crate::notes::read_text(&dir, &state.notes[0]);
-        assert!(text.contains("In reply to message 002, \"Second\"") && text.contains("dig into the grader next"), "got: {text}");
+        assert!(!text.starts_with("In reply to message ") && text.contains("dig into the grader next"), "got: {text}");
         assert_eq!(note.id, state.notes[0].id);
-        // Plan v3, 2.2: the person's reply, about that message; the text as before.
-        assert_eq!(text, "In reply to message 002, \"Second\":\n\ndig into the grader next\n");
+        // Plan v3, 2.2: the person's reply, about that message. Since 2.6 the text is their reply alone,
+        // and the message's title is in `about`.
+        assert_eq!(text, "dig into the grader next\n");
         let json = serde_json::to_value(&state.notes[0]).unwrap();
-        assert_eq!((&json["from"], &json["about"]), (&serde_json::json!("person"), &serde_json::json!({ "kind": "message", "ref": "002" })));
+        assert_eq!(
+            (&json["from"], &json["about"]),
+            (&serde_json::json!("person"), &serde_json::json!({ "kind": "message", "ref": "002", "title": "Second" }))
+        );
+        let block = crate::notes::for_wake(&dir, &state).unwrap().block;
+        assert!(block.contains("), about message 002, \"Second\" ---\ndig into the grader next\n---"), "{block}");
         let view = read("m-done", Some("2")).unwrap();
         assert!(!view.open);
         assert_eq!(view.meta.reply.as_deref(), Some("dig into the grader next"));

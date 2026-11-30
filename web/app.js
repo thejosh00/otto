@@ -2198,6 +2198,7 @@ function runView(id, opened) {
             refresh();
           }),
         }, n.standing ? "Unpin" : "Withdraw")),
+      n.about ? h("p.faint", `About ${n.about}`) : null,
       md(n.text)));
     tell.replaceChildren(h("p.label", "Tell it something"), ...notes, over ? h("p.faint", "It has finished — nothing will read a new note.") : tellForm);
   }

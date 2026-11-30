@@ -642,10 +642,11 @@ pub fn record_review(run_dir: &Path, about: &str, gate: &str, answer: &str, at: 
     write_index(run_dir, &index)
 }
 
-/// The opening line of a note about an output, so the wake knows which one, and the page can say so.
+/// The opening line a note about an output had before plan v3 2.6 put it in the note's `about`.
+/// New notes don't write it; readers still tell an older note by it.
 pub const NOTE_ABOUT_PREFIX: &str = "About output ";
 
-/// A note's text when it is about `key@n`: the line naming the output, then the person's words.
+/// A note's text when it is about `key@n`: the person's words.
 #[cfg(test)]
 pub fn note_text(run_dir: &Path, about: &str, text: &str) -> Result<String, OttoError> {
     note_text_about(run_dir, about, text).map(|(text, _)| text)
@@ -656,8 +657,11 @@ pub fn note_text_about(run_dir: &Path, about: &str, text: &str) -> Result<(Strin
     let about = resolve_about(run_dir, about)?;
     let (key, n) = split_about(&about).expect("resolve_about returns key@n");
     let title = read_index(run_dir)?.outputs.into_iter().find(|o| o.key == key).map(|o| o.title).unwrap_or_default();
-    let what = crate::state::NoteAbout { kind: crate::state::NoteAboutKind::Output, reference: key.to_string(), version: Some(n), event: None };
-    Ok((format!("{NOTE_ABOUT_PREFIX}{about}, \"{title}\":\n\n{}", text.trim()), what))
+    let title = Some(title).filter(|t| !t.trim().is_empty());
+    let what = crate::state::NoteAbout { kind: crate::state::NoteAboutKind::Output, reference: key.to_string(), version: Some(n), event: None, title };
+    // Which output, its version and title are the note's `about`, rendered as its header: the text is
+    // the person's words alone (plan v3, 2.6).
+    Ok((text.trim().to_string(), what))
 }
 
 // ---------------------------------------------------------------------------
@@ -993,7 +997,9 @@ mod tests {
         let r = reference(&dir, "proj-4412@1").unwrap();
         assert_eq!(r.link.as_deref(), Some("https://jira.example/browse/PROJ-4412"));
         let note = note_text(&dir, "proj-4412", "  wrong component  ").unwrap();
-        assert_eq!(note, "About output proj-4412@1, \"Add rate_tier to key_metadata\":\n\nwrong component");
+        assert_eq!(note, "wrong component", "plan v3 2.6: which output is the note's about, not its text");
+        let (_, about) = note_text_about(&dir, "proj-4412", "x").unwrap();
+        assert_eq!((about.reference.as_str(), about.version, about.title.as_deref()), ("proj-4412", Some(1), Some("Add rate_tier to key_metadata")));
     }
 
     #[test]

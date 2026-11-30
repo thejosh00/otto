@@ -1999,7 +1999,8 @@ fn print_notes(notes: &[crate::core::NoteView]) {
                 None => "not yet read".to_string(),
             }
         };
-        println!("── note {} · {kind} · added {} ──", note.id, crate::clock::relative(note.added_at));
+        let about = note.about.as_ref().map(|a| format!(" · about {a}")).unwrap_or_default();
+        println!("── note {} · {kind} · added {}{about} ──", note.id, crate::clock::relative(note.added_at));
         println!("{}", note.text.trim_end());
     }
 }

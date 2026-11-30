@@ -1601,6 +1601,10 @@ pub struct NoteView {
     pub standing: bool,
     pub added_at: crate::clock::Timestamp,
     pub text: String,
+    /// What it is about, as a wake's prompt names it: `change 63@v1 (landed), "Shout"`. Absent for a
+    /// plain note. Since plan v3 2.6 the text no longer says it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
     /// The wake whose prompt last carried it. For a one-off note still listed, that wake has not
     /// completed — it is running now, or it failed and the note will be given again.
     pub given_to_wake: Option<u32>,
@@ -1615,6 +1619,7 @@ pub fn note_views(dir: &std::path::Path, state: &RunState) -> Vec<NoteView> {
             standing: note.standing,
             added_at: note.added_at,
             text: crate::notes::read_text(dir, note),
+            about: crate::notes::about_words(note),
             given_to_wake: note.given_to_wake,
         })
         .collect()
@@ -1713,6 +1718,7 @@ pub fn add_note(id: &str, text: &str, standing: bool, origin: crate::notes::Orig
         delivery_plain: note_delivery_plain(&state, running, standing),
         note: NoteView {
             text: crate::notes::read_text(&dir, &note),
+            about: crate::notes::about_words(&note),
             id: note.id,
             standing,
             added_at: note.added_at,
@@ -1724,13 +1730,7 @@ pub fn add_note(id: &str, text: &str, standing: bool, origin: crate::notes::Orig
     })
 }
 
-/// A note's text, opening with the output it is about when it is about one (`outputs::note_text`).
-#[cfg(test)]
-pub fn note_about(id: &str, about: Option<&str>, text: &str) -> Result<String, OttoError> {
-    note_about_origin(id, about, text).map(|(text, _)| text)
-}
-
-/// `note_about`, and who it is from and what it is about: a note about an output is the person's,
+/// A note's text, and who it is from and what it is about: a note about an output is the person's,
 /// about that output's version; a plain note sets neither, and writes what it always did.
 pub fn note_about_origin(id: &str, about: Option<&str>, text: &str) -> Result<(String, crate::notes::Origin), OttoError> {
     match about.map(str::trim).filter(|a| !a.is_empty()) {
@@ -1768,6 +1768,7 @@ pub fn drop_note(id: &str, note: &str) -> Result<NoteView, OttoError> {
     let note = crate::notes::drop_note(&id, note)?;
     Ok(NoteView {
         text: crate::notes::read_text(&dir, &note),
+        about: crate::notes::about_words(&note),
         id: note.id,
         standing: note.standing,
         added_at: note.added_at,
