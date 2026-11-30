@@ -342,6 +342,27 @@ answer is a ledger artifact (§11.4) — the journal is the history.
 *(An earlier draft claimed handoff size was "the dominant recurring cost in the whole system".
 Measurement says otherwise — see §12 — and the cap is worth keeping on its own merits.)*
 
+### The status is not `brief.md` come back
+
+Two wrapped skills grew the same document on their own: a `SUMMARY.md`, rewritten every day, that
+says where the work stands and what waits on the person. otto shows it as the run's **status**,
+an output published with `--status` and pinned under the run's name on its page. That looks like
+the `brief.md` this section removed, but it doesn't give two accounts of the same thing, because
+it has a different reader:
+
+| | Handoff | Status |
+|---|---|---|
+| For | the next wake | the person, and anyone reading the repository |
+| Says | what to do first, what's decided, where to look | where things stand, what waits on them |
+| Kept | rewritten, one copy, capped | every version, diffable |
+| Shown | under the hood | the top of the run's page |
+
+The harness says not to copy one into the other. The wake publishes a copy of the document rather
+than otto reading it where it lives: the page shows what was published on purpose, the versions
+are kept, and the server never follows a path a wake chose. A status left behind while the wake
+said something new is flagged (`status-not-updated`), not refused, like a done claim with todo
+items open (§11.4): a stale status looks true, so the page says when it may not be.
+
 ### Budget
 
 `budget` has two dimensions, `wakes` and `hours`, and both are measured. At 80% of either:

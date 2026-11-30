@@ -361,6 +361,7 @@ otto state publish <id> --key 2026-10-16-refund-policy-qa --title "refund-policy
 otto state publish <id> --key design --title "Design: per-key rate-limit tiers" --file artifacts/design.md --summary-file artifacts/design-summary.md --stage Design
 otto state publish <id> --key thread-1729072990 --title "Priya asked why refunds say 14 days" --file artifacts/explain.md --about https://example.slack.com/archives/C1/p1729072990 --draft-file artifacts/reply.md
 otto state publish <id> --key proj-4412 --title "Add rate_tier to key_metadata" --link https://example.atlassian.net/browse/PROJ-4412
+otto state publish <id> --status --title "GT2 passes; GT4 waits on your review" --file SUMMARY.md
 ```
 
 There are no agent types to choose; the page reads the shape of the work from the outputs:
@@ -378,6 +379,13 @@ There are no agent types to choose; the page reads the shape of the work from th
 - **A question `--about` an output** (`otto state open-gate … --about design`) is shown beside that
   version, and your answer is kept on it as your review.
 - **A message `--output` an output** shows it in your inbox as a card that opens it.
+- **The status** is one output, published with `--status`: where the work stands, for you. A run
+  that keeps a `SUMMARY.md` or a status page publishes it at the end of every wake, and the run's
+  page pins it under its name, summary first, with every version a click away (History). The
+  document stays where it lives, for anyone else who reads it there. A wake that publishes other
+  work, sends a message or asks a question and leaves the status as it was is journaled
+  `status-not-updated`, and the page says the status may be out of date. `otto show` has its title
+  and age; `otto outputs <id>` lists it first. Once the run ends, the status stays as its last word.
 
 ```bash
 otto outputs <id>                  # what it has made, newest first, and where its stages stand
