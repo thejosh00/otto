@@ -603,6 +603,16 @@ impl Change {
         }
     }
 
+    /// The latest ask that sent it back to its author was the person's, not a reviewer's or the lander's.
+    fn sent_back_by_person(&self) -> bool {
+        self.timeline.iter().rev().find_map(|m| match m.by.as_str() {
+            "you" if m.what.starts_with("asked for changes: ") => Some(true),
+            "reviewer" => Some(false),
+            "lander" if m.what.starts_with("couldn't land it: ") => Some(false),
+            _ => None,
+        }) == Some(true)
+    }
+
     /// Its author's question was answered, it was in review when they asked, and nothing has moved
     /// it since: the same commit again is them saying it stands as it is.
     fn stands_after_answer(&self) -> bool {
@@ -1060,10 +1070,10 @@ pub fn submit(run_id: &str, s: &Submit) -> Result<Submitted, OttoError> {
             if latest.sha == sha && latest.base_sha == snap.base_sha {
                 if stands.is_some() {
                     refuse_unless(run_id, c, &[ChangeState::Revising], "handed back as it stands")?;
-                    if c.pr.is_some() {
+                    if c.pr.is_some() && !c.sent_back_by_person() {
                         return Err(OttoError::conflict(format!(
-                            "change {} has a pull request open: what it says goes to its reviewers, not back to the person's review. \
-                             A reviewer's ask the code already meets is a reply — `otto state change reply`",
+                            "change {} has a pull request open, and its reviewers sent it back: what it says goes to them, not back to \
+                             the person's review. A reviewer's ask the code already meets is a reply — `otto state change reply`",
                             c.n
                         )));
                     }
@@ -5115,6 +5125,41 @@ pub(crate) mod tests {
         sh(&repo.wt, &["commit", "--quiet", "-am", "louder"]);
         assert!(submit("c-st", &stands("why")).unwrap_err().message.contains("same commit"), "a new commit is a new version, not one that stands");
         assert_eq!(change("c-st", 1).versions.len(), 1, "and nothing was written");
+    }
+
+    /// Report 12 of otto-feedback: the person asked for changes on a change with its pull request
+    /// open, and none were needed. `--stands` was refused for the open pull request, as if a
+    /// reviewer had asked, and there was no reviewer's comment to reply to.
+    #[test]
+    fn the_same_commit_stands_on_an_open_pull_request_when_the_person_asked() {
+        let _h = TempHome::new();
+        test_init("c-sp", "a goal").unwrap();
+        test_init("c-spl", "land changes").unwrap();
+        test_init("c-spb", "look after pull requests").unwrap();
+        set_lander("c-spl");
+        set_babysitter("c-spb");
+        let repo = repo();
+        let stands = |why| Submit { stands: Some(why), ..submit_fix(&repo, "Shout") };
+        submit("c-sp", &submit_fix(&repo, "Shout")).unwrap();
+        approve(&[seen(r("c-sp", 1))], Some(How { mode: LandMode::Pr, merge_when_ready: false }), None).unwrap();
+        let v1 = claim("c-spl", &r("c-sp", 1)).unwrap().sha.unwrap();
+        check("c-spl", &r("c-sp", 1), &v1).unwrap();
+        push_to_pr(&repo, &v1);
+        pr_pushed("c-spl", &r("c-sp", 1), &v1, Some("https://github.com/o/app/pull/42"), false).unwrap();
+
+        revise(&r("c-sp", 1), "split the docs into a change of their own").unwrap();
+        let again = submit("c-sp", &stands("the docs went to 1/2; this part is right as it is")).unwrap();
+        assert!(again.unchanged && again.version == 1 && again.back_in_review);
+        let c = change("c-sp", 1);
+        assert_eq!((c.state, c.whose_move()), (ChangeState::Review, Move::You));
+        assert_eq!(c.timeline.last().unwrap().what, "v1: stands as it is — the docs went to 1/2; this part is right as it is");
+
+        approve(&[seen(r("c-sp", 1))], None, None).unwrap();
+        claim("c-spl", &r("c-sp", 1)).unwrap();
+        pr_pushed("c-spl", &r("c-sp", 1), &v1, None, false).unwrap();
+        relay("c-spb", &r("c-sp", 1), "a reviewer (sam)", "call it louder, please").unwrap();
+        let refused = submit("c-sp", &stands("it is loud enough")).unwrap_err().message;
+        assert!(refused.contains("`otto state change reply`"), "a reviewer's ask is still answered on the pull request: {refused}");
     }
 
     #[test]
