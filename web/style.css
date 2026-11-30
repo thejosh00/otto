@@ -491,8 +491,10 @@ details.attachment > summary { font-family: var(--mono); font-size: 13px; }
 }
 
 /* What a wake wrote, as markdown made safe */
-.md { overflow-wrap: anywhere; max-width: 70ch; line-height: 1.55; }
-.md > * { margin: 0 0 10px; }
+.md { overflow-wrap: anywhere; line-height: 1.55; }
+/* Prose keeps a reading line; a table takes the width it is given, or its columns wrap word by word. */
+.md > * { margin: 0 0 10px; max-width: 70ch; }
+.md > .md-table { max-width: 100%; }
 .md > :last-child { margin-bottom: 0; }
 .md h3, .md h4 { font-family: var(--sans); text-transform: none; letter-spacing: 0; color: var(--ink); font-weight: 600; margin: 16px 0 6px; }
 .md h3 { font-size: 17px; }
@@ -504,6 +506,7 @@ details.attachment > summary { font-family: var(--mono); font-size: 13px; }
 .md table { border-collapse: collapse; font-size: 13.5px; line-height: 1.45; }
 .md th, .md td { text-align: left; vertical-align: top; padding: 6px 10px; border: 1px solid var(--line); overflow-wrap: normal; }
 .md th { font-weight: 600; background: var(--surface-2); }
+.md .md-ref { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
 .md code { font-family: var(--mono); font-size: 0.9em; background: var(--surface-2); padding: 0 4px; border-radius: 4px; }
 pre.code { font-family: var(--mono); font-size: 12.5px; line-height: 1.5; background: var(--surface-2); border-radius: var(--cut-sm); corner-shape: bevel; padding: 10px 12px; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow: auto; }
 .ask-card { display: grid; gap: 12px; }

@@ -241,7 +241,7 @@ function store(key, value) {
 /** Inline markdown — `code`, **bold**, links — as text and elements. Links only to http(s). */
 function inline(text) {
   const out = [];
-  const pattern = /(`[^`]+`)|(\*\*[^*]+\*\*)|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|(?<![\w*])\*([^*\s][^*]*?)\*(?![\w*])/g;
+  const pattern = /(`[^`]+`)|(\*\*[^*]+\*\*)|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|(?<![\w*])\*([^*\s][^*]*?)\*(?![\w*])|\[([^\]]+)\]\(([^)\s]+)\)/g;
   let last = 0;
   for (const m of text.matchAll(pattern)) {
     if (m.index > last) out.push(text.slice(last, m.index));
@@ -250,6 +250,8 @@ function inline(text) {
     else if (m[3]) out.push(h("a", { href: m[4], target: "_blank", rel: "noopener noreferrer" }, m[3]));
     else if (m[5]) out.push(h("a", { href: m[5], target: "_blank", rel: "noopener noreferrer" }, m[5]));
     else if (m[6]) out.push(h("em", m[6]));
+    // A link into the run's repository can't be followed from here: its words, and the path on hover.
+    else if (m[7]) out.push(h("span.md-ref", { title: m[8] }, m[7]));
     last = m.index + m[0].length;
   }
   if (last < text.length) out.push(text.slice(last));
