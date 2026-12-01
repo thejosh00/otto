@@ -140,6 +140,8 @@ pub fn request(args: RequestArgs) -> Result<(), OttoError> {
     } else {
         repo
     };
+    // The main checkout, as the run lists it and its changes record it: what the runner checks against.
+    let repo = crate::changes::main_repo(&repo).unwrap_or(repo);
     let all = numbered(&run_dir);
     for (n, path) in &all {
         if path.join("result.json").exists() {
@@ -360,6 +362,55 @@ fn routine_set(live_sh: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The repository a request names, if it is one of the run's own: listed with the run (`--repo`) and
+/// opened to it by its sandbox record, which no wake can write. Canonical, and checked before any git
+/// runs in it: a directory the wake made could carry config that runs code.
+fn own_repo(id: &str, record: &crate::sandbox::Record, asked: &str) -> Result<PathBuf, String> {
+    let named = Path::new(asked).canonicalize().map_err(|_| format!("{asked} isn't a directory here"))?;
+    let state = crate::state::read_run(id).map_err(|e| format!("run {id}'s state can't be read: {e}"))?;
+    let home = crate::paths::home_dir();
+    let canon = |p: &str| crate::sandbox::normalize(p, &home).ok().map(|p| p.canonicalize().unwrap_or(p));
+    let listed = state.launcher.repos.iter().filter_map(|r| canon(r)).any(|r| r == named);
+    let opened = record.write.iter().chain(record.read.iter()).filter_map(|r| canon(r)).any(|r| named.starts_with(&r));
+    if !listed || !opened {
+        return Err(format!("{asked} isn't one of run {id}'s repos"));
+    }
+    Ok(named)
+}
+
+/// `commit` resolved to a full sha in `repo`, if it is the head of a version of a change this run
+/// submitted from that repo.
+fn submitted_head(run_dir: &Path, repo: &Path, commit: &str) -> Result<String, String> {
+    if commit.starts_with('-') {
+        return Err(format!("no commit {commit} in {}", repo.display()));
+    }
+    let out = git(repo)
+        .args(["rev-parse", "--verify", "--quiet"])
+        .arg(format!("{commit}^{{commit}}"))
+        .output()
+        .map_err(|e| format!("couldn't run git: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("no commit {commit} in {}", repo.display()));
+    }
+    let sha = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let index = crate::changes::read_index(run_dir).map_err(|e| e.to_string())?;
+    let same_repo = |c: &crate::changes::Change| Path::new(&c.repo).canonicalize().is_ok_and(|r| r == repo);
+    if !index.changes.iter().filter(|c| same_repo(c)).any(|c| c.versions.iter().any(|v| v.sha == sha)) {
+        return Err(format!("{sha} isn't the head of a change version this run submitted: submit it first"));
+    }
+    Ok(sha)
+}
+
+/// `$OTTO_HOME/live-tests-checkouts/<run>-<n>`, empty and resolved: the profile names it by its real path.
+fn checkout_dir(id: &str, n: u32) -> Result<PathBuf, String> {
+    let root = crate::sandbox::live_checkouts(&crate::paths::otto_home());
+    std::fs::create_dir_all(&root).map_err(|e| format!("couldn't make {}: {e}", root.display()))?;
+    let root = root.canonicalize().map_err(|e| format!("couldn't find {}: {e}", root.display()))?;
+    let checkout = root.join(format!("{id}-{n}"));
+    let _ = std::fs::remove_dir_all(&checkout);
+    Ok(checkout)
+}
+
 /// `otto live-tests run <id> <n>`: what poke starts, outside any sandbox.
 pub fn run(id: &str, n: u32) -> Result<(), OttoError> {
     let id = crate::paths::resolve_run_id(id)?;
@@ -376,32 +427,58 @@ pub fn run(id: &str, n: u32) -> Result<(), OttoError> {
         Ok(record) => record,
         Err(_) => return done("couldnt-run", format!("couldn't run: no sandbox record for run {id}"), vec![], None),
     };
+    // `request.json` is in the run directory, which the wake can write: nothing in it is taken on trust.
+    // Every check here is made before the token is read or anything of the commit's runs.
+    //
+    // Report mode turns every deny in the profile into an allow, so live.sh would run unsandboxed with the
+    // person's token. Running it without the token instead would still run unreviewed code with everything
+    // else of theirs open, and would say "failed" about tests that only needed the token: refused outright.
+    if record.mode == crate::sandbox::Mode::Report {
+        return done(
+            "couldnt-run",
+            format!("couldn't run: run {id}'s sandbox is in report mode, which would run the commit unsandboxed with the token"),
+            vec![],
+            None,
+        );
+    }
+    let repo = match own_repo(&id, &record, &req.repo) {
+        Ok(repo) => repo,
+        Err(why) => return done("couldnt-run", format!("couldn't run: {why}"), vec![], None),
+    };
+    let sha = match submitted_head(&run_dir, &repo, &req.commit) {
+        Ok(sha) => sha,
+        Err(why) => return done("couldnt-run", format!("couldn't run: {why}"), vec![], None),
+    };
     let deadline = crate::clock::now() + time::Duration::minutes(TOKEN_MINUTES);
     let token = match crate::sandbox::token_lasting_to(deadline) {
         Ok(token) => token,
         Err(why) => return done("couldnt-run", format!("couldn't run: {why}"), vec![], None),
     };
-    let checkout = dir.join("checkout");
-    let _ = std::fs::remove_dir_all(&checkout);
+    // Outside the run directory, where the wake could read it (and so read any repo it could name).
+    let checkout = match checkout_dir(&id, n) {
+        Ok(checkout) => checkout,
+        Err(why) => return done("couldnt-run", format!("couldn't run: {why}"), vec![], Some(&token)),
+    };
     let cloned = git(&dir)
         .args(["clone", "-q", "--no-checkout", "--shared"])
-        .arg(&req.repo)
+        .arg(&repo)
         .arg(&checkout)
         .output();
     if !cloned.as_ref().is_ok_and(|o| o.status.success()) {
+        let _ = std::fs::remove_dir_all(&checkout);
         return done(
             "couldnt-run",
-            format!("couldn't run: the commit couldn't be cloned from {}", req.repo),
+            format!("couldn't run: the commit couldn't be cloned from {}", repo.display()),
             vec![],
             Some(&token),
         );
     }
-    let checked = git(&checkout).args(["checkout", "-q", "--detach", &req.commit]).output();
+    let checked = git(&checkout).args(["checkout", "-q", "--detach", &sha]).output();
     if !checked.as_ref().is_ok_and(|o| o.status.success()) {
         let _ = std::fs::remove_dir_all(&checkout);
         return done(
             "couldnt-run",
-            format!("couldn't run: {} couldn't be checked out", req.commit),
+            format!("couldn't run: {sha} couldn't be checked out"),
             vec![],
             Some(&token),
         );
@@ -420,6 +497,7 @@ pub fn run(id: &str, n: u32) -> Result<(), OttoError> {
         }
         let machine = crate::sandbox::Machine::here();
         let text = crate::sandbox::profile(&id, &record, &machine)?;
+        let text = crate::sandbox::with_checkout(&text, &checkout);
         let profile = crate::sandbox::write_profile(&id, &format!("live-{n}"), &text)?;
         crate::sandbox::try_profile(&profile)?;
         let (caches, claude) = crate::sandbox::run_folders(&id, &record, &machine.home)?;

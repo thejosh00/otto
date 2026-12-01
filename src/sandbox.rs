@@ -567,6 +567,10 @@ pub fn profile(run_id: &str, record: &Record, machine: &Machine) -> Result<Strin
         "file-write*",
         &[literal(&otto_real.join("config.json")), literal(&otto_real.join("config.json.lock")), literal(&otto_real.join("feedback-driver")), subpath(&otto_real.join("sandbox")), subpath(&otto_real.join("approvals")), subpath(&otto_real.join("landings"))],
     );
+    p.note("Live tests' checkouts (`live_tests::run`): commits of the run's repos, made from outside. Not a wake's to read or write; the live run that uses one is granted only its own, after everything else.");
+    let checkouts = live_checkouts(&otto_real);
+    p.close("file-read* file-write*", &[subpath(&checkouts)]);
+    p.open("file-read-metadata", &[literal(&checkouts)]);
     p.note("Its own caches, where the wrapper points cargo, npm, bun, uv and the rest. Only this run's.");
     p.open("file-write*", &[subpath(&caches_of(&otto_real, run_id))]);
     p.note("Its own Claude folder, claude's CLAUDE_CONFIG_DIR: what claude writes as it works lands here. Only this run's.");
@@ -609,6 +613,18 @@ pub fn profile(run_id: &str, record: &Record, machine: &Machine) -> Result<Strin
     sockets.extend(machine.web_ports.iter().map(|port| format!("(remote tcp \"localhost:{port}\")")));
     p.close("network-outbound", &sockets);
     Ok(p.text)
+}
+
+/// `$OTTO_HOME/live-tests-checkouts`: where `otto live-tests run` checks a commit out, outside every run
+/// directory, and closed to every wake's profile both ways.
+pub fn live_checkouts(otto_home: &Path) -> PathBuf {
+    otto_home.join("live-tests-checkouts")
+}
+
+/// A profile from `profile` with one live-test checkout opened to it, read and write, as its last rule
+/// so nothing before it (the checkouts' close included) wins over it.
+pub fn with_checkout(text: &str, checkout: &Path) -> String {
+    format!("{text}\n;; This live run's own checkout.\n(allow file-read* file-write*\n  {})\n", subpath(checkout))
 }
 
 /// `$OTTO_HOME/sandbox`, what `otto install` makes.

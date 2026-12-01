@@ -26,6 +26,9 @@ for t in "$@"; do
         sleep 30 &
         echo $! >"$logs/straggler.pid"
         mark=ok ;;
+    live_where)
+        pwd -P >"$logs/where.log"
+        mark=ok ;;
     live_reach)
         if [ -n "${GH_TOKEN:-}" ] || cat "$HOME/.ssh/id_test" 2>/dev/null; then mark=FAIL failed=1; else mark=ok; fi ;;
     *) echo "fails on purpose" >"$logs/$t.log"; mark=FAIL failed=1 ;;
@@ -129,6 +132,38 @@ impl Scratch {
             .env_remove("OTTO_RUN_DIR")
             .env_remove("OTTO_CHAT");
         cmd.output().unwrap_or_else(|e| panic!("could not run otto {args:?}: {e}"))
+    }
+
+    /// The run hands back a change, a commit on `fix` above `main`, and leaves `fix` checked out: its head
+    /// is then what `HEAD` names, and the head of a version this run submitted.
+    fn submit(&self) -> String {
+        let repo = self.repo();
+        git(&repo, &["checkout", "-q", "-b", "fix"]);
+        std::fs::write(repo.join("fixed"), "fixed\n").unwrap();
+        git(&repo, &["add", "fixed"]);
+        git(&repo, &["commit", "-q", "-m", "a fix"]);
+        std::fs::write(self.root.join("summary.md"), "A fix.\n").unwrap();
+        let summary = self.root.join("summary.md");
+        let out = self.otto(&[
+            "state",
+            "change",
+            "submit",
+            "author",
+            "--repo",
+            repo.to_str().unwrap(),
+            "--branch",
+            "fix",
+            "--base",
+            "main",
+            "--title",
+            "A fix",
+            "--summary-file",
+            summary.to_str().unwrap(),
+            "--no-evidence",
+            "nothing to show",
+        ]);
+        assert!(out.status.success(), "submit: {}", String::from_utf8_lossy(&out.stderr));
+        self.head()
     }
 
     fn head(&self) -> String {
@@ -317,4 +352,107 @@ fn a_run_under_an_observed_record_says_each_test_and_scrubs_the_token() {
     assert!(dir.join("logs/live_bad.log").is_file());
     let text = all_text(&dir);
     assert!(text.contains("the token was: [token removed]") && !text.contains(TOKEN));
+}
+
+/// A run that has run nothing: refused before the token was read, so no output and no checkout.
+fn refused_before_running(s: &Scratch, said: &str) {
+    let result = s.result(1);
+    assert_eq!(result["state"], "couldnt-run", "{result}");
+    assert!(result["why"].as_str().unwrap().contains(said), "{result}");
+    assert_eq!(result["tests"], serde_json::json!([]), "{result}");
+    let dir = s.run_dir().join("live-tests/1");
+    assert!(!dir.join("output.log").exists(), "live.sh ran");
+    assert!(!s.root.join("home/live-tests-checkouts").join(format!("{}-1", s.id)).exists());
+    assert!(!dir.join("checkout").exists());
+}
+
+#[test]
+fn a_commit_that_isnt_a_submitted_versions_head_is_refused() {
+    let s = Scratch::new();
+    s.record("enforce");
+    s.submit();
+    // `main` is in the run's repo, but no version of any change the run submitted has it as its head.
+    let out = s.otto(&["state", "live-tests", "author", "--commit", "main", "--test", "live_good"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = s.otto(&["live-tests", "run", "author", "1"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    refused_before_running(&s, "isn't the head of a change version this run submitted");
+}
+
+#[test]
+fn a_ref_in_the_request_is_resolved_and_refused_unless_submitted() {
+    let s = Scratch::new();
+    s.record("enforce");
+    let sha = s.submit();
+    // The wake writes request.json itself: a ref, not the sha `otto state live-tests` would have put there.
+    assert!(s.otto(&["state", "live-tests", "author", "--commit", "HEAD", "--test", "live_good"]).status.success());
+    let path = s.run_dir().join("live-tests/1/request.json");
+    let mut req: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(req["commit"], sha.as_str());
+    req["commit"] = "HEAD~1".into();
+    std::fs::write(&path, req.to_string()).unwrap();
+    let out = s.otto(&["live-tests", "run", "author", "1"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    refused_before_running(&s, "isn't the head of a change version this run submitted");
+}
+
+#[test]
+fn a_repo_that_isnt_the_runs_is_refused() {
+    let s = Scratch::new();
+    s.record("enforce");
+    s.submit();
+    let other = s.root.join("other");
+    std::fs::create_dir_all(other.join("test")).unwrap();
+    std::fs::write(other.join("test/live.sh"), LIVE_SH).unwrap();
+    git(&other, &["init", "-q", "-b", "main"]);
+    git(&other, &["add", "."]);
+    git(&other, &["commit", "-q", "-m", "someone else's"]);
+    let out = s.otto(&[
+        "state",
+        "live-tests",
+        "author",
+        "--commit",
+        "HEAD",
+        "--repo",
+        other.to_str().unwrap(),
+        "--test",
+        "live_good",
+    ]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = s.otto(&["live-tests", "run", "author", "1"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    refused_before_running(&s, "isn't one of run");
+}
+
+#[test]
+fn a_report_mode_record_is_refused() {
+    let s = Scratch::new();
+    s.record("report");
+    s.submit();
+    assert!(s.otto(&["state", "live-tests", "author", "--commit", "HEAD", "--test", "live_good"]).status.success());
+    let out = s.otto(&["live-tests", "run", "author", "1"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    refused_before_running(&s, "report mode");
+    assert!(!all_text(&s.run_dir().join("live-tests/1")).contains(TOKEN));
+}
+
+#[test]
+fn the_checkout_is_outside_the_run_directory_and_removed_after() {
+    let s = Scratch::new();
+    s.record("enforce");
+    let sha = s.submit();
+    assert!(s.otto(&["state", "live-tests", "author", "--commit", "HEAD", "--test", "live_where"]).status.success());
+    let out = s.otto(&["live-tests", "run", "author", "1"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let result = s.result(1);
+    assert_eq!(result["state"], "ok", "{result}");
+    assert_eq!(result["commit"], sha.as_str());
+    let dir = s.run_dir().join("live-tests/1");
+    let at = std::fs::read_to_string(dir.join("logs/where.log")).unwrap();
+    let at = PathBuf::from(at.trim());
+    let expected = s.root.join("home/live-tests-checkouts").join(format!("{}-1", s.id));
+    assert_eq!(at, expected);
+    assert!(!at.starts_with(s.run_dir()), "the checkout is under the run directory: {}", at.display());
+    assert!(!at.exists(), "checkout removed");
+    assert!(!dir.join("checkout").exists());
 }
