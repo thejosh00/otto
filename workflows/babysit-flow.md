@@ -78,7 +78,9 @@ it isn't allowed.
 - **Within it: change it yourself** (below).
 - **Beyond it, its author alive**: `otto state change relay <id> <change> --who "a reviewer (<login>)"
   --text "<their words, quoted, with the file and line>"` (or `--who CI`, with the failing job and the
-  first lines of its error). Its author changes it and submits again; the lander pushes that.
+  first lines of its error). Its author changes it and submits again; the lander pushes that. A
+  next version already waiting for the person's review, or approved for the lander, stays where it is:
+  its author is told, and decides whether that version already does it.
 - **Beyond it, its author finished**: ask the person, with the ask and what doing it would take —
 
   ```

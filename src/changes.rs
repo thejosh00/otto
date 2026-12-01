@@ -2699,24 +2699,45 @@ pub fn fix(babysitter: &str, r: &ChangeRef, f: &Fix) -> Result<Change, OttoError
 
 /// Hand what a reviewer, or CI, asked of its pull request to the change's author, in their words.
 /// The author changes the code and submits again; the lander pushes that to the pull request.
+///
+/// While its next version waits on the person or the lander, the author is told and the change
+/// stays where it is: what was said is about the version on the pull request, and pulling the
+/// next one back would undo the person's review.
 pub fn relay(by: &str, r: &ChangeRef, who: &str, text: &str) -> Result<Change, OttoError> {
     // The lander too: a push to its pull request refused because someone else pushed is its author's to sort out.
     let (babysitter, _) = require_lander_or_babysitter(by)?;
     let who = who.trim();
     let text = check_say(Some(text), "--text")?.ok_or_else(|| OttoError::usage("--text: what they asked"))?;
     with_change(r, |path, state, c| {
-        refuse_unless(&r.run, c, &[ChangeState::PrOpen, ChangeState::ReadyToMerge, ChangeState::Revising, ChangeState::Landing], "sent back")?;
+        let waiting = [ChangeState::Review, ChangeState::Approved];
+        refuse_unless(&r.run, c, &[&waiting[..], &[ChangeState::PrOpen, ChangeState::ReadyToMerge, ChangeState::Revising, ChangeState::Landing]].concat(), "sent back")?;
         if c.pr.is_none() {
             return Err(OttoError::conflict(format!("change {} has no pull request: send it back with `bounce`", r.display())));
         }
-        c.enter(ChangeState::Revising);
+        let next = match c.state {
+            ChangeState::Review => Some(format!("v{} is waiting for the person's review", c.latest().k)),
+            ChangeState::Approved => Some(format!("v{} is approved and waiting for the lander", c.decision.as_ref().map_or(c.latest().k, |d| d.version))),
+            _ => None,
+        };
+        if next.is_none() {
+            c.enter(ChangeState::Revising);
+        }
         c.moment("reviewer", format!("{who}: {}", first_line(&text)));
         let (from, event) = relay_source(who);
         let url = c.pr.as_ref().map(|p| p.url.clone()).unwrap_or_default();
+        let then = match &next {
+            Some(next) => format!(
+                "That is about the version on the pull request; {next}. If that version already does what it asks, there is \
+                 nothing to change. If not, make it in the same worktree, commit, and submit again with the same key: it goes \
+                 back to the person's review. "
+            ),
+            None => "If it asks for a change, make it in the same worktree, commit, and submit again with the same key — the lander \
+                     pushes it to the pull request. "
+                .to_string(),
+        };
         let body = format!(
-            "On its pull request ({url}), {who} said:\n\n{text}\n\nIf it asks for a change, make it in the same worktree, commit, and \
-             submit again with the same key — the lander pushes it to the pull request. If it asks a question, draft the answer \
-             with `otto state change reply`. If it needs the person's judgement, `otto state change ask`."
+            "On its pull request ({url}), {who} said:\n\n{text}\n\n{then}If it asks a question, draft the answer with `otto state \
+             change reply`. If it needs the person's judgement, `otto state change ask`."
         );
         tell_author(path, state, c, from, event, &body)?;
         wake_soon(path, state, WakeCause::Note)?;
@@ -5111,6 +5132,49 @@ pub(crate) mod tests {
         submit("c-mr3", &submit_fix(&repo, "Shout")).unwrap();
         let err = merged("c-mrb", &r("c-mr3", 1), &repo_head(&repo)).unwrap_err().message;
         assert!(err.contains("no pull request"), "{err}");
+    }
+
+    /// Report 8 of otto-feedback: a reviewer commented on the pull request while its author's next
+    /// version waited for the person's review, and relay refused. What they said reaches the author,
+    /// and the version stays where it was: waiting on the person, or approved and waiting on the lander.
+    #[test]
+    fn what_a_reviewer_says_while_the_next_version_waits_reaches_its_author() {
+        let _h = TempHome::new();
+        for run in ["c-rw1", "c-rw2"] {
+            test_init(run, "a goal").unwrap();
+        }
+        test_init("c-rwl", "land changes").unwrap();
+        test_init("c-rwb", "look after pull requests").unwrap();
+        set_lander("c-rwl");
+        set_babysitter("c-rwb");
+        let pr = Some(How { mode: LandMode::Pr, merge_when_ready: false });
+        let open = |run: &str| {
+            let repo = repo();
+            submit(run, &submit_fix(&repo, "Shout")).unwrap();
+            approve(&[seen(r(run, 1))], pr, None).unwrap();
+            let v1 = claim("c-rwl", &r(run, 1)).unwrap().sha.unwrap();
+            push_to_pr(&repo, &v1);
+            pr_pushed("c-rwl", &r(run, 1), &v1, Some("https://github.com/o/app/pull/31"), false).unwrap();
+            relay("c-rwb", &r(run, 1), "a reviewer (sam)", "call it louder, please").unwrap();
+            std::fs::write(repo.wt.join("a.txt"), "one\nTWO!\nthree\n").unwrap();
+            sh(&repo.wt, &["commit", "--quiet", "-am", "louder"]);
+            submit(run, &submit_fix(&repo, "Shout")).unwrap();
+            repo
+        };
+
+        let _repo = open("c-rw1");
+        let c = relay("c-rwb", &r("c-rw1", 1), "a bot (lint)", "a.txt: trailing punctuation").unwrap();
+        assert_eq!((c.state, c.whose_move()), (ChangeState::Review, Move::You), "still the person's to review");
+        let (text, json) = last_note("c-rw1");
+        assert!(text.contains("a bot (lint) said:\n\na.txt: trailing punctuation"), "{text}");
+        assert!(text.contains("v2 is waiting for the person's review"), "{text}");
+        assert_eq!(json["about"]["event"], serde_json::json!("reviewer-said"));
+
+        let _repo = open("c-rw2");
+        approve(&[seen(r("c-rw2", 1))], pr, None).unwrap();
+        let c = relay("c-rwb", &r("c-rw2", 1), "CI", "lint failed on a.txt").unwrap();
+        assert_eq!((c.state, c.decision.as_ref().unwrap().version), (ChangeState::Approved, 2), "the approval stands");
+        assert!(last_note("c-rw2").0.contains("v2 is approved and waiting for the lander"), "{}", last_note("c-rw2").0);
     }
 
     /// Report 7 of otto-feedback: asked for changes the code turned out not to need, its author had
