@@ -101,7 +101,7 @@ pub fn handoff_is_fresh(run_path: &Path, started_at: std::time::SystemTime, cap:
             crate::state::commands::HANDOFF_FILE
         ));
     }
-    if len == 0 {
+    if len == 0 || std::fs::read_to_string(&path).is_ok_and(|text| text.trim().is_empty()) {
         return Err(format!("{} is empty", crate::state::commands::HANDOFF_FILE));
     }
     Ok(())
@@ -267,6 +267,17 @@ mod tests {
         let (path, mut state) = run("c-empty");
         state.status = Status::Done;
         write_handoff(&path, "");
+        assert!(validate(&path, &state, just_now()).reason().unwrap().contains("is empty"));
+    }
+
+    /// A single newline is what `otto state handoff` used to write for empty stdin (report 78): as
+    /// empty as nothing, so it doesn't count as a handoff either.
+    #[test]
+    fn a_blank_handoff_is_incomplete() {
+        let _h = TempHome::new();
+        let (path, mut state) = run("c-blank");
+        state.status = Status::Done;
+        write_handoff(&path, "\n");
         assert!(validate(&path, &state, just_now()).reason().unwrap().contains("is empty"));
     }
 

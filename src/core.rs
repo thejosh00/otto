@@ -252,6 +252,31 @@ pub fn status_label(state: &RunState) -> String {
     }
 }
 
+/// The sections every handoff has, in order: what the harness asks each wake to write, and what
+/// `otto state handoff` refuses a handoff without.
+pub const HANDOFF_SECTIONS: &[&str] =
+    &["Goal", "Where this is", "Decided", "This wake did", "Next wake must", "Needs", "Don't re-derive"];
+
+/// The sections in [`HANDOFF_SECTIONS`] that `handoff` has no heading for, as written there. A
+/// heading counts at any level and with anything after the name (`## Goal — copied verbatim`);
+/// a section may be empty. A curly apostrophe reads as a straight one.
+pub fn missing_handoff_sections(handoff: &str) -> Vec<&'static str> {
+    let headings: Vec<String> = handoff
+        .lines()
+        .filter_map(|line| {
+            let line = line.trim_start();
+            let rest = line.trim_start_matches('#');
+            (rest.len() < line.len() && rest.starts_with(' '))
+                .then(|| rest.trim().to_lowercase().replace('\u{2019}', "'"))
+        })
+        .collect();
+    HANDOFF_SECTIONS
+        .iter()
+        .copied()
+        .filter(|name| !headings.iter().any(|h| h.starts_with(&name.to_lowercase())))
+        .collect()
+}
+
 /// The lines of one handoff section, `## <name>` up to the next heading, trimmed and with blank
 /// ones dropped. `None` when the section is missing or empty.
 fn handoff_section<'a>(handoff: &'a str, name: &str) -> Option<Vec<&'a str>> {

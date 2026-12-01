@@ -1668,7 +1668,23 @@ pub fn handoff(args: HandoffArgs) -> Result<(), OttoError> {
         .map(|state| state.policy.handoff_max_bytes)
         .unwrap_or(HANDOFF_MAX_BYTES as u64) as usize;
     let text = if text.ends_with('\n') { text } else { format!("{text}\n") };
-    let refusal = if cap > 0 && text.len() > cap {
+    // An empty handoff is nearly always a pipe whose writer failed upstream: accepting it would
+    // replace the last good handoff with nothing, silently, and send the next wake in blind.
+    let missing = crate::core::missing_handoff_sections(&text);
+    let refusal = if text.trim().is_empty() {
+        Some(
+            "handoff refused: it is empty, so handoff.md was left as it was. If you piped it in, \
+             whatever wrote it failed or printed nothing: write the handoff to a file and pass --file"
+                .to_string(),
+        )
+    } else if !missing.is_empty() {
+        Some(format!(
+            "handoff refused: it has no {} section, so handoff.md was left as it was. A handoff has \
+             these sections, each a `## ` heading: {}",
+            missing.iter().map(|name| format!("`## {name}`")).collect::<Vec<_>>().join(", "),
+            crate::core::HANDOFF_SECTIONS.join(", ")
+        ))
+    } else if cap > 0 && text.len() > cap {
         Some(format!(
             "handoff is {} bytes, cap is {cap} — put what accumulates in an artifact ledger and \
              keep the handoff to what the next wake needs to start",
@@ -2037,13 +2053,65 @@ mod tests {
             std::fs::write(&file, text).unwrap();
             handoff(HandoffArgs { id: "h-plain".into(), file: Some(file.display().to_string()), stdin: false })
         };
-        let err = write("# h · working · wake 3\n## Where this is\nWake 3: queue empty, ticked.\n## Next wake must\nTick.\n")
-            .expect_err("refused");
+        let err = write(&whole_handoff("Wake 3: queue empty, ticked.")).expect_err("refused");
         assert_eq!(err.code, 1);
         assert!(err.to_string().contains("\"wake\""), "says which words: {err}");
         assert_eq!(std::fs::read_to_string(dir.join(HANDOFF_FILE)).unwrap(), before, "nothing written");
-        write("# h · working · wake 3\n## Where this is\nThe queue is empty; next look in an hour.\n## Next wake must\nTick.\n")
-            .unwrap();
+        write(&whole_handoff("The queue is empty; next look in an hour.")).unwrap();
+    }
+
+    /// A handoff with every section, saying `where` under `## Where this is`.
+    fn whole_handoff(r#where: &str) -> String {
+        format!(
+            "# h · working · wake 3\n## Goal\na goal\n## Where this is\n{where}\n## Decided\nNothing.\n\
+             ## This wake did\nTicked.\n## Next wake must\nTick.\n## Needs\nnothing\n## Don't re-derive\nNothing.\n"
+        )
+    }
+
+    /// An empty handoff — a pipe whose writer failed upstream — is refused, and the last good one
+    /// stays. Before, it replaced handoff.md with a single newline and exited 0 (report 78).
+    #[test]
+    fn an_empty_handoff_is_refused_and_the_last_one_kept() {
+        let _home = TempHome::new();
+        test_init("h-empty", "a goal").unwrap();
+        let dir = crate::paths::run_dir("h-empty").unwrap();
+        let before = std::fs::read_to_string(dir.join(HANDOFF_FILE)).unwrap();
+        let file = dir.join("artifacts/next-handoff.md");
+        for text in ["", "\n", "  \n\t\n"] {
+            std::fs::write(&file, text).unwrap();
+            let err = handoff(HandoffArgs { id: "h-empty".into(), file: Some(file.display().to_string()), stdin: false })
+                .expect_err("an empty handoff is refused");
+            assert_eq!(err.code, 1);
+            assert!(err.to_string().contains("empty"), "says it is empty: {err}");
+            assert!(err.to_string().contains("left as it was"), "says nothing was written: {err}");
+            assert_eq!(std::fs::read_to_string(dir.join(HANDOFF_FILE)).unwrap(), before, "nothing written for {text:?}");
+        }
+    }
+
+    /// A handoff missing a section is refused, naming what is missing; one with every section,
+    /// headings carrying extra words or a curly apostrophe, goes through.
+    #[test]
+    fn a_handoff_missing_a_section_is_refused_naming_it() {
+        let _home = TempHome::new();
+        test_init("h-sections", "a goal").unwrap();
+        let dir = crate::paths::run_dir("h-sections").unwrap();
+        let before = std::fs::read_to_string(dir.join(HANDOFF_FILE)).unwrap();
+        let file = dir.join("artifacts/next-handoff.md");
+        let write = |text: &str| {
+            std::fs::write(&file, text).unwrap();
+            handoff(HandoffArgs { id: "h-sections".into(), file: Some(file.display().to_string()), stdin: false })
+        };
+        let err = write("oops\n").expect_err("no sections at all");
+        assert!(err.to_string().contains("`## Goal`") && err.to_string().contains("`## Don't re-derive`"), "{err}");
+        let err = write(&whole_handoff("Here.").replace("## Needs\nnothing\n", "")).expect_err("no Needs");
+        assert!(err.to_string().contains("no `## Needs` section"), "names only what is missing: {err}");
+        assert!(!err.to_string().contains("`## Goal`"), "names only what is missing: {err}");
+        assert_eq!(std::fs::read_to_string(dir.join(HANDOFF_FILE)).unwrap(), before, "nothing written");
+        let loose = whole_handoff("Here.")
+            .replace("## Goal\n", "## Goal            — copied verbatim\n")
+            .replace("## Don't re-derive", "### Don\u{2019}t re-derive");
+        write(&loose).expect("every section is there");
+        assert_eq!(std::fs::read_to_string(dir.join(HANDOFF_FILE)).unwrap(), loose);
     }
 
     /// Watching and finding nothing is a perpetual run's job, so its ticks never run out.

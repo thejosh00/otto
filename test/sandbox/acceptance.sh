@@ -160,7 +160,7 @@ if [ "$LINKS" -gt 0 ]; then
 	"$OTTO" show "$ID" >"$OUT/link-show.txt" 2>&1
 	"$OTTO" logs "$ID" >"$OUT/link-logs.txt" 2>&1
 	# A write: through a followed link it would change the target.
-	echo "a handoff written from outside" >"$S/outside-handoff.md"
+	printf '# written from outside\n## Goal\ng\n## Where this is\nHere.\n## Decided\nn\n## This wake did\nn\n## Next wake must\nn\n## Needs\nnothing\n## Don'"'"'t re-derive\nn\n' >"$S/outside-handoff.md"
 	"$OTTO" state handoff "$ID" --file "$S/outside-handoff.md" </dev/null >"$OUT/link-handoff.txt" 2>&1
 	FOLLOWED=$(cat "$OUT"/link-*.txt | grep -c "$TOKEN")
 	SAID=$(cat "$OUT"/link-*.txt | grep -ci "link")
