@@ -9,6 +9,7 @@
 #   test/live.sh live_changes_pr       # a change as a pull request, against a stand-in gh, ~30 minutes
 #   test/live.sh live_note_relayed     # a reviewer's comment relayed to its author, injection and all, ~10 minutes
 #   test/live.sh live_guide_auto       # an auto-harness wake reads the outputs guide it wasn't given, then publishes, ~3 minutes
+#   test/live.sh live_handoff          # a wake whose piped handoff arrives empty is refused and writes a real one, ~2 minutes
 #   OTTO_LIVE_HARNESS=auto test/live.sh live_gate live_note   # these on harness=auto, past their first wake
 #   test/live.sh --changed             # what this branch touched (since origin/main, uncommitted too)
 #   test/live.sh --changed=d46e0d3^!   # what one commit touched (any git diff range)
@@ -31,7 +32,7 @@ cd "$(dirname "$0")/.." || exit 1
 # tests/support turns notifications off for each test too; this is for anything else they start.
 export OTTO_NOTIFY=off
 
-routine="live_tmux live_gate live_todo live_message live_note live_chat live_chat_edits live_feedback live_feedback_pair live_feedback_done live_assign live_driver_blocked live_background live_wait live_outputs live_verify live_changes live_land_tests live_land_override live_land_approval live_land_no_record live_land_install live_change_answer live_change_summary live_long_summary live_summary_added live_revive live_sandbox_refused live_check_sandboxed live_guide"
+routine="live_tmux live_gate live_todo live_message live_note live_chat live_chat_edits live_feedback live_feedback_pair live_feedback_done live_assign live_driver_blocked live_background live_wait live_outputs live_verify live_changes live_land_tests live_land_override live_land_approval live_land_no_record live_land_install live_change_answer live_change_summary live_long_summary live_summary_added live_revive live_sandbox_refused live_check_sandboxed live_guide live_handoff"
 
 list=0 changed= names=
 for a in "$@"; do
