@@ -1720,6 +1720,24 @@ mod tests {
         assert!(closed < grant, "the projects close before the record opens one of them");
     }
 
+    /// Live tests' checkouts are closed to a wake both ways, after `$OTTO_HOME` opens for reading and after
+    /// anything a record grants, even a record that grants all of `$OTTO_HOME`; a live run opens only its own.
+    #[test]
+    fn live_test_checkouts_are_closed_to_a_wake_and_open_only_to_their_own_live_run() {
+        let mut r = record();
+        r.write.push("/u/.otto".into());
+        let text = generated(&r);
+        let readable = text.find("(allow file-read*\n  (subpath \"/u/.otto\")").expect("$OTTO_HOME is readable");
+        let granted = text.find("(allow file-write*\n  (subpath \"/w/space/repo\")\n  (subpath \"/u/.otto\")").expect("the record's write");
+        let closed = text
+            .find("(deny file-read* file-write* (with message \"otto-run-r1@ca5be8c6f2fac092\")\n  (subpath \"/u/.otto/live-tests-checkouts\")")
+            .expect("the checkouts are closed");
+        assert!(closed > readable && closed > granted, "{text}");
+        assert!(!text[closed..].contains("(allow file-read* file-write*\n  (subpath \"/u/.otto/live-tests-checkouts"), "{text}");
+        let own = with_checkout(&text, Path::new("/u/.otto/live-tests-checkouts/r1-3"));
+        assert!(own.trim_end().ends_with("(allow file-read* file-write*\n  (subpath \"/u/.otto/live-tests-checkouts/r1-3\"))"), "{own}");
+    }
+
     /// An app's secrets are the one thing a record can open: which runs need them is the person's call.
     #[test]
     fn an_apps_secrets_close_before_the_record_and_credentials_after() {
