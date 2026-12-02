@@ -18,10 +18,11 @@
 //! What it must not become is a wake nobody is checking — "just fix it" acted on with no repo lock,
 //! no handoff, no authorization, and a next wake that cannot see why the world moved. So it is held
 //! to reading three ways, each a backstop for the one before: `harness/chat.md` says so; Edit and
-//! Write are refused outright and every other tool asks first (`launcher::chat_argv`); and
-//! `CHAT_ENV` makes `otto state` refuse its writes (`refuse_state_write`). Shell redirection gets
-//! past the second and `env -u` past the third — they stop a model that forgot, not one set on it,
-//! and the person approving each command is the rest.
+//! Write are refused outright and the rest runs in auto mode with a person at it, manual without
+//! (`launcher::chat_argv`); and `CHAT_ENV` makes `otto state` refuse its writes
+//! (`refuse_state_write`). Shell redirection gets past the second and `env -u` past the third —
+//! they stop a model that forgot, not one set on it, and auto mode's classifier and the person
+//! watching are the rest.
 //!
 //! What the person decides leaves as a note, through `otto note`, which is the only way a chat
 //! reaches the run. The journal says a chat happened (`chat-started`, `chat-ended`, with what it

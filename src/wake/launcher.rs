@@ -201,6 +201,9 @@ pub fn chat_argv(state: &RunState, launcher: &LauncherDef, prompt: &str, session
     if !attended {
         allowed.push(crate::chat::UNATTENDED_NOTE);
     }
+    // A person at the chat gets auto mode: manual stopped them at every command of a look round the
+    // run. With nobody there, manual — a prompt with no one to answer it is a refusal.
+    let mode = if attended { crate::state::PermissionMode::Auto } else { crate::state::PermissionMode::Manual };
     let mut refused: Vec<String> = if edits.is_empty() { crate::chat::REFUSED_TOOLS.iter().map(|t| t.to_string()).collect() } else { vec![] };
     for tool in &state.permission.disallowed_tools {
         if !refused.contains(tool) {
@@ -211,7 +214,7 @@ pub fn chat_argv(state: &RunState, launcher: &LauncherDef, prompt: &str, session
         "--session-id".to_string(),
         session_id.to_string(),
         "--permission-mode".to_string(),
-        crate::state::PermissionMode::Manual.as_claude_arg().to_string(),
+        mode.as_claude_arg().to_string(),
         "--append-system-prompt".to_string(),
         crate::chat::HARNESS.to_string(),
         "--allowed-tools".to_string(),
@@ -590,8 +593,8 @@ mod tests {
         }
     }
 
-    /// Someone is at the keyboard: no `caffeinate`, prompts on for all but otto's own reads, and no
-    /// tool a wake was pre-approved for. Edit and Write are refused whatever the mode, on top of
+    /// Someone is at the keyboard: no `caffeinate`, otto's own reads pre-approved and no tool a wake
+    /// was pre-approved for. Edit and Write are refused whatever the mode, on top of
     /// anything the run refuses.
     #[test]
     fn a_chat_asks_first_and_can_not_edit() {
@@ -601,7 +604,6 @@ mod tests {
         let argv = chat_argv(&s, &claude(), "about r1", SID, true, &[]);
         assert_ne!(argv[0], "caffeinate", "a person is there; nothing needs keeping awake");
         let line = joined(&argv);
-        assert!(line.contains("--permission-mode manual"), "{line}");
         assert!(line.contains("--disallowed-tools Edit,Write,NotebookEdit,WebFetch"), "{line}");
         let idx = argv.iter().position(|a| a == "--allowed-tools").unwrap();
         assert_eq!(argv[idx + 1], crate::chat::READS.join(","), "only otto's reads, not a wake's pre-approvals");
@@ -612,8 +614,8 @@ mod tests {
     }
 
     /// A run whose chats may edit a folder: Edit and Write aren't refused, each passes the guard
-    /// hook first, the folder is one claude is told about, and the rest stays as it was — manual
-    /// mode, otto's reads only, and whatever the run itself refuses.
+    /// hook first, the folder is one claude is told about, and the rest stays as it was — otto's
+    /// reads only, and whatever the run itself refuses.
     #[test]
     fn a_chat_with_folders_edits_through_the_guard() {
         let mut s = state();
@@ -624,7 +626,6 @@ mod tests {
         assert!(line.contains("--disallowed-tools WebFetch"), "the run's own refusals stand: {line}");
         assert!(!line.contains("Edit,Write"), "{line}");
         assert!(line.contains("--add-dir /work/threads/srx"), "{line}");
-        assert!(line.contains("--permission-mode manual"), "{line}");
         let idx = argv.iter().position(|a| a == "--settings").expect("the guard is passed");
         let settings: serde_json::Value = serde_json::from_str(&argv[idx + 1]).unwrap();
         assert!(settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap().ends_with("' chat-guard"));
@@ -644,6 +645,20 @@ mod tests {
         let argv = chat_argv(&state(), &claude(), "about r1", SID, false, &[]);
         let idx = argv.iter().position(|a| a == "--allowed-tools").unwrap();
         assert!(argv[idx + 1].ends_with(",Bash(otto note *)"), "{}", argv[idx + 1]);
+    }
+
+    /// A person at the chat — the web page's panel, a terminal — gets auto mode, so a look round the
+    /// run doesn't stop for approval at every command; one question answered with no terminal stays
+    /// manual, so what isn't pre-approved is refused.
+    #[test]
+    fn a_chat_with_a_person_at_it_opens_in_auto_mode() {
+        let attended = joined(&chat_argv(&state(), &claude(), "about r1", SID, true, &[]));
+        assert!(attended.contains("--permission-mode auto"), "{attended}");
+        let folder = std::path::PathBuf::from("/work/threads/srx");
+        let editing = joined(&chat_argv(&state(), &claude(), "about r1", SID, true, std::slice::from_ref(&folder)));
+        assert!(editing.contains("--permission-mode auto"), "{editing}");
+        let unattended = joined(&chat_argv(&state(), &claude(), "about r1", SID, false, &[]));
+        assert!(unattended.contains("--permission-mode manual"), "{unattended}");
     }
 
     /// `OTTO_CHAT` is set after the guard has cleared it — so a chat has it, whatever started it —

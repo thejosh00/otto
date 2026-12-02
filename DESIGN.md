@@ -491,13 +491,15 @@ records each wake's session so they can still be found after `run.json` has move
 - **It must not become an unchecked wake.** "Just fix it" done inside a chat is work with no repo
   lock, no handoff and no authorization, and a next wake that cannot see why the world moved. So it
   is held to reading three ways, each behind the last: the harness says so; Edit, Write and
-  NotebookEdit are refused and the mode is `manual`, so everything but otto's own reads asks the
-  person (with no terminal, `otto note` is pre-approved too — nobody can approve it, and
-  `live_chat` found a chat that couldn't so much as run `otto show`); and
+  NotebookEdit are refused, and with a person at the chat the mode is `auto`, whose classifier
+  passes a look round the run without stopping them at every command (`manual` did, and that
+  was the panel's first complaint); with no terminal it is `manual`, so everything but otto's own
+  reads is refused, and `otto note` is pre-approved too — nobody can approve it, and `live_chat`
+  found a chat that couldn't so much as run `otto show`; and
   `OTTO_CHAT` in its environment makes `otto state` refuse every write. The env guard clears
   `OTTO_CHAT` for wakes, so a wake started from a chat (`otto note --now`) is an ordinary wake. None
-  of the three stops a model determined to get round it — a shell redirect, `env -u` — and the person
-  approving each command is the rest.
+  of the three stops a model determined to get round it — a shell redirect, `env -u` — and auto
+  mode's classifier and the person watching are the rest.
 - **A note is the only way out of the run's own record.** What the person decides about how the run
   works, the chat drafts as a note for a wake that wasn't there and leaves with `otto note` once they
   agree. A gate can be answered from it with `otto answer`, in the person's words. Nothing else said
