@@ -267,6 +267,11 @@ fn run_one_wake(args: &WakeArgs, exec: &mut dyn Exec) -> Result<(), OttoError> {
     if let Some(wait) = state.wait.as_ref().filter(|w| w.is_overdue()) {
         prompt = prompt::with_overdue_wait(&prompt, wait);
     }
+    // Credentials are closed for good under an enforced profile: told up front, so a step needing one
+    // (a push, `gh`) is left to the person rather than retried every wake. Before the notes, which stay last.
+    if crate::sandbox::enforced(&args.id) {
+        prompt = prompt::with_sandboxed(&prompt);
+    }
     // Read from the same `state` the prompt is built from, so the notes marked as given below are
     // exactly the ones this wake was told — never one added a moment later.
     let notes = crate::notes::for_wake(&run_path, &state);

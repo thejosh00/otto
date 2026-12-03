@@ -1083,6 +1083,12 @@ pub(crate) fn has_record(run_id: &str) -> bool {
     !record_path(run_id).symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
 }
 
+/// Whether this run's wakes run under an enforced profile: a record that reads, in `Mode::Enforce`.
+/// Report mode only observes, so it isn't. A record that can't be read gets the wake refused elsewhere.
+pub fn enforced(run_id: &str) -> bool {
+    has_record(run_id) && read_record(run_id).is_ok_and(|r| r.mode == Mode::Enforce)
+}
+
 /// What a run's check script runs under.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ForCheck {
@@ -1899,6 +1905,22 @@ mod tests {
             assert!(text[links..].lines().nth(1).unwrap().contains(name), "{name}: {text}");
         }
         assert!(text.contains("(deny file-write-unlink (with message \"otto-run-r1@ca5be8c6f2fac092\")\n  (literal \"/u/.otto/sandbox/claude/r1\")"), "the folder can't be moved: {text}");
+    }
+
+    /// Only an enforced record makes a run's wakes enforced: none, report mode or an unreadable one doesn't.
+    #[test]
+    fn a_run_is_enforced_only_by_a_record_in_enforce_mode() {
+        let _h = crate::paths::test_support::TempHome::new();
+        assert!(!enforced("r1"), "no record");
+        std::fs::create_dir_all(dir().join("runs")).unwrap();
+        std::fs::write(record_path("r1"), r#"{"launcher":"sandbox","mode":"report"}"#).unwrap();
+        assert!(!enforced("r1"), "report mode only observes");
+        std::fs::write(record_path("r1"), r#"{"launcher":"sandbox","mode":"enforce"}"#).unwrap();
+        assert!(enforced("r1"));
+        std::fs::write(record_path("r1"), r#"{"launcher":"sandbox"}"#).unwrap();
+        assert!(enforced("r1"), "enforce is the default");
+        std::fs::write(record_path("r1"), "not json").unwrap();
+        assert!(!enforced("r1"), "unreadable: refused elsewhere");
     }
 
     #[test]

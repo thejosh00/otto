@@ -1,0 +1,5 @@
+This wake runs under an enforced sandbox. Its credentials are closed on purpose, and they stay closed for as long as the run is sandboxed: `gh`, a git push or fetch to a remote that needs signing in, ssh keys, cloud command-line tools, package-registry tokens. A step in your instructions that needs one of them — "commit and push the notes", "open an issue with gh" — will not work by retrying, and it will not work next wake either.
+
+So when you reach such a step: don't retry it, and don't look for a way round the sandbox. Do everything else, and leave the result committed or written locally. Say once, under `Needs` in the handoff, that the step can't run while the run is sandboxed and is left to the person (for example, that they push it themselves). The first time, also journal it once with `otto state log <id> --event error --message "<what can't run, and why>"`; not again on later wakes.
+
+Code you write still goes back as a change, as usual: otto lands it from outside the sandbox, and that path is unaffected.

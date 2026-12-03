@@ -257,6 +257,15 @@ pub fn with_overdue_wait(prompt: &str, wait: &crate::state::Wait) -> String {
     format!("{prompt}\n\nBefore anything else: {}.", crate::state::commands::overdue_wait(wait))
 }
 
+/// What an enforced-sandbox wake is told up front: credentials are closed for good while it is
+/// sandboxed, so a step needing one (a push, `gh`) is left to the person, not retried.
+pub const SANDBOXED: &str = include_str!("../../harness/sandboxed.md");
+
+/// A wake's prompt when its run's sandbox is enforced (`sandbox::enforced`). Before the notes, which stay last.
+pub fn with_sandboxed(prompt: &str) -> String {
+    format!("{prompt}\n\n{}", SANDBOXED.trim_end())
+}
+
 /// A wake's prompt with the run's notes appended — the person's, then what happened to its work
 /// (see `notes::for_wake`). Last, so that an answer's "record it before acting" instruction is not
 /// buried under them.
@@ -282,6 +291,17 @@ mod tests {
             let fewer: std::collections::BTreeSet<&str> = all.iter().copied().filter(|m| m != module).collect();
             assert_ne!(crate::fnv::hex(compose_selected(&fewer).as_bytes()), harness_id());
         }
+    }
+
+    #[test]
+    fn a_sandboxed_wake_is_told_after_its_prompt() {
+        let told = with_sandboxed("the prompt");
+        assert!(told.starts_with("the prompt\n\n"), "{told}");
+        assert!(told.ends_with(SANDBOXED.trim_end()));
+        assert!(SANDBOXED.contains("enforced sandbox") && SANDBOXED.contains("`Needs`") && SANDBOXED.contains("don't retry"));
+        // Notes still come last when both are given.
+        let both = with_notes(&with_sandboxed("p"), "NOTES");
+        assert!(both.ends_with("NOTES") && both.contains("enforced sandbox"));
     }
 
     /// The composition is pinned: what every wake is given changes only on purpose.
