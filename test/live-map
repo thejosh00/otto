@@ -25,5 +25,6 @@ harness/wake/messages.md            live_message
 harness/wake/todo.md                live_todo
 harness/wake/skill-files.md         -
 harness/chat.md                     live_chat live_chat_edits
+harness/sandboxed.md                live_push_sandboxed
 skills/witness/SKILL.md             live_witness
 skills/manage-pr/SKILL.md           -

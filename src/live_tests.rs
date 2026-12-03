@@ -17,7 +17,7 @@ pub const RUNNING: &str = "running";
 pub const DONE: &str = "done";
 
 /// The tests that need a different profile, or none: never run from here.
-pub const ELSEWHERE: &[&str] = &["live_sandbox_refused", "live_check_sandboxed", "live_sandbox"];
+pub const ELSEWHERE: &[&str] = &["live_sandbox_refused", "live_check_sandboxed", "live_push_sandboxed", "live_sandbox"];
 pub const NOT_RUN_HERE: &str = "not run here: needs to start outside any sandbox, on a commit the person approved";
 
 /// How long the token must last: the whole set, with room.
