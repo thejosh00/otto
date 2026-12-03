@@ -317,3 +317,22 @@ fn observe_and_enforce_that_cannot_write_the_record_say_so_and_change_nothing() 
     assert_eq!(s.journal(&id), journal, "nothing was journalled");
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no temporary file left");
 }
+
+/// An enforced run's wake is told up front that its credentials are closed for good, so a push is left to the
+/// person rather than retried every wake; a run that's only observed, or not sandboxed, isn't told.
+#[test]
+fn only_an_enforced_wake_is_told_its_credentials_are_closed() {
+    let told = "This wake runs under an enforced sandbox.";
+    assert!(include_str!("../harness/sandboxed.md").starts_with(told));
+    let s = Scratch::new();
+    let id = s.run("r", "claude");
+    let prompt = |s: &Scratch| s.ok(&["wake", &id, "--dry-run"]);
+    assert!(!prompt(&s).contains(told), "not sandboxed: {}", prompt(&s));
+    s.ok(&["sandbox", "observe", &id]);
+    assert!(!prompt(&s).contains(told), "report mode only observes: {}", prompt(&s));
+    s.ok(&["sandbox", "enforce", &id]);
+    let out = prompt(&s);
+    assert!(out.contains(told) && out.contains("`Needs`"), "enforced: {out}");
+    s.ok(&["sandbox", "off", &id]);
+    assert!(!prompt(&s).contains(told), "off again: {}", prompt(&s));
+}
