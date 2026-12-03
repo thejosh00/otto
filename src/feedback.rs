@@ -619,20 +619,23 @@ pub fn assign(run: &str, caller: Option<&str>, text: &str) -> Result<Report, Ott
 /// if their change landed). Returns the ones that weren't handled already; an unknown number is
 /// refused, naming the ones that exist. So is an item someone wants built — a driver assigned it, or
 /// a person filed it — that hasn't landed: marking it would close it as though it were finished,
-/// and a driver reads closed as done. Nothing is marked when one is refused.
+/// and a driver reads closed as done. One whose change has landed is verified, as by `verified`.
+/// Nothing is marked when one is refused.
 pub fn mark_handled(ids: &[u32]) -> Result<Vec<u32>, OttoError> {
     edit(|reports| {
+        let landed = |r: &Report| r.status == Status::Landed || change_landed(r);
         for id in ids {
             let r = &reports[index_of(reports, *id)?];
             let wanted = r.assigned_by.is_some() || r.source == Source::Person;
-            if wanted && r.handled_at.is_none() && r.status != Status::Landed {
+            if wanted && r.handled_at.is_none() && !landed(r) {
                 let whose = match &r.assigned_by {
                     Some(run) => format!("run {run} assigned it"),
                     None => "a person filed it".to_string(),
                 };
                 return Err(OttoError::conflict(format!(
                     "report {id} is {} and {whose}: `--done` would close it as finished. \
-                     `otto feedback building {id} --change <run>/<n>` once its change is out; \
+                     `otto feedback building {id} --change <run>/<n>` once its change is out, landed or not, \
+                     then `otto feedback --done {id}` once that change lands; \
                      `otto feedback close {id} --why \"…\"` if it won't be built. Nothing was marked",
                     r.status.as_str()
                 )));
@@ -644,7 +647,7 @@ pub fn mark_handled(ids: &[u32]) -> Result<Vec<u32>, OttoError> {
             if reports[i].handled_at.is_some() {
                 continue;
             }
-            let status = if reports[i].status == Status::Landed { Status::Verified } else { Status::Closed };
+            let status = if landed(&reports[i]) { Status::Verified } else { Status::Closed };
             finish(&mut reports[i], status);
             marked.push(*id);
             let parent = reports[i].parent;
@@ -1100,6 +1103,21 @@ mod tests {
         let _repo = report_whose_change_landed("f-land2");
         landed(1).unwrap();
         assert_eq!(verified(1).unwrap().status, Status::Verified);
+    }
+
+    /// A person's item whose change has landed is done by `--done`, as by `verified`: the change
+    /// says it landed, so no `landed` is needed first. One not yet building is refused, and the
+    /// refusal says `--done` will do once its change lands.
+    #[test]
+    fn done_verifies_an_item_whose_change_landed() {
+        let _h = TempHome::new();
+        let _repo = report_whose_change_landed("f-done");
+        assert_eq!(mark_handled(&[1]).unwrap(), vec![1]);
+        assert_eq!(status_of(1), Status::Verified);
+
+        add("another").unwrap();
+        let err = mark_handled(&[2]).unwrap_err();
+        assert!(err.message.contains("then `otto feedback --done 2` once that change lands"), "{}", err.message);
     }
 
     #[test]
