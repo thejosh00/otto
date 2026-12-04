@@ -277,6 +277,26 @@ pub fn missing_handoff_sections(handoff: &str) -> Vec<&'static str> {
         .collect()
 }
 
+/// `handoff` with the body of its `name` section — the lines after its heading, up to the next
+/// heading — replaced by `body`, its heading and every other section left as they were. The
+/// heading is matched as [`missing_handoff_sections`] matches it. `None` when there is no such
+/// heading.
+pub fn replace_handoff_section(handoff: &str, name: &str, body: &str) -> Option<String> {
+    fn heading(line: &str) -> Option<String> {
+        let line = line.trim_start();
+        let rest = line.trim_start_matches('#');
+        (rest.len() < line.len() && rest.starts_with(' ')).then(|| rest.trim().to_lowercase().replace('\u{2019}', "'"))
+    }
+    let name = name.trim().to_lowercase().replace('\u{2019}', "'");
+    let lines: Vec<&str> = handoff.lines().collect();
+    let start = lines.iter().position(|line| heading(line).is_some_and(|h| h.starts_with(&name)))?;
+    let end = lines[start + 1..].iter().position(|line| heading(line).is_some()).map_or(lines.len(), |i| start + 1 + i);
+    let mut out: Vec<&str> = lines[..=start].to_vec();
+    out.extend(body.trim_end_matches('\n').lines());
+    out.extend(&lines[end..]);
+    Some(format!("{}\n", out.join("\n")))
+}
+
 /// The lines of one handoff section, `## <name>` up to the next heading, trimmed and with blank
 /// ones dropped. `None` when the section is missing or empty.
 fn handoff_section<'a>(handoff: &'a str, name: &str) -> Option<Vec<&'a str>> {

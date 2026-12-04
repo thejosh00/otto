@@ -2969,6 +2969,9 @@ Options:
       --stdin
           Read the new handoff from stdin
 
+      --section <NAME>
+          Replace only this section's body (`--section "Next wake must"`) with what is read, keeping the rest of handoff.md. Only once this wake has written the whole handoff
+
   -h, --help
           Print help
 ```

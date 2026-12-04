@@ -1650,6 +1650,10 @@ pub struct HandoffArgs {
     /// Read the new handoff from stdin
     #[arg(long)]
     pub stdin: bool,
+    /// Replace only this section's body (`--section "Next wake must"`) with what is read, keeping
+    /// the rest of handoff.md. Only once this wake has written the whole handoff
+    #[arg(long, value_name = "NAME")]
+    pub section: Option<String>,
 }
 
 /// Rewrite `handoff.md` — the only thing the next wake gets for free.
@@ -1663,10 +1667,35 @@ pub struct HandoffArgs {
 pub fn handoff(args: HandoffArgs) -> Result<(), OttoError> {
     let text = read_text_arg(None, args.file.as_deref(), args.stdin, "handoff")?;
     let path = crate::paths::run_dir(&args.id)?;
-    let cap = read_run(&args.id)
-        .ok()
-        .map(|state| state.policy.handoff_max_bytes)
-        .unwrap_or(HANDOFF_MAX_BYTES as u64) as usize;
+    let state = read_run(&args.id).ok();
+    let cap = state.as_ref().map(|state| state.policy.handoff_max_bytes).unwrap_or(HANDOFF_MAX_BYTES as u64) as usize;
+    let text = match &args.section {
+        None => text,
+        Some(name) => {
+            let file = path.join(HANDOFF_FILE);
+            // A section rewritten into a handoff from an earlier wake would pass the freshness check
+            // and send the next wake in on every other section's stale account.
+            let started = state.as_ref().and_then(|state| state.wake.as_ref()).filter(|wake| wake.outcome.is_none());
+            let written = std::fs::metadata(&file).and_then(|meta| meta.modified()).ok();
+            if let (Some(wake), Some(written)) = (started, written) {
+                if written + std::time::Duration::from_secs(2) < std::time::SystemTime::from(wake.started_at.dt()) {
+                    return Err(OttoError::usage(
+                        "handoff refused: --section replaces one section of a handoff this wake already \
+                         wrote, and handoff.md still dates from before this wake started. Write the whole \
+                         handoff first, then fix a section",
+                    ));
+                }
+            }
+            let current = std::fs::read_to_string(&file).unwrap_or_default();
+            crate::core::replace_handoff_section(&current, name, &text).ok_or_else(|| {
+                OttoError::usage(format!(
+                    "handoff refused: handoff.md has no `## {name}` section to replace. A handoff has these \
+                     sections: {}",
+                    crate::core::HANDOFF_SECTIONS.join(", ")
+                ))
+            })?
+        }
+    };
     let text = if text.ends_with('\n') { text } else { format!("{text}\n") };
     // An empty handoff is nearly always a pipe whose writer failed upstream: accepting it would
     // replace the last good handoff with nothing, silently, and send the next wake in blind.
@@ -2051,7 +2080,7 @@ mod tests {
         let write = |text: &str| {
             let file = dir.join("artifacts/next-handoff.md");
             std::fs::write(&file, text).unwrap();
-            handoff(HandoffArgs { id: "h-plain".into(), file: Some(file.display().to_string()), stdin: false })
+            handoff(HandoffArgs { id: "h-plain".into(), file: Some(file.display().to_string()), stdin: false, section: None })
         };
         let err = write(&whole_handoff("Wake 3: queue empty, ticked.")).expect_err("refused");
         assert_eq!(err.code, 1);
@@ -2079,7 +2108,7 @@ mod tests {
         let file = dir.join("artifacts/next-handoff.md");
         for text in ["", "\n", "  \n\t\n"] {
             std::fs::write(&file, text).unwrap();
-            let err = handoff(HandoffArgs { id: "h-empty".into(), file: Some(file.display().to_string()), stdin: false })
+            let err = handoff(HandoffArgs { id: "h-empty".into(), file: Some(file.display().to_string()), stdin: false, section: None })
                 .expect_err("an empty handoff is refused");
             assert_eq!(err.code, 1);
             assert!(err.to_string().contains("empty"), "says it is empty: {err}");
@@ -2099,7 +2128,7 @@ mod tests {
         let file = dir.join("artifacts/next-handoff.md");
         let write = |text: &str| {
             std::fs::write(&file, text).unwrap();
-            handoff(HandoffArgs { id: "h-sections".into(), file: Some(file.display().to_string()), stdin: false })
+            handoff(HandoffArgs { id: "h-sections".into(), file: Some(file.display().to_string()), stdin: false, section: None })
         };
         let err = write("oops\n").expect_err("no sections at all");
         assert!(err.to_string().contains("`## Goal`") && err.to_string().contains("`## Don't re-derive`"), "{err}");
@@ -2112,6 +2141,59 @@ mod tests {
             .replace("## Don't re-derive", "### Don\u{2019}t re-derive");
         write(&loose).expect("every section is there");
         assert_eq!(std::fs::read_to_string(dir.join(HANDOFF_FILE)).unwrap(), loose);
+    }
+
+    /// `--section` replaces one section of the handoff this wake wrote, and every check still runs
+    /// on the whole. Before, a one-line fix meant piping the whole file back (report 19).
+    #[test]
+    fn a_section_replaces_only_its_body_once_this_wake_wrote_the_handoff() {
+        let _home = TempHome::new();
+        test_init("h-section", "a goal").unwrap();
+        let dir = crate::paths::run_dir("h-section").unwrap();
+        transaction("h-section", |_p, state| {
+            let now = Timestamp::now();
+            state.wake = Some(crate::state::Wake {
+                n: 3,
+                started_at: now,
+                deadline_at: now,
+                launcher: "claude".into(),
+                pid: None,
+                session: None,
+                outcome: None,
+            });
+            Ok(())
+        })
+        .unwrap();
+        let file = dir.join("artifacts/next-handoff.md");
+        let write = |text: &str, section: Option<&str>| {
+            std::fs::write(&file, text).unwrap();
+            handoff(HandoffArgs {
+                id: "h-section".into(),
+                file: Some(file.display().to_string()),
+                stdin: false,
+                section: section.map(str::to_string),
+            })
+        };
+        let stale = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options().write(true).open(dir.join(HANDOFF_FILE)).unwrap().set_modified(stale).unwrap();
+        let before = std::fs::read_to_string(dir.join(HANDOFF_FILE)).unwrap();
+        let err = write("Run the suite.\n", Some("Next wake must")).expect_err("the handoff is an earlier wake's");
+        assert!(err.to_string().contains("Write the whole handoff first"), "{err}");
+        assert_eq!(std::fs::read_to_string(dir.join(HANDOFF_FILE)).unwrap(), before, "nothing written");
+
+        write(&whole_handoff("Here."), None).unwrap();
+        write("Run the suite.\nThen submit it.\n", Some("next wake must")).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join(HANDOFF_FILE)).unwrap(),
+            whole_handoff("Here.").replace("## Next wake must\nTick.\n", "## Next wake must\nRun the suite.\nThen submit it.\n")
+        );
+
+        let after = std::fs::read_to_string(dir.join(HANDOFF_FILE)).unwrap();
+        let err = write("Wake 4 ticks.\n", Some("Where this is")).expect_err("otto's words, as for a whole handoff");
+        assert!(err.to_string().contains("\"wake\""), "{err}");
+        let err = write("x\n", Some("Risks")).expect_err("no such section");
+        assert!(err.to_string().contains("no `## Risks` section"), "{err}");
+        assert_eq!(std::fs::read_to_string(dir.join(HANDOFF_FILE)).unwrap(), after, "nothing written");
     }
 
     /// Watching and finding nothing is a perpetual run's job, so its ticks never run out.

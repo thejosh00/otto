@@ -145,6 +145,9 @@ accumulates — one line per proposal, per repo, per cycle — belongs in an art
 `artifacts/`, referenced by path. The handoff carries what the next wake needs to *start*, not
 a history of the run. The journal is the history.
 
+To fix one section after writing the whole, `otto state handoff <id> --section "<name>" --stdin`
+replaces that section's body and keeps the rest.
+
 Write it as though for a competent stranger, because that is exactly who reads it.
 
 <!-- harness: todo -->
