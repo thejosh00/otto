@@ -507,6 +507,15 @@ pub fn profile(run_id: &str, record: &Record, machine: &Machine) -> Result<Strin
     closed.dedup();
     p.close("file-read* file-write*", &closed.iter().map(|d| subpath(d)).collect::<Vec<_>>());
     p.open("file-read-metadata", &closed.iter().map(|d| literal(d)).collect::<Vec<_>>());
+    if let Some(dir) = &workdir {
+        // Claude reads the project settings of the directory it starts in, and one it can't look into
+        // is a settings error: skipped by a wake, a prompt that stops an attended chat. Those two files
+        // and no more, read only: written, they are closed below like any other.
+        p.note("Claude's settings in the working directory, which claude reads as it starts there: read only.");
+        let claude = dir.join(".claude");
+        p.open("file-read-metadata", &[literal(&claude)]);
+        p.open("file-read*", &[literal(&claude.join("settings.json")), literal(&claude.join("settings.local.json"))]);
+    }
 
     p.note("Its own run, repo locks and the feedback file: all of $OTTO_HOME is readable, and only these writable. After the projects, as a home under a closed directory is still its home.");
     p.open("file-read*", &[subpath(&otto_real)]);
@@ -1295,13 +1304,18 @@ pub(crate) fn run_env(command: &mut std::process::Command, caches: &Path, claude
 
 /// What `.claude.json` starts as in a run's own Claude folder: enough that claude asks nothing as it starts, and
 /// the run's folders trusted. Nothing of the person's: no MCP servers, no account, no sign-in.
-fn seeded_claude_json(record: &Record, home: &Path) -> String {
+fn seeded_claude_json(record: &Record, home: &Path, otto_home: &Path) -> String {
     let mut trusted = serde_json::Map::new();
-    for dir in record.workdir.iter().chain(&record.write) {
+    // `$OTTO_HOME` is one of the directories every wake and chat is given (`launcher::launch`): untrusted,
+    // an attended chat stops to ask about it before it says a word.
+    let otto_home = otto_home.display().to_string();
+    for dir in record.workdir.iter().chain(&record.write).chain(std::iter::once(&otto_home)) {
         if let Ok(dir) = normalize(dir, home) {
             trusted.insert(dir.display().to_string(), serde_json::json!({"hasTrustDialogAccepted": true}));
         }
     }
+    // As the chat names it, too, which is not made real first.
+    trusted.insert(otto_home, serde_json::json!({"hasTrustDialogAccepted": true}));
     serde_json::json!({
         "hasCompletedOnboarding": true,
         "bypassPermissionsModeAccepted": true,
@@ -1333,7 +1347,7 @@ fn lay_out_claude(id: &str, record: &Record, home: &Path) -> Result<PathBuf, Str
     for name in CLAUDE_UNLINKED {
         folder.link_only(name, None).map_err(|e| failed(&format!("clear {name}"), e))?;
     }
-    folder.replace(".claude.json", seeded_claude_json(record, home).as_bytes()).map_err(|e| failed("seed .claude.json", e))?;
+    folder.replace(".claude.json", seeded_claude_json(record, home, &crate::paths::otto_home()).as_bytes()).map_err(|e| failed("seed .claude.json", e))?;
     Ok(dir)
 }
 
@@ -1525,6 +1539,19 @@ mod tests {
         let hex = plain.strip_prefix("otto-run-5@").unwrap();
         assert!(hex.len() == 16 && hex.chars().all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)), "{plain}");
         assert!(!plain.contains(&*dir.path().to_string_lossy()), "no path in the tag");
+    }
+
+    /// Claude reads its project settings where it starts, and one it can't look at stops an attended chat on a
+    /// settings error. Those two files open to reading, after the working directory closes, and nothing else in it.
+    #[test]
+    fn the_working_directorys_claude_settings_can_be_read_and_nothing_else_there() {
+        let text = profile("r1", &record(), &machine()).unwrap();
+        let closed = text.find("(deny file-read* file-write* (with message \"otto-run-r1@ca5be8c6f2fac092\")\n  (subpath \"/w/space\")").expect("the workdir is closed");
+        let open = text.find("(allow file-read*\n  (literal \"/w/space/.claude/settings.json\")\n  (literal \"/w/space/.claude/settings.local.json\"))").expect(&text);
+        assert!(closed < open, "opened after it closes: {text}");
+        assert!(text.contains("(allow file-read-metadata\n  (literal \"/w/space/.claude\"))"), "{text}");
+        assert!(!text.contains("(subpath \"/w/space/.claude"), "nothing else in .claude: {text}");
+        assert!(!write_openings(&text).contains("/w/space/.claude"), "not written: {text}");
     }
 
     #[test]
@@ -1959,6 +1986,7 @@ mod tests {
         assert_eq!(seeded["hasCompletedOnboarding"], true);
         assert_eq!(seeded["projects"][root.join("repo").display().to_string()]["hasTrustDialogAccepted"], true);
         assert_eq!(seeded["projects"][root.join("work").display().to_string()]["hasTrustDialogAccepted"], true);
+        assert_eq!(seeded["projects"][crate::paths::otto_home().display().to_string()]["hasTrustDialogAccepted"], true, "the otto home a chat is given");
         assert!(seeded.get("mcpServers").is_none(), "nothing of the person's is copied");
 
         // A wake's leavings inside: .claude.json a link out, a hooks folder, settings.json pointing elsewhere.
