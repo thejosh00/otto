@@ -71,6 +71,23 @@ pub fn open_append(path: &Path) -> std::io::Result<std::fs::File> {
     })
 }
 
+/// Open for reading only, never through a link, the same way: checked on the way down and `O_NOFOLLOW` on
+/// the last step. `None` when there is nothing there, and nothing is made: for asking about a file that
+/// may be another run's, which a wake under an enforced profile can read but not write (plan 1.10).
+pub fn open_read_if_exists(path: &Path) -> std::io::Result<Option<std::fs::File>> {
+    use std::os::unix::fs::OpenOptionsExt;
+    refuse_links(path).map_err(|e| std::io::Error::other(e.message))?;
+    match std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(path) {
+        Ok(file) => Ok(Some(file)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) if e.raw_os_error() == Some(libc::ELOOP) => Err(std::io::Error::other(format!(
+            "{}: a link was found in the run directory and was not followed",
+            path.display()
+        ))),
+        Err(e) => Err(e),
+    }
+}
+
 /// Append bytes to a file, never through a link.
 pub fn append(path: &Path, bytes: &[u8]) -> Result<(), OttoError> {
     let mut file = open_append(path)?;

@@ -363,7 +363,8 @@ fn ending_lines(endings: &[&Line]) -> Vec<String> {
 /// wake's.
 fn no_ending(dir: &Path, id: &str, wake: u64, is_latest: bool, deadline: Option<&str>) -> String {
     let lock = dir.join(WAKE_LOCK_FILE);
-    let state = if lock.exists() { probe_path(&lock) } else { WakeState::Idle };
+    // A missing lock is idle, and asking makes nothing: the probe's own rule (plan 1.10).
+    let state = probe_path(&lock);
     match state {
         WakeState::Running if is_latest => {
             let pid = read_holder(id).filter(|h| h.wake == Some(wake as u32)).map(|h| format!(", pid {}", h.pid));

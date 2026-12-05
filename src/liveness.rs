@@ -126,9 +126,16 @@ fn open_lock_file(path: &Path) -> std::io::Result<std::fs::File> {
 /// that instant, which is all the question asks. Shared, because only a wake holds it
 /// exclusively: two probes at once — the web UI asks for several lists together — must not
 /// each read the other as a wake, which showed idle runs as working for a moment.
+///
+/// Asking writes nothing. The lock is opened read-only (flock needs no more), and a lock that
+/// isn't there means nobody has taken it, so idle, with nothing made in its place. A wake under
+/// an enforced profile may write only its own run, and `otto ls` there asks about every run:
+/// opening theirs for writing was refused, and each read as unknown (plan 1.10). Only taking
+/// the lock opens it for writing. Never through a link, the same as a write.
 pub fn probe_path(path: &Path) -> WakeState {
-    let file = match open_lock_file(path) {
-        Ok(file) => file,
+    let file = match crate::state::links::open_read_if_exists(path) {
+        Ok(Some(file)) => file,
+        Ok(None) => return WakeState::Idle,
         Err(e) => return WakeState::Unknown(format!("cannot open {}: {e}", path.display())),
     };
     match fs4::fs_std::FileExt::try_lock_shared(&file) {
@@ -359,6 +366,64 @@ mod tests {
         release.join().unwrap();
         assert_eq!(LockLiveness.probe("run-probes"), WakeState::Running);
         drop(held);
+    }
+
+    /// Asking writes nothing (plan 1.10): a run with no `wake.lock` is idle, and is left with none,
+    /// nor its directory if that is missing too. Under an enforced profile that write was refused.
+    #[test]
+    fn a_probe_of_a_missing_lock_is_idle_and_makes_nothing() {
+        let _home = TempHome::new();
+        test_init("run-nolock", "hello").unwrap();
+        let dir = crate::paths::run_dir("run-nolock").unwrap();
+        let _ = std::fs::remove_file(dir.join(WAKE_LOCK_FILE));
+        assert_eq!(LockLiveness.probe("run-nolock"), WakeState::Idle);
+        assert!(!dir.join(WAKE_LOCK_FILE).exists(), "the probe made a wake.lock");
+
+        let gone = dir.join("sub").join(WAKE_LOCK_FILE);
+        assert_eq!(probe_path(&gone), WakeState::Idle);
+        assert!(!dir.join("sub").exists(), "the probe made the lock's directory");
+    }
+
+    /// Read-only is enough to ask, held or not: a lock the probe can't write still answers.
+    #[test]
+    fn a_read_only_lock_still_answers() {
+        use std::os::unix::fs::PermissionsExt;
+        let _home = TempHome::new();
+        test_init("run-ro", "hello").unwrap();
+        let path = crate::paths::run_dir("run-ro").unwrap().join(WAKE_LOCK_FILE);
+        let held = WakeLock::acquire("run-ro").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
+        assert_eq!(probe_path(&path), WakeState::Running);
+        drop(held);
+        assert_eq!(probe_path(&path), WakeState::Idle);
+        assert_eq!(LockLiveness.probe("run-ro"), WakeState::Idle);
+    }
+
+    /// A probe reads, but never through a link: a `wake.lock` planted as a link is refused, not
+    /// followed, and so is a link on the way down to it.
+    #[test]
+    fn a_probe_does_not_follow_a_link() {
+        let _home = TempHome::new();
+        test_init("run-link", "hello").unwrap();
+        let dir = crate::paths::run_dir("run-link").unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let target = elsewhere.path().join("target");
+        std::fs::write(&target, "").unwrap();
+        let path = dir.join(WAKE_LOCK_FILE);
+        let _ = std::fs::remove_file(&path);
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+        match LockLiveness.probe("run-link") {
+            WakeState::Unknown(why) => assert!(why.contains("link"), "{why}"),
+            other => panic!("a link in place of wake.lock was followed: {other:?}"),
+        }
+        // A link that leads nowhere is refused too, rather than read as a missing lock.
+        std::fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(elsewhere.path().join("nothing"), &path).unwrap();
+        assert!(matches!(LockLiveness.probe("run-link"), WakeState::Unknown(_)), "a dangling link read as idle");
+
+        std::fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(elsewhere.path(), dir.join("via")).unwrap();
+        assert!(matches!(probe_path(&dir.join("via").join("target")), WakeState::Unknown(_)), "a link on the way down was followed");
     }
 
     #[test]

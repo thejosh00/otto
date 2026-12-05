@@ -1376,3 +1376,35 @@ fn a_sandboxed_lander_can_ask_for_a_landing_and_not_do_one() {
     assert_eq!(why(&good)["verdict"], "landed");
     assert!(!repo.join(".git/refs/otto/land").join(format!("{author}-1")).exists(), "landed: the pin is gone");
 }
+
+/// Plan 1.10: asking whether a run is busy writes nothing, so a wake under its profile can list every run.
+/// `otto ls` probes each run's `wake.lock`, and opening another run's for writing was refused under the
+/// profile, so each read as unknown (busy) rather than idle or busy. From inside: one other run holds its
+/// lock, one has a lock nobody holds, one has none at all, and each reads as what it is, with nothing made.
+#[test]
+fn listing_runs_from_inside_needs_no_write_to_theirs() {
+    if !can_nest() {
+        return;
+    }
+    let s = Scratch::new(one_repo);
+    let idle = s.run("idle");
+    let bare = s.run("bare");
+    let lock_of = |id: &str| s.otto_home().join("runs").join(id).join("wake.lock");
+    let held = std::fs::OpenOptions::new().create(true).append(true).open(lock_of(&s.other)).unwrap();
+    fs4::fs_std::FileExt::try_lock_exclusive(&held).unwrap();
+    std::fs::OpenOptions::new().create(true).append(true).open(lock_of(&idle)).unwrap();
+    let _ = std::fs::remove_file(lock_of(&bare));
+
+    let out = s.inside(&format!("'{OTTO}' ls"));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stdout}{stderr}");
+    assert!(!stdout.contains("cannot open") && !stderr.contains("cannot open"), "{stdout}{stderr}");
+    let line = |name: &str| stdout.lines().find(|l| l.split_whitespace().nth(1) == Some(name)).unwrap_or_else(|| panic!("no {name} in:\n{stdout}")).to_string();
+    assert!(line("o").contains("working"), "the run holding its lock reads as busy:\n{stdout}");
+    for name in ["idle", "bare"] {
+        assert!(!line(name).contains("working"), "{name} is idle, not busy:\n{stdout}");
+    }
+    assert!(!lock_of(&bare).exists(), "listing made a wake.lock for a run that had none");
+    drop(held);
+}
