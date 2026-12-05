@@ -1398,6 +1398,7 @@ fn listing_runs_from_inside_needs_no_write_to_theirs() {
     let out = s.inside(&format!("'{OTTO}' ls"));
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
+    eprintln!("otto ls, from inside the profile:\n{stdout}{stderr}");
     assert!(out.status.success(), "{stdout}{stderr}");
     assert!(!stdout.contains("cannot open") && !stderr.contains("cannot open"), "{stdout}{stderr}");
     let line = |name: &str| stdout.lines().find(|l| l.split_whitespace().nth(1) == Some(name)).unwrap_or_else(|| panic!("no {name} in:\n{stdout}")).to_string();
