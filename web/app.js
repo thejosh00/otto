@@ -762,7 +762,7 @@ function inboxView(selected) {
 
   const filters = h("div.mail-filters");
   const drawFilters = (open) => {
-    filters.replaceChildren(...[["todo", `To do · ${open}`], ["done", "Done"], ["all", "All"]].map(([key, label]) =>
+    filters.replaceChildren(...[["todo", `To do · ${open}`], ["done", "Done this week"], ["all", "All this week"]].map(([key, label]) =>
       h("button", { "aria-pressed": String(inboxFilter === key), onclick: () => { inboxFilter = key; store("otto.inbox", key); refresh(); } }, label)));
   };
 
@@ -788,7 +788,7 @@ function inboxView(selected) {
         h("span.from", i.name || i.run), h("span.when", relative(i.at)),
         h("span.title", i.title),
         h("span.chip-row", kindChip(i.kind, i.open)))))
-      : h("p.mail-empty", inboxFilter === "todo" ? "Nothing is waiting for you. Your agents put questions and results here." : "Nothing here yet."));
+      : h("p.mail-empty", inboxFilter === "todo" ? "Nothing is waiting for you. Your agents put questions and results here." : "Nothing finished this week. `otto inbox --all` lists older ones."));
     if (!selected && items.length && window.matchMedia("(min-width: 761px)").matches) {
       selected = itemKey(items[0]);
       history.replaceState(null, "", `#/inbox/${selected}`);

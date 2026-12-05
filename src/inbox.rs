@@ -50,9 +50,35 @@ pub struct Inbox {
     pub changes: usize,
 }
 
-/// Every open question and message across every run, newest first; with `all`, the answered and
-/// done ones too.
-pub fn inbox(all: bool) -> Result<Inbox, OttoError> {
+/// Which answered questions and done messages come back beside the open ones.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Finished {
+    /// Only what still waits.
+    None,
+    /// Those finished at or after this: the page's inbox keeps a week, as the changes page does.
+    Since(time::OffsetDateTime),
+    /// Every one, up to `DONE_PER_RUN` a run: `otto inbox --all`.
+    All,
+}
+
+impl Finished {
+    /// Those finished in the last `changes::DONE_SHOWN_DAYS`.
+    pub fn this_week() -> Self {
+        Finished::Since(crate::clock::now() - time::Duration::days(crate::changes::DONE_SHOWN_DAYS))
+    }
+
+    fn keeps(self, done_at: Timestamp) -> bool {
+        match self {
+            Finished::None => false,
+            Finished::Since(cutoff) => done_at.dt() >= cutoff,
+            Finished::All => true,
+        }
+    }
+}
+
+/// Every open question and message across every run, newest first, and the answered and done ones
+/// that `finished` asks for.
+pub fn inbox(finished: Finished) -> Result<Inbox, OttoError> {
     let ids = crate::paths::all_run_ids();
     let mut items = Vec::new();
     for entry in read_all_runs()? {
@@ -87,10 +113,10 @@ pub fn inbox(all: bool) -> Result<Inbox, OttoError> {
         for message in &state.messages {
             items.push(item(message.kind.as_str(), message.kind.label(), &message.id, message.title.clone(), message.sent_at));
         }
-        if !all {
+        if finished == Finished::None {
             continue;
         }
-        for message in crate::messages::history(&dir).into_iter().filter(|m| m.done_at.is_some()).take(DONE_PER_RUN) {
+        for message in crate::messages::history(&dir).into_iter().filter(|m| m.done_at.is_some_and(|at| finished.keeps(at))).take(DONE_PER_RUN) {
             items.push(Item {
                 open: false,
                 done_at: message.done_at,
@@ -98,7 +124,7 @@ pub fn inbox(all: bool) -> Result<Inbox, OttoError> {
                 ..item(message.kind.as_str(), message.kind.label(), &message.id, message.title.clone(), message.sent_at)
             });
         }
-        for answered in answered_questions(&dir).into_iter().take(DONE_PER_RUN) {
+        for answered in answered_questions(&dir).into_iter().filter(|a| finished.keeps(a.1)).take(DONE_PER_RUN) {
             items.push(Item { open: false, done_at: Some(answered.1), answer: Some(answered.3), ..item("question", "Question", &answered.0, answered.2, answered.4) });
         }
     }
@@ -151,7 +177,7 @@ mod tests {
         test_init("2", "another").unwrap();
         crate::state::ops::open_gate("1", "plan-review", "# Approve the plan?\n\n## Options\n- Approve\n- Revise", None).unwrap();
         send("2", &update("PR #482 merged")).unwrap();
-        let inbox = inbox(false).unwrap();
+        let inbox = inbox(Finished::None).unwrap();
         assert_eq!(inbox.open, 2);
         let question = inbox.items.iter().find(|i| i.kind == "question").unwrap();
         assert_eq!(question.title, "Approve the plan?", "the question's own heading, not its slug");
@@ -161,12 +187,15 @@ mod tests {
 
         crate::state::ops::close_gate("1", Some("Approve"), crate::state::Status::Running).unwrap();
         crate::messages::done("2", None, None).unwrap();
-        assert_eq!(super::inbox(false).unwrap().open, 0);
-        let history = super::inbox(true).unwrap();
+        assert_eq!(super::inbox(Finished::None).unwrap().open, 0);
+        let history = super::inbox(Finished::All).unwrap();
         assert_eq!(history.items.len(), 2, "answered and done, kept for --all");
         let answered = history.items.iter().find(|i| i.kind == "question").unwrap();
         assert_eq!((answered.answer.as_deref(), answered.open), (Some("Approve"), false));
         assert_eq!(answered.title, "Approve the plan?");
+        assert_eq!(super::inbox(Finished::this_week()).unwrap().items.len(), 2, "finished just now: this week's");
+        let later = Finished::Since(crate::clock::now() + time::Duration::minutes(1));
+        assert!(super::inbox(later).unwrap().items.is_empty(), "finished before the cutoff, neither is kept");
     }
 
     /// A stopped run's question can't be answered (`core::pending_gate`), so the inbox must not
@@ -176,12 +205,12 @@ mod tests {
         let _h = TempHome::new();
         test_init("1", "a goal").unwrap();
         crate::state::ops::open_gate("1", "plan-review", "# Approve the plan?\n\n## Options\n- Approve\n- Revise", None).unwrap();
-        assert_eq!(inbox(false).unwrap().open, 1);
+        assert_eq!(inbox(Finished::None).unwrap().open, 1);
         crate::state::transaction("1", |_p, state| {
             state.status = crate::state::Status::Stopped;
             Ok(())
         })
         .unwrap();
-        assert_eq!(inbox(false).unwrap().open, 0);
+        assert_eq!(inbox(Finished::None).unwrap().open, 0);
     }
 }

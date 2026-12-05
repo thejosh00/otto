@@ -1282,7 +1282,7 @@ pub fn inbox(args: InboxArgs) -> Result<(), OttoError> {
         Some(InboxCommand::Done(done)) => return inbox_done(done),
         None => {}
     }
-    let inbox = crate::inbox::inbox(args.all)?;
+    let inbox = crate::inbox::inbox(if args.all { crate::inbox::Finished::All } else { crate::inbox::Finished::None })?;
     if args.json {
         println!("{}", serde_json::to_string_pretty(&inbox)?);
         return Ok(());

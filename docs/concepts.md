@@ -348,7 +348,8 @@ otto inbox done <id> 2 --reply "dig into the grader next"
 A reply becomes a note to the run, delivered like any other. The message's body is
 `messages/NNN-<slug>.md`, verbatim, and the rest of it — kind, title, draft, attachments, when you
 marked it done and what you replied — `messages/NNN-<slug>.json`. The web UI has the same inbox,
-with a count in the top bar.
+with a count in the top bar; what you answered and read stays there for a week, as finished changes
+do, and `otto inbox --all` lists older ones.
 
 ## Outputs: what it made, kept
 

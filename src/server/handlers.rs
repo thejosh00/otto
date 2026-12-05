@@ -384,11 +384,12 @@ pub async fn reopen_feedback(Path(id): Path<u32>, Json(body): Json<FeedbackWhy>)
 #[derive(Deserialize, Default)]
 #[serde(default)]
 pub struct InboxQuery {
+    /// What was answered and done in the last week too, as the changes page keeps a week.
     all: bool,
 }
 
 pub async fn inbox(Query(q): Query<InboxQuery>) -> Response {
-    blocking(move || crate::inbox::inbox(q.all)).await
+    blocking(move || crate::inbox::inbox(if q.all { crate::inbox::Finished::this_week() } else { crate::inbox::Finished::None })).await
 }
 
 pub async fn health() -> Response {
