@@ -1046,11 +1046,20 @@ impl Scratch {
         std::fs::write(self.run_json(), serde_json::to_string_pretty(&state).unwrap()).unwrap();
     }
 
-    /// One pass of poke; the line it printed for the run under test.
+    /// One pass of poke; the line it printed for the run under test. A wake that has recorded
+    /// itself finished can still hold the run's lock for a moment, which poke reads as a wake
+    /// starting and skips: then the pass after it, as poke's next tick would be.
     fn poke(&self) -> String {
-        let out = self.otto().env("OTTO_BIN", OTTO).args(["poke", "--verbose", "--grace", "0"]).output().unwrap();
-        let said = String::from_utf8_lossy(&out.stdout).to_string();
-        said.lines().find(|l| l.contains(&self.id)).unwrap_or_else(|| panic!("poke said nothing of the run: {said}{}", String::from_utf8_lossy(&out.stderr))).to_string()
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            let out = self.otto().env("OTTO_BIN", OTTO).args(["poke", "--verbose", "--grace", "0"]).output().unwrap();
+            let said = String::from_utf8_lossy(&out.stdout).to_string();
+            let line = said.lines().find(|l| l.contains(&self.id)).unwrap_or_else(|| panic!("poke said nothing of the run: {said}{}", String::from_utf8_lossy(&out.stderr))).to_string();
+            if !line.contains("a wake is starting") || std::time::Instant::now() > until {
+                return line;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
     }
 
     fn wait_for(&self, status: &str) {

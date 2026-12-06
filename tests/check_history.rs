@@ -140,12 +140,14 @@ impl Scratch {
     fn pass(&self, id: &str) -> (String, bool) {
         let before = self.wakes_started(id);
         // The wake before this one can have one last write of `run.json` in hand when it looks
-        // finished, and this helper's edit takes no lock: if that undid it, do it again.
+        // finished, and this helper's edit takes no lock: if that undid it, do it again. Its
+        // process can also still hold the run's lock, which poke reads as a wake starting: the
+        // next pass is the one that runs the check, as poke's next tick would be.
         let until = Instant::now() + Duration::from_secs(30);
         let said = loop {
             self.make_due(id);
             let said = self.ok(&["poke", "--verbose"]);
-            if !said.lines().any(|l| l.contains(" skip ") && l.contains(&format!(" {id} ")) && l.contains("due at")) {
+            if !said.lines().any(|l| l.contains(" skip ") && l.contains(&format!(" {id} ")) && (l.contains("due at") || l.contains("a wake is starting"))) {
                 break said;
             }
             assert!(Instant::now() < until, "{id} never came due: {said}");
