@@ -37,6 +37,10 @@ pub struct Item {
     pub options: Vec<String>,
     /// For a question, what was answered; for a message, what the person replied.
     pub answer: Option<String>,
+    /// For an answered question, the question in full: it is no longer the run's gate, so the
+    /// page has nowhere else to read it from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub question: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -99,6 +103,7 @@ pub fn inbox(finished: Finished) -> Result<Inbox, OttoError> {
             done_at: None,
             options: Vec::new(),
             answer: None,
+            question: None,
         };
         // A finished run's question can't be answered (`core::pending_gate`), so it isn't asked.
         if let Some(gate) = state.gate.as_ref().filter(|_| !state.status.is_terminal()) {
@@ -124,8 +129,14 @@ pub fn inbox(finished: Finished) -> Result<Inbox, OttoError> {
                 ..item(message.kind.as_str(), message.kind.label(), &message.id, message.title.clone(), message.sent_at)
             });
         }
-        for answered in answered_questions(&dir).into_iter().filter(|a| finished.keeps(a.1)).take(DONE_PER_RUN) {
-            items.push(Item { open: false, done_at: Some(answered.1), answer: Some(answered.3), ..item("question", "Question", &answered.0, answered.2, answered.4) });
+        for a in answered_questions(&dir).into_iter().filter(|a| finished.keeps(a.answered_at)).take(DONE_PER_RUN) {
+            items.push(Item {
+                open: false,
+                done_at: Some(a.answered_at),
+                answer: Some(a.answer),
+                question: Some(a.question).filter(|q| !q.is_empty()),
+                ..item("question", "Question", &a.gate, a.title, a.asked_at)
+            });
         }
     }
     items.sort_by(|a, b| b.at.cmp(&a.at).then(a.run.cmp(&b.run)));
@@ -133,9 +144,20 @@ pub fn inbox(finished: Finished) -> Result<Inbox, OttoError> {
     Ok(Inbox { items, open, changes: crate::changes::yours() })
 }
 
-/// The questions a run has had answered (or let expire), newest first: (gate, answered at, title,
-/// answer, asked at) — read from the journal, which has every one verbatim.
-fn answered_questions(dir: &std::path::Path) -> Vec<(String, Timestamp, String, String, Timestamp)> {
+/// A question a run has had answered (or let expire).
+struct Answered {
+    gate: String,
+    answered_at: Timestamp,
+    title: String,
+    answer: String,
+    asked_at: Timestamp,
+    /// The question in full, from its gate file; empty when that file is gone.
+    question: String,
+}
+
+/// The questions a run has had answered (or let expire), newest first — read from the journal,
+/// which has every one verbatim.
+fn answered_questions(dir: &std::path::Path) -> Vec<Answered> {
     let Ok(text) = crate::state::links::read_to_string(dir.join("journal.jsonl")) else { return Vec::new() };
     let mut out = Vec::new();
     for line in text.lines().rev() {
@@ -150,11 +172,11 @@ fn answered_questions(dir: &std::path::Path) -> Vec<(String, Timestamp, String, 
         let answered = ts("answeredAt").unwrap_or(asked);
         let question = crate::state::links::read_to_string(dir.join("gates").join(format!("{gate}-{slug}.md")))
             .ok()
-            .map(|t| t.split("## Question").nth(1).unwrap_or("").split("## Answer").next().unwrap_or("").to_string())
+            .map(|t| t.split("## Question").nth(1).unwrap_or("").split("## Answer").next().unwrap_or("").trim().to_string())
             .unwrap_or_default();
         let title = crate::gate::title(&question, crate::story::QUESTION_TITLE_CHARS);
         let title = if title.is_empty() { slug.replace('-', " ") } else { title };
-        out.push((gate, answered, title, s("answer"), asked));
+        out.push(Answered { gate, answered_at: answered, title, answer: s("answer"), asked_at: asked, question });
     }
     out
 }
@@ -193,6 +215,8 @@ mod tests {
         let answered = history.items.iter().find(|i| i.kind == "question").unwrap();
         assert_eq!((answered.answer.as_deref(), answered.open), (Some("Approve"), false));
         assert_eq!(answered.title, "Approve the plan?");
+        let question = answered.question.as_deref().unwrap();
+        assert!(question.starts_with("# Approve the plan?") && question.contains("- Revise"), "the question in full, for the page to show: {question}");
         assert_eq!(super::inbox(Finished::this_week()).unwrap().items.len(), 2, "finished just now: this week's");
         let later = Finished::Since(crate::clock::now() + time::Duration::minutes(1));
         assert!(super::inbox(later).unwrap().items.is_empty(), "finished before the cutoff, neither is kept");

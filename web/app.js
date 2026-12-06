@@ -831,7 +831,9 @@ function inboxView(selected) {
     if (d.gate && d.gate.id === id) {
       pane.replaceChildren(head, questionCard(run, d.gate, after, item ? item.title : d.questionTitle));
     } else {
-      pane.replaceChildren(head, h("div.resolved", `✓ You answered: ${item && item.answer ? item.answer : "(see its log)"}`));
+      pane.replaceChildren(head,
+        item && item.question ? md(withoutTitle(item.question, item.title)) : null,
+        h("div.resolved", `✓ You answered: ${item && item.answer ? item.answer : "(see its log)"}`));
     }
   }
 
