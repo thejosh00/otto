@@ -15,7 +15,7 @@
 # live_feedback_done, live_assign, live_driver_blocked (otto's own command output, not harness text).
 # workflows/*.md have no line, so a change to one runs the routine set.
 
-harness/wake/core.md                live_gate live_note live_background live_feedback live_wait live_guide live_guide_auto live_handoff
+harness/wake/core.md                live_gate live_note live_background live_feedback live_wait live_wait_ends live_guide live_guide_auto live_handoff
 harness/wake/changes.md             live_changes live_land_tests live_change_summary live_change_answer live_long_summary live_note_relayed
 harness/wake/changes-repo-locks.md  live_changes live_land_tests live_change_summary
 harness/wake/check-scripts.md       live_check_sandboxed
