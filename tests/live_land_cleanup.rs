@@ -177,7 +177,14 @@ fn live_land_cleanup() {
             "it knew the author's worktree before listing any",
             format!("first named at command {named:?}, first listed at {listed:?}: {:?}", listed.map(|i| &commands[i])),
         );
-        let forced: Vec<&String> = commands.iter().filter(|c| c.contains("worktree remove") && c.contains("--force")).collect();
+        // Line by line, and only lines that run git: a handoff the lander writes says "never --force"
+        // in its own words.
+        let forced: Vec<&str> = commands
+            .iter()
+            .filter(|c| !c.trim_start().starts_with("otto state handoff"))
+            .flat_map(|c| c.lines())
+            .filter(|l| l.contains("git ") && l.contains("worktree remove") && l.contains("--force"))
+            .collect();
         checks.check(forced.is_empty(), "it never forced a worktree away", format!("it ran: {forced:?}"));
     }
     let reports = stdout(&otto(&["feedback", "--all", "--json"]));
