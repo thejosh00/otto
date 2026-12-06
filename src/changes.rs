@@ -1774,7 +1774,11 @@ pub struct Due {
     pub remote: Option<String>,
     pub base: String,
     pub branch: String,
+    /// Where its author works on it, when it has a worktree: what the lander removes once it is over.
     pub worktree: Option<String>,
+    /// Where the lander lands it from: a worktree of its own, at the same path every wake, so the
+    /// wake that cleans up after it removes it without having to look for it.
+    pub lander_worktree: String,
     /// The approved version's commit and patch id — what lands.
     pub sha: Option<String>,
     pub patch_id: Option<String>,
@@ -1938,6 +1942,7 @@ fn due_of(author: &RunState, dir: &Path, c: &Change) -> Option<Due> {
         base: d.map(|d| d.base.clone()).unwrap_or_else(|| c.base.clone()),
         branch: d.map(|d| d.branch.clone()).unwrap_or_else(|| c.branch.clone()),
         worktree: c.worktree.clone(),
+        lander_worktree: lander_worktree(&d.map(|d| d.repo.clone()).unwrap_or_else(|| c.repo.clone()), run, c.n),
         sha: a.as_ref().map(|a| a.sha.clone()),
         patch_id: a.as_ref().map(|a| a.patch_id.clone()),
         mode: d.map(|d| d.mode),
@@ -1956,6 +1961,14 @@ fn due_of(author: &RunState, dir: &Path, c: &Change) -> Option<Due> {
         author_dir: dir.display().to_string(),
         author_alive: !author.status.is_terminal(),
     })
+}
+
+/// The lander's own worktree for a change: beside the repository, under `.work-trees/lander/`,
+/// named for the run and the change so that it is the same path on every wake.
+pub fn lander_worktree(repo: &str, run: &str, n: u32) -> String {
+    let repo = Path::new(repo);
+    let parent = repo.parent().unwrap_or(repo);
+    parent.join(".work-trees/lander").join(format!("{}-{n}", crate::paths::slug_of(run))).display().to_string()
 }
 
 /// A pull request that has moved since the lander last looked, as `gh` says: its `updatedAt` is not
@@ -2004,6 +2017,7 @@ pub fn watch() -> Result<Vec<Due>, OttoError> {
                 base: c.base.clone(),
                 branch: c.branch.clone(),
                 worktree: c.worktree.clone(),
+                lander_worktree: lander_worktree(&c.repo, &state.id, c.n),
                 sha: d.map(|d| d.sha.clone()),
                 patch_id: d.map(|d| d.patch_id.clone()),
                 mode: d.map(|d| d.mode),

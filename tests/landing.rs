@@ -1502,3 +1502,40 @@ fn an_install_that_died_is_reported_by_poke() {
     assert!(s.landed_note(1).contains("died before it finished"), "{}", s.landed_note(1));
     assert!(s.lander_files().contains("Installing otto after a landing failed"));
 }
+
+/// Report 82: once a change has landed `claim` refuses, so `due` is all the lander has when it
+/// cleans up. It names the author's worktree, wherever that is, and the lander's own, at the path
+/// `claim` gave it to land from.
+#[test]
+fn clean_up_names_the_authors_worktree_and_the_landers() {
+    let s = Scratch::new();
+    let repo = s.repo();
+    let odd = s.root.join("somewhere-else/farewell-wt");
+    git(&repo, &["worktree", "add", "-q", "-b", "farewell", odd.to_str().unwrap(), "main"]);
+    std::fs::write(odd.join("farewell"), "bye").unwrap();
+    git(&odd, &["add", "."]);
+    git(&odd, &["commit", "-q", "-m", "farewell"]);
+    let sha = git(&odd, &["rev-parse", "HEAD"]);
+    let summary = s.root.join("summary.md");
+    s.ok(&[
+        "state", "change", "submit", &s.author, "--repo", repo.to_str().unwrap(), "--branch", "farewell", "--title", "farewell",
+        "--summary-file", summary.to_str().unwrap(), "--tests", "none", "--no-evidence", "a stub wake",
+    ]);
+    let r = format!("{}/1", s.author);
+    s.ok(&["changes", "approve", &format!("{r}@v1"), "--no-wake"]);
+    let claimed: Value = serde_json::from_str(&s.ok(&["state", "change", "claim", &s.lander, &r])).unwrap();
+    let mine = repo.parent().unwrap().join(".work-trees/lander").join(format!("{}-1", s.author));
+    assert_eq!(claimed["landerWorktree"].as_str(), Some(mine.to_str().unwrap()), "{claimed}");
+    assert_eq!(claimed["worktree"].as_str(), Some(odd.to_str().unwrap()), "{claimed}");
+    s.request(&r, &sha);
+    s.wake();
+    assert_eq!(s.state_of(1), "landed");
+    let refused = s.otto(&["state", "change", "claim", &s.lander, &r]);
+    assert!(!refused.status.success(), "claim refuses once it has landed");
+    let due = s.ok(&["state", "change", "due", &s.lander]);
+    assert!(due.contains(" clean up "), "{due}");
+    assert!(due.contains(&format!("its author's worktree: {}", odd.display())), "{due}");
+    assert!(due.contains(&format!("yours: {}", mine.display())), "{due}");
+    let again = s.ok(&["state", "change", "due", &s.lander]);
+    assert_eq!(due, again, "the same paths every time");
+}

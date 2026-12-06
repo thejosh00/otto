@@ -600,6 +600,13 @@ fn due(a: DueArgs) -> Result<(), OttoError> {
             d.base,
             changes::home_relative(&d.repo)
         );
+        // Report 82: once it has landed `claim` refuses, so the worktrees to remove are said here.
+        println!(
+            "{:<10} its author's worktree: {} · yours: {}",
+            "",
+            d.worktree.as_deref().map(changes::home_relative).unwrap_or_else(|| "none on record".to_string()),
+            changes::home_relative(&d.lander_worktree)
+        );
     }
     Ok(())
 }

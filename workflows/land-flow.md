@@ -46,7 +46,7 @@ One activity line per wake that did something: `otto state log <id> --event cycl
 
 ```
 otto state lock <id> --repo <repo>
-otto state change claim <id> <change>        # prints the repo, base, branch, worktree, the approved sha, and the remote
+otto state change claim <id> <change>        # prints the repo, base, branch, the author's worktree, yours (landerWorktree), the approved sha, and the remote
 git -C <repo> fetch origin
 ```
 
@@ -57,8 +57,11 @@ Landing this way uses no `gh` and no push.
 1. **What lands.** Always **in a worktree of your own**, never the author's:
 
    ```
-   git -C <repo> worktree add --detach <repo>/../.work-trees/lander/<change-slug> <sha>
+   git -C <repo> worktree add --detach <landerWorktree> <sha>
    ```
+
+   `landerWorktree` is the path `claim` printed for it: the same on every wake, so the one that
+   cleans up finds it there.
 
    If the base hasn't moved past where the change branched
    (`git -C <repo> merge-base --is-ancestor origin/<base> <sha>`), what lands is the approved `sha`
@@ -150,8 +153,11 @@ Landing this way uses no `gh` and no push.
 7. **Clean up**, once it has landed. Lock the repo again (`otto state lock <id> --repo <repo>`), then
    `otto state unlock <id>` after:
 
+   `due` prints both worktrees under the change's line (`claim` refuses once it has landed):
+
    ```
-   git -C <repo> worktree remove <the author's worktree>     # and yours
+   git -C <repo> worktree remove <its author's worktree>
+   git -C <repo> worktree remove <yours>
    git -C <repo> branch -D <branch>
    otto state change cleaned <id> <change>
    ```
