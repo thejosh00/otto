@@ -1,0 +1,6 @@
+{
+  // rust-analyzer checks with PWD=/, and build.rs reruns whenever PWD changes, so sharing target/
+  // rebuilt everything on the next `cargo nextest run` after each save. Its own directory keeps
+  // its checks off the tests' builds and off their lock.
+  "rust-analyzer.cargo.targetDir": true
+}
