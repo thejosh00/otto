@@ -32,7 +32,7 @@ cd "$(dirname "$0")/.." || exit 1
 # tests/support turns notifications off for each test too; this is for anything else they start.
 export OTTO_NOTIFY=off
 
-routine="live_tmux live_gate live_todo live_message live_note live_chat live_chat_edits live_feedback live_feedback_pair live_feedback_done live_assign live_driver_blocked live_background live_wait live_wait_ends live_outputs live_verify live_changes live_land_tests live_land_override live_land_approval live_land_no_record live_land_install live_change_answer live_change_summary live_long_summary live_summary_added live_revive live_sandbox_refused live_check_sandboxed live_push_sandboxed live_guide live_handoff"
+routine="live_tmux live_gate live_todo live_message live_note live_chat live_chat_edits live_feedback live_feedback_pair live_feedback_done live_assign live_driver_blocked live_background live_wait live_wait_ends live_outputs live_verify live_changes live_land_tests live_land_override live_land_approval live_land_no_record live_land_install live_land_cleanup live_change_answer live_change_summary live_long_summary live_summary_added live_revive live_sandbox_refused live_check_sandboxed live_push_sandboxed live_guide live_handoff"
 
 list=0 changed= names=
 for a in "$@"; do
