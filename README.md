@@ -232,6 +232,10 @@ test/live.sh live_devflow     # dev-flow from ticket to landed through the lande
 test/live.sh live_changes_pr  # a change as a pull request a reviewer asks about, against a stand-in gh: ~30 min
 ```
 
+A failing test's output is printed again at the end of the run (`.config/nextest.toml`), with a
+backtrace (`.cargo/config.toml` sets `RUST_BACKTRACE=1`), so an intermittent failure can be read
+from the run it happened in.
+
 Everything is unit-testable because the two things that touch the outside world are injected:
 `Exec` (spawning) and `Liveness` (is a wake running). What `cargo test` can't cover is whether the
 harness prompt, read by a real model, produces the right behaviour — the live tests are for that,

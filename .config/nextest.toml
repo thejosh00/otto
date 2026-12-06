@@ -1,0 +1,4 @@
+# A failure's own output scrolls past while the rest of the suite runs: print each one again, in full,
+# at the end, where an intermittent one can still be read.
+[profile.default]
+failure-output = "immediate-final"

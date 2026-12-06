@@ -1,0 +1,4 @@
+# Every test run, by cargo test or cargo nextest, has a panic's backtrace without anyone asking: an
+# intermittent failure seldom happens twice to be asked again.
+[env]
+RUST_BACKTRACE = "1"
