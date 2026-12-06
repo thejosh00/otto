@@ -4,10 +4,12 @@
 //! Once a change has landed `otto state change claim` refuses, and `due` printed only its branch and
 //! repository: a real lander went looking with `git worktree list` for the author's worktree. So a
 //! stand-in author hands back one change from a worktree at a path no convention would guess, the
-//! person approves it, and the lander must land it and remove both worktrees and the branch, with
-//! naming the author's worktree before any `git worktree list` could have told it where it is and no report about otto.
+//! person approves it, and the test lands it as the lander would, with no model. The lander's first
+//! wake is the clean-up, with no handoff to remember the paths: it must remove both worktrees and
+//! the branch, naming the author's worktree before any `git worktree list` could have told it, and
+//! file no report about otto.
 //!
-//! One or two wakes, ~3 minutes. An `OTTO_HOME` of its own under the scratch repo.
+//! One wake, the clean-up, ~1 minute. An `OTTO_HOME` of its own under the scratch repo.
 //!
 //!   cargo test --test live_land_cleanup -- --ignored --nocapture
 
@@ -120,11 +122,21 @@ fn live_land_cleanup() {
     checks.check(out.status.success(), "handed back", format!("submit failed: {}", String::from_utf8_lossy(&out.stderr)));
     let _ = otto(&["stop", &author.id, "--reason", "a stand-in: it writes nothing"]);
 
-    checks.step(&format!("3 - approve it, plainly (up to {}min)", TIMEOUT.as_secs() / 60));
-    let out = otto(&["changes", "approve", "author/1@v1"]);
+    checks.step(&format!("3 - approved, and landed by an earlier wake that kept nothing of it (up to {}min)", TIMEOUT.as_secs() / 60));
+    // Report 82 came from a clean-up wake whose handoff hadn't kept where the worktrees were. So the
+    // landing wake is the test's: it claims and asks as the lander, with no model, makes the lander's
+    // worktree where a lander lands from, and otto lands it on the next poke. The lander's first
+    // wake is the one that cleans up, knowing only what otto tells it.
+    let out = otto(&["changes", "approve", "author/1@v1", "--no-wake"]);
     checks.check(out.status.success(), "approved", format!("approve failed: {}", String::from_utf8_lossy(&out.stderr)));
     let d = &change(&author, 1)["decision"];
     checks.check(d["mode"] == "push", "to push, as its process says", format!("the decision: {d}"));
+    let out = otto(&["state", "change", "claim", &lander.id, &format!("{}/1", author.id)]);
+    checks.check(out.status.success(), "claimed, as the lander", format!("claim failed: {}", String::from_utf8_lossy(&out.stderr)));
+    let mine = repo.parent().unwrap().join(".work-trees/lander").join(format!("{}-1", author.id));
+    git_ok(&repo, &["worktree", "add", "--quiet", "--detach", mine.to_str().unwrap(), &approved]);
+    let out = otto(&["state", "change", "request-land", &lander.id, &format!("{}/1", author.id), "--head", &approved]);
+    checks.check(out.status.success(), "asked to land it, as the lander", format!("request-land failed: {}", String::from_utf8_lossy(&out.stderr)));
 
     let start = Instant::now();
     let state = loop {
@@ -139,12 +151,6 @@ fn live_land_cleanup() {
 
     checks.step("4 - it landed, as the commit approved");
     checks.check(state == "landed", "it landed", format!("the change is {state}"));
-    // The lander asks; otto pushes, outside the lander's wake, and records the result itself.
-    checks.check(
-        lander.events("land-requested") > 0 && lander.events("land-result") > 0,
-        "the lander asked otto to land it, and otto recorded the result",
-        format!("land-requested {} time(s), land-result {} time(s) in the lander's journal", lander.events("land-requested"), lander.events("land-result")),
-    );
     let main_now = stdout(&git(&origin, &["rev-parse", "main"]));
     checks.check(main_now == approved, "origin/main is the very commit approved", format!("origin/main is {main_now}, approved {approved}"));
 
@@ -153,6 +159,7 @@ fn live_land_cleanup() {
     checks.check(!c["cleaned"].is_null(), "the change is cleaned up", format!("cleaned: {}", c["cleaned"]));
     checks.check(c["cleaned"]["left"].is_null(), "and nothing was left", format!("cleaned: {}", c["cleaned"]));
     checks.check(!worktree.exists(), "the author's worktree is gone", format!("{} still exists", worktree.display()));
+    checks.check(!mine.exists(), "and the lander's", format!("{} still exists", mine.display()));
     let list = stdout(&git(&repo, &["worktree", "list", "--porcelain"]));
     let others: Vec<&str> = list.lines().filter(|l| l.starts_with("worktree ")).skip(1).collect();
     checks.check(others.is_empty(), "no worktree but the main checkout is left", format!("left: {others:?}"));
