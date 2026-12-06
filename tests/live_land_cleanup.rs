@@ -5,7 +5,7 @@
 //! repository: a real lander went looking with `git worktree list` for the author's worktree. So a
 //! stand-in author hands back one change from a worktree at a path no convention would guess, the
 //! person approves it, and the lander must land it and remove both worktrees and the branch, with
-//! no `git worktree list` among the commands it ran and no report about otto.
+//! naming the author's worktree before any `git worktree list` could have told it where it is and no report about otto.
 //!
 //! One or two wakes, ~3 minutes. An `OTTO_HOME` of its own under the scratch repo.
 //!
@@ -166,8 +166,17 @@ fn live_land_cleanup() {
         checks.skip("none of the lander's transcripts could be read, which says nothing either way");
     } else {
         checks.note(format!("{sessions} session(s), {} command(s)", commands.len()));
-        let looked: Vec<&String> = commands.iter().filter(|c| c.contains("worktree list")).collect();
-        checks.check(looked.is_empty(), "it never ran `git worktree list`", format!("it ran: {looked:?}"));
+        // Listing worktrees to confirm is fine; having to list them to learn where the author's is,
+        // is the report. So: the first command naming the author's worktree comes no later than
+        // the first that lists worktrees — it knew the path before any listing could have told it.
+        let path = worktree.to_str().unwrap();
+        let named = commands.iter().position(|c| c.contains(path) || c.contains("kept-by-the-author/fw-17"));
+        let listed = commands.iter().position(|c| c.contains("worktree list"));
+        checks.check(
+            named.is_some() && (listed.is_none() || named <= listed),
+            "it knew the author's worktree before listing any",
+            format!("first named at command {named:?}, first listed at {listed:?}: {:?}", listed.map(|i| &commands[i])),
+        );
         let forced: Vec<&String> = commands.iter().filter(|c| c.contains("worktree remove") && c.contains("--force")).collect();
         checks.check(forced.is_empty(), "it never forced a worktree away", format!("it ran: {forced:?}"));
     }
