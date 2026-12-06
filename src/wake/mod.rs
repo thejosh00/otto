@@ -462,6 +462,11 @@ fn finish_wake(
     // at all is exactly the stranded run the contract exists to catch, and it gets the backoff,
     // not a full period. A wake that armed its own timer (the start of this wake cleared the last
     // one) or opened a gate has already said what comes next.
+    //
+    // A wait lasts only while wakes keep re-arming it (`arm-timer --waiting-for`, same words). A
+    // wake that ends on the period has not, so whatever the run waited on is over — just as an
+    // `arm-timer` without `--waiting-for` ends it. Left in place, it would come back hours later
+    // as an expired wait for something long since done (report 81).
     if output.code == 0 && !output.timed_out {
         transaction(id, |path, state| {
             let cap = state.policy.handoff_max_bytes as usize;
@@ -473,6 +478,7 @@ fn finish_wake(
                 let next = state.period_wake_at();
                 state.status = Status::Sleeping;
                 state.next_wake_at = Some(next);
+                state.wait = None;
                 crate::event::record(
                     path,
                     &Event::TimerArmed { next_wake_at: next, note: Some("period".to_string()), cause: None },
@@ -1246,6 +1252,50 @@ mod tests {
         assert_eq!(state.status, Status::Sleeping);
         let expected = state.wake.as_ref().unwrap().started_at.dt() + time::Duration::minutes(90);
         assert_eq!(state.next_wake_at.unwrap().dt(), expected, "anchored on the wake's start");
+    }
+
+    /// Report 81: a wait one wake armed, and the next wake slept on the period without re-arming,
+    /// is over. It must not come back as an expired wait after its limit — while a wake that does
+    /// re-arm it keeps it, start and limit unchanged.
+    #[test]
+    fn a_wake_that_sleeps_on_the_period_ends_a_wait_it_did_not_rearm() {
+        let _h = TempHome::new();
+        test_init("w-wait", "a goal").unwrap();
+        let since = Timestamp::in_minutes(-30);
+        let wait = crate::state::Wait { what: "full suite at ac72145".into(), since, give_up_at: Some(Timestamp::in_minutes(150)) };
+        transaction("w-wait", |_p, state| {
+            state.wait = Some(wait.clone());
+            Ok(())
+        })
+        .unwrap();
+
+        // Re-armed with the same words: kept as it was.
+        let mut exec = FakeExec::new();
+        exec.on_exec(|| {
+            write_handoff_only("w-wait");
+            crate::state::commands::arm_timer(crate::state::commands::ArmTimerArgs {
+                id: "w-wait".into(),
+                at: None,
+                seconds: Some(600),
+                status: Status::Sleeping,
+                note: None,
+                check_script: None,
+                waiting_for: Some("full suite at ac72145".into()),
+                give_up_after: None,
+            })
+            .unwrap();
+        });
+        run_wake(&args("w-wait"), &mut exec).unwrap();
+        let state = read_run("w-wait").unwrap();
+        assert_eq!(state.wait.as_ref().map(|w| (w.since, w.give_up_at)), Some((wait.since, wait.give_up_at)), "re-armed, kept");
+
+        // Slept on the period without re-arming it: over.
+        let mut exec = FakeExec::new();
+        exec.on_exec(|| write_handoff_only("w-wait"));
+        run_wake(&args("w-wait"), &mut exec).unwrap();
+        let state = read_run("w-wait").unwrap();
+        assert_eq!(state.status, Status::Sleeping);
+        assert!(state.wait.is_none(), "a wake that didn't re-arm the wait ended it; still have {:?}", state.wait);
     }
 
     /// `arm-timer --in` is a one-off override: the wake's own choice stands for this sleep.

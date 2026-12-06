@@ -266,7 +266,8 @@ person what happened and what to do from exactly that.
 **A wait can have a limit.** When you sleep on something specific — CI on a commit, a review, a
 deploy — and the instructions (or sense) say how long is too long, say so:
 `otto state arm-timer <id> --in 600 --waiting-for "CI on 3f2a1c0" --give-up-after 2h`. Re-arm
-with the same words each time; the wait keeps its start and its limit. Once the limit passes,
+with the same words each time; the wait keeps its start and its limit. A wake that sleeps
+without re-arming it, on the period or on a timer of its own, ends the wait. Once the limit passes,
 otto refuses another sleep for it and the next wake is told first: decide then — what the
 instructions say silence means, or a gate with what you waited for and what you saw. A person
 saying "keep waiting" starts it afresh.
