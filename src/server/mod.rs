@@ -60,6 +60,11 @@ pub fn serve(args: ServeArgs) -> Result<(), OttoError> {
             .await
             .map_err(|e| OttoError::usage(format!("cannot listen on 127.0.0.1:{}: {e}", args.port)))?;
         let port = listener.local_addr()?.port();
+        // So a wake's sandbox closes this port too, whatever it is (`launchd::web_ports`).
+        let port_file = crate::launchd::serve_ports_dir().join(format!("{}.port", std::process::id()));
+        if let Err(e) = std::fs::create_dir_all(crate::launchd::serve_ports_dir()).and_then(|()| std::fs::write(&port_file, port.to_string())) {
+            eprintln!("otto: couldn't record this port for the sandbox ({e}); a sandboxed wake may reach it");
+        }
         let url = format!("http://127.0.0.1:{port}/");
         println!("otto: serving {} on {url}", crate::paths::otto_home().display());
         println!("  Ctrl-C to stop; runs carry on without it");
@@ -71,17 +76,17 @@ pub fn serve(args: ServeArgs) -> Result<(), OttoError> {
         }
         let chats = chats::Chats::new(chats::otto_chat(), chats::Timing::default());
         chats.keep_reaping();
-        tokio::spawn(end_chats_on_the_way_out(chats.clone()));
-        axum::serve(listener, router(AppState { port, offset, chats }))
-            .await
-            .map_err(|e| OttoError::usage(format!("the server stopped: {e}")))
+        tokio::spawn(end_chats_on_the_way_out(chats.clone(), port_file.clone()));
+        let served = axum::serve(listener, router(AppState { port, offset, chats })).await;
+        let _ = std::fs::remove_file(&port_file);
+        served.map_err(|e| OttoError::usage(format!("the server stopped: {e}")))
     })
 }
 
 /// Ctrl-C, or launchd stopping the service: hang up every live chat and give each the moment it
 /// needs to journal its end, then go. Without this the chats' terminals close under them with the
 /// process, and only `otto chat` itself is told.
-async fn end_chats_on_the_way_out(chats: Arc<chats::Chats>) {
+async fn end_chats_on_the_way_out(chats: Arc<chats::Chats>, port_file: std::path::PathBuf) {
     use tokio::signal::unix::{signal, SignalKind};
     let (Ok(mut interrupt), Ok(mut terminate)) = (signal(SignalKind::interrupt()), signal(SignalKind::terminate())) else {
         return;
@@ -91,6 +96,7 @@ async fn end_chats_on_the_way_out(chats: Arc<chats::Chats>) {
         _ = terminate.recv() => {}
     }
     chats.hang_up_all().await;
+    let _ = std::fs::remove_file(&port_file);
     std::process::exit(0);
 }
 

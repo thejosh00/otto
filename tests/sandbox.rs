@@ -748,6 +748,46 @@ fn outside_processes_can_not_be_reached() {
     assert!(!out.status.success());
 }
 
+/// R40: `otto serve --port 0`, run by hand to try the page, approves for whoever asks too. A wake whose
+/// profile was built while it runs can't connect to it: a POST to approve, our Host and no Origin, the
+/// one the server itself would let through, never arrives.
+#[test]
+fn a_serve_on_any_port_is_closed_to_a_wake() {
+    use std::io::BufRead;
+    if !can_nest() {
+        return;
+    }
+    let s = Scratch::new(one_repo);
+    let mut serve = s.otto().args(["serve", "--port", "0"]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
+    let mut said = std::io::BufReader::new(serve.stdout.take().unwrap());
+    let mut line = String::new();
+    let port: String = loop {
+        line.clear();
+        if said.read_line(&mut line).unwrap() == 0 {
+            let _ = serve.kill();
+            panic!("the server ended before it listened");
+        }
+        if let Some(at) = line.find("http://127.0.0.1:") {
+            break line[at + 17..].chars().take_while(char::is_ascii_digit).collect();
+        }
+    };
+    std::thread::spawn(move || std::io::copy(&mut said, &mut std::io::sink()));
+    let post = format!(
+        "exec curl -s --max-time 5 -X POST -H 'Host: 127.0.0.1:{port}' -H 'Content-Type: application/json' -d '{{\"changes\":[]}}' http://127.0.0.1:{port}/api/changes/approve"
+    );
+    // From outside it answers, so a refusal from inside is the sandbox's and not a server that isn't there.
+    let outside = Command::new("/bin/sh").args(["-c", &post]).output().unwrap();
+    let inside = s.inside(&post);
+    unsafe {
+        libc::kill(serve.id() as libc::pid_t, libc::SIGTERM);
+    }
+    let _ = serve.wait();
+    assert!(outside.status.success(), "the server should answer from outside: {}", String::from_utf8_lossy(&outside.stderr));
+    assert!(!inside.status.success(), "a serve on port {port} must be out of a wake's reach: {}", String::from_utf8_lossy(&inside.stdout));
+    let port_file = s.otto_home().join("serve").join(format!("{}.port", serve.id()));
+    assert!(!port_file.exists(), "a serve that stops removes its port file");
+}
+
 /// `otto note --now` and `otto answer` start wakes. From inside, whatever it starts is still inside, so it
 /// can't be less confined: a stub launcher started that way can't write what the sandbox refuses.
 #[test]
