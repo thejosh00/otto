@@ -2259,6 +2259,12 @@ pub fn post_replies(reference: &str, comment: Option<&str>, no_wake: bool) -> Re
     lander_acts(vec![crate::changes::post(&r, comment)?], no_wake)
 }
 
+/// Don't post replies a change's author drafted. Its author hears at its next wake.
+pub fn discard_replies(reference: &str, comment: Option<&str>, text: Option<&str>) -> Result<ChangeOutcome, OttoError> {
+    let r = crate::changes::ChangeRef::parse(reference)?;
+    Ok(ChangeOutcome { decided: vec![crate::changes::discard(&r, comment, text)?], woke: None, not_woken: None })
+}
+
 /// Answer what a change's author asked, and wake it to act on the answer.
 pub fn answer_change(reference: &str, text: &str, no_wake: bool) -> Result<ChangeOutcome, OttoError> {
     let r = crate::changes::ChangeRef::parse(reference)?;

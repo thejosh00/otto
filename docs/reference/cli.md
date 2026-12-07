@@ -272,6 +272,7 @@ Commands:
   drop     Drop a change: it won't land, its author is told, and the lander cleans up after it
   merge    Merge a change's pull request, now it is approved and passing — the lander does it
   post     Post the replies to reviewers a change's author drafted — the lander does it
+  discard  Don't post the replies to reviewers a change's author drafted, and tell its author
   answer   Answer what a change's author asked you about it
   allow    What the babysitter may change on a change's pull request without you, in words it judges by — "trivial", "small", "anything but security" — or "none"
   help     Print this message or the help of the given subcommand(s)
@@ -426,6 +427,28 @@ Arguments:
 Options:
       --comment <COMMENT>
           Only the reply to this comment. Omitted, every reply drafted for it
+
+  -h, --help
+          Print help
+```
+
+### `otto changes discard`
+
+```text
+Don't post the replies to reviewers a change's author drafted, and tell its author
+
+Usage: otto changes discard [OPTIONS] <CHANGE>
+
+Arguments:
+  <CHANGE>
+          The change: <run>/<number>
+
+Options:
+      --comment <COMMENT>
+          Only the reply to this comment. Omitted, every reply not yet posted
+
+      --text <TEXT>
+          Why, for its author
 
   -h, --help
           Print help

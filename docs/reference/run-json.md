@@ -80,6 +80,7 @@ readers tell an older note by those words for good.
 |---|---|---|
 | `asked-changes` | person | The person asked for changes (`revise`) |
 | `dropped` | person | The person dropped it |
+| `reply-discarded` | person | The person said not to post a reply its author drafted (`discard`) |
 | `answered` | person | The person answered what its author asked (also the copy handed to the babysitter) |
 | `landed` | otto | The lander landed it |
 | `bounced` | otto | The lander sent it back (`bounce`) |

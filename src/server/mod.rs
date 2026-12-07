@@ -137,6 +137,7 @@ pub fn router(state: AppState) -> Router {
         .route("/changes/{id}/{n}/drop", post(handlers::drop_change))
         .route("/changes/{id}/{n}/merge", post(handlers::merge_change))
         .route("/changes/{id}/{n}/post", post(handlers::post_replies))
+        .route("/changes/{id}/{n}/discard", post(handlers::discard_replies))
         .route("/changes/{id}/{n}/answer", post(handlers::answer_change))
         .route("/changes/{id}/{n}/allow", post(handlers::allow_change))
         .route("/health", get(handlers::health))

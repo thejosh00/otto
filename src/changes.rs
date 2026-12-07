@@ -2882,6 +2882,30 @@ pub fn post(r: &ChangeRef, comment: Option<&str>) -> Result<Decided, OttoError> 
     })
 }
 
+/// The person says not to post replies its author drafted — the one to `comment`, or all of them —
+/// including one they said to post that the lander hasn't yet. Its author is told, so it doesn't
+/// draft the same reply again.
+pub fn discard(r: &ChangeRef, comment: Option<&str>, text: Option<&str>) -> Result<Decided, OttoError> {
+    let text = check_say(text, "why")?;
+    with_change(r, |path, state, c| {
+        let unposted = |x: &Reply| x.state != ReplyState::Posted && comment.is_none_or(|w| x.comment == w.trim());
+        let to: Vec<String> = c.replies.iter().filter(|x| unposted(x)).map(|x| x.comment.clone()).collect();
+        if to.is_empty() {
+            return Err(OttoError::conflict(format!("change {} has no reply waiting to be posted{}", r.display(), comment.map(|w| format!(" to {w}")).unwrap_or_default())));
+        }
+        c.replies.retain(|x| !unposted(x));
+        let what = format!("said not to post the repl{} to {}", if to.len() == 1 { "y" } else { "ies" }, to.join(", "));
+        c.moment("you", &what);
+        let body = match &text {
+            Some(t) => format!("The person {what}, saying:\n\n{t}\n\nNothing is posted to them."),
+            None => format!("The person {what}. Nothing is posted to them."),
+        };
+        let note = tell_author(path, state, c, NoteFrom::Person, "reply-discarded", &body)?;
+        moved(path, c, "person", &what)?;
+        Ok(Decided { reference: r.display(), title: c.title.clone(), state: c.state, note, how: None, wake: None })
+    })
+}
+
 /// The person answers what its author asked about it. The author hears it in their words.
 pub fn answer(r: &ChangeRef, text: &str) -> Result<Decided, OttoError> {
     let text = check_say(Some(text), "the answer")?.ok_or_else(|| OttoError::usage("say the answer"))?;
@@ -4695,6 +4719,22 @@ pub(crate) mod tests {
         post(&r("c-pr", 1), Some("c-78")).unwrap();
         let c = posted("c-prl", &r("c-pr", 1), "c-78").unwrap();
         assert!(matches!(c.whose_move(), Move::Reviewers | Move::Ci), "not its author's — it has answered: {:?}", c.whose_move());
+
+        // A reply the person won't post goes, drafted or already said to post; its author hears.
+        reply_draft(&r("c-pr", 1), "c-79", "Because I said so.").unwrap();
+        reply_draft(&r("c-pr", 1), "c-80", "Fixed.").unwrap();
+        post(&r("c-pr", 1), Some("c-80")).unwrap();
+        discard(&r("c-pr", 1), Some("c-79"), Some("too curt")).unwrap();
+        discard(&r("c-pr", 1), Some("c-80"), None).unwrap();
+        let c = change("c-pr", 1);
+        assert_eq!(c.replies.iter().map(|x| (x.comment.as_str(), x.state)).collect::<Vec<_>>(), [("c-77", ReplyState::Posted), ("c-78", ReplyState::Posted)]);
+        assert!(matches!(c.whose_move(), Move::Reviewers | Move::Ci), "nothing waits on the person or the lander: {:?}", c.whose_move());
+        assert!(due().unwrap().is_empty(), "nothing left for the lander to post");
+        let texts = note_texts("c-pr");
+        assert_eq!(texts[texts.len() - 2], "The person said not to post the reply to c-79, saying:\n\ntoo curt\n\nNothing is posted to them.\n");
+        assert_eq!(texts[texts.len() - 1], "The person said not to post the reply to c-80. Nothing is posted to them.\n");
+        assert_eq!(last_note("c-pr").1["about"], about_change(1, 2, "reply-discarded", "Shout"));
+        assert!(discard(&r("c-pr", 1), Some("c-77"), None).unwrap_err().message.contains("no reply waiting to be posted to c-77"), "a posted reply is past taking back");
 
         // Approved and passing, it is the person's to merge; what merges is what was pushed.
         let c = pr_seen("c-prb", &r("c-pr", 1), &seen("passing", "approved", Some("Sam approved"))).unwrap();

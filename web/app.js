@@ -1216,11 +1216,18 @@ function changeDetail(d, actions) {
       toast(r.woke ? "The lander is posting it" : "The lander posts it when it next runs");
       actions.moveOn();
     };
+    const discard = async (comment, button) => {
+      const r = await busy(button, () => api(`/changes/${enc(l.run)}/${l.n}/discard`, { comment }));
+      if (!r) return;
+      toast("Not posted — its agent hears at its next run");
+      actions.moveOn();
+    };
     parts.push(h("div.decide",
       h("div.row.spread", h("span.label", `${drafts.length === 1 ? "A reply" : `${drafts.length} replies`} to reviewers, drafted by its agent`),
         drafts.length > 1 ? h("button.small.primary", { onclick: (e) => post(null, e.currentTarget) }, "Post all") : null),
       drafts.map((r) => h("div.draft-box",
-        h("div.row.spread", h("span.faint", `To ${r.comment}`), h("button.small.primary", { onclick: (e) => post(r.comment, e.currentTarget) }, "Post it")),
+        h("div.row.spread", h("span.faint", `To ${r.comment}`), h("div.row", h("button.small", { onclick: (e) => discard(r.comment, e.currentTarget) }, "Don't post"),
+          h("button.small.primary", { onclick: (e) => post(r.comment, e.currentTarget) }, "Post it"))),
         h("div.draft-text", r.text)))));
   }
   if (c.state === "ready-to-merge") {

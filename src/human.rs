@@ -634,6 +634,8 @@ pub enum ChangesCommand {
     Merge(ChangesRefArgs),
     /// Post the replies to reviewers a change's author drafted — the lander does it
     Post(ChangesPostArgs),
+    /// Don't post the replies to reviewers a change's author drafted, and tell its author
+    Discard(ChangesDiscardArgs),
     /// Answer what a change's author asked you about it
     Answer(ChangesAnswerArgs),
     /// What the babysitter may change on a change's pull request without you, in words it judges by —
@@ -654,6 +656,18 @@ pub struct ChangesPostArgs {
     /// Only the reply to this comment. Omitted, every reply drafted for it
     #[arg(long)]
     pub comment: Option<String>,
+}
+
+#[derive(clap::Args, Debug)]
+pub struct ChangesDiscardArgs {
+    /// The change: <run>/<number>
+    pub change: String,
+    /// Only the reply to this comment. Omitted, every reply not yet posted
+    #[arg(long)]
+    pub comment: Option<String>,
+    /// Why, for its author
+    #[arg(long)]
+    pub text: Option<String>,
 }
 
 #[derive(clap::Args, Debug)]
@@ -783,6 +797,11 @@ pub fn changes(args: ChangesArgs) -> Result<(), OttoError> {
             let out = crate::core::post_replies(&a.change, a.comment.as_deref(), false)?;
             println!("{}: the lander posts what its agent drafted", out.decided[0].reference);
             print_woke(&out, "the lander posts it when it next wakes");
+            return Ok(());
+        }
+        Some(ChangesCommand::Discard(a)) => {
+            let out = crate::core::discard_replies(&a.change, a.comment.as_deref(), a.text.as_deref())?;
+            println!("{}: nothing is posted, and its agent hears at its next wake", out.decided[0].reference);
             return Ok(());
         }
         Some(ChangesCommand::Answer(a)) => {
