@@ -613,12 +613,27 @@ pub fn pass_once(
             Action::Recover => {
                 if dry_run {
                     decision.reason = format!("[dry-run] {}", decision.reason);
-                } else if let Err(e) = crate::wake::record_incomplete(&run_id, &decision.reason.clone()) {
-                    decision = Decision {
-                        action: Action::Error,
-                        reason: format!("could not record the failed wake: {e}"),
-                        ..decision
+                } else {
+                    // `Recover` is only ever decided for a run whose state we could read — see `decide`.
+                    let RunEntry::Readable(state) = entry else {
+                        unreachable!("decide() never returns Recover for an unreadable run")
                     };
+                    let n = state.wake.as_ref().map(|w| w.n).unwrap_or(0);
+                    match crate::wake::record_incomplete_of(&run_id, n, &decision.reason.clone()) {
+                        Ok(true) => {}
+                        // It recorded its own end after this pass read it: nothing died.
+                        Ok(false) => {
+                            decision.action = Action::Skip;
+                            decision.reason = format!("wake {n} finished while this pass looked at other runs");
+                        }
+                        Err(e) => {
+                            decision = Decision {
+                                action: Action::Error,
+                                reason: format!("could not record the failed wake: {e}"),
+                                ..decision
+                            };
+                        }
+                    }
                 }
                 // No spawn this pass: `record_incomplete` armed the retry itself, so the next
                 // pass will find a due wake time and honour the backoff.
@@ -1801,6 +1816,12 @@ mod tests {
         state.status = Status::Running;
         // A wake began (n=1) and never recorded an outcome — the shape a SIGKILL leaves.
         state.wake = Some(wake_with(1, at(now() + Duration::hours(1)), 4242));
+        let on_disk = state.wake.clone();
+        crate::state::transaction("p-crash", |_, s| {
+            s.wake = on_disk.clone();
+            Ok(())
+        })
+        .unwrap();
         let decision = decide_with(&state, &idle());
         assert_eq!(decision.action, Action::Recover);
 
@@ -1821,6 +1842,51 @@ mod tests {
         assert_eq!(after.status, Status::Sleeping);
         assert!(after.next_wake_at.is_some(), "the retry is armed, not taken immediately");
         assert!(exec.calls.borrow().is_empty(), "nothing is spawned on the pass that records it");
+    }
+
+    /// Report 84: poke reads every run before it decides about any, and can spend seconds on other
+    /// runs' check scripts first. A wake that recorded its own end in that gap looks, in the copy
+    /// poke read, like one that died: it is finished, and recording it as a crash cost a retry wake.
+    #[test]
+    fn a_wake_that_finished_after_the_pass_read_it_is_not_recorded_as_dead() {
+        let _h = crate::paths::test_support::TempHome::new();
+        crate::state::commands::test_init("p-late", "a goal").unwrap();
+        let mut stale = base_state("p-late");
+        stale.status = Status::Running;
+        stale.wake = Some(wake_with(1, at(now() + Duration::hours(1)), 4242));
+        assert_eq!(decide_with(&stale, &idle()).action, Action::Recover, "the copy poke read looks dead");
+
+        // Meanwhile the wake finished: it recorded its outcome and armed its sleep.
+        let mut finished = stale.wake.clone().unwrap();
+        finished.outcome = Some(crate::state::WakeOutcome::Complete);
+        let due = Timestamp::at(now() + Duration::minutes(15));
+        crate::state::transaction("p-late", |_, s| {
+            s.wake = Some(finished.clone());
+            s.status = Status::Sleeping;
+            s.next_wake_at = Some(due);
+            Ok(())
+        })
+        .unwrap();
+
+        let mut exec = FakeExec::new();
+        let decisions = pass_once(
+            &[RunEntry::Readable(stale)],
+            now(),
+            &idle(),
+            &mut exec,
+            MAX_STARTS,
+            GRACE_MINUTES,
+            false,
+            MAX_SPAWN_ATTEMPTS,
+            DEADLINE_GRACE_MINUTES,
+        );
+        assert_eq!(decisions[0].action, Action::Skip, "{}", decisions[0].reason);
+        let after = crate::state::read_run("p-late").unwrap();
+        assert_eq!(after.incomplete_wakes, 0, "a finished wake is not counted as a crash");
+        assert_eq!(after.next_wake_at, Some(due), "its own sleep stands, not a crash backoff");
+        let journal = std::fs::read_to_string(crate::paths::run_dir("p-late").unwrap().join("journal.jsonl")).unwrap_or_default();
+        assert!(!journal.contains("wake-incomplete"), "{journal}");
+        assert!(exec.calls.borrow().is_empty());
     }
 
     /// A run that has simply never been woken is not a crash, and must start straight away.

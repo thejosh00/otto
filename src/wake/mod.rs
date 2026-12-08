@@ -734,12 +734,32 @@ pub fn record_start_failure(id: &str, why: &str) -> Result<Timestamp, OttoError>
 /// must leave the run in a state something will come back to, or the failure to finish becomes a
 /// failure to ever run again.
 pub fn record_incomplete(id: &str, why: &str) -> Result<(), OttoError> {
+    record_incomplete_unless_ended(id, None, why).map(|_| ())
+}
+
+/// `record_incomplete`, for poke's finding that wake `n` died: unless, by the time the run's own
+/// lock is held, wake `n` is no longer the unfinished one on record. Poke reads every run before it
+/// decides about any, and a pass can spend seconds on others' check scripts first: a wake that
+/// recorded its own end in that gap is finished, not dead (report 84). Says whether it recorded.
+pub fn record_incomplete_of(id: &str, n: u32, why: &str) -> Result<bool, OttoError> {
+    record_incomplete_unless_ended(id, Some(n), why)
+}
+
+fn record_incomplete_unless_ended(id: &str, only: Option<u32>, why: &str) -> Result<bool, OttoError> {
     let state = crate::state::read_run(id)?;
     let limit = state.policy.max_incomplete_wakes;
     let mut consecutive = 0u32;
     let mut gave_up = false;
     let why_owned = why.to_string();
+    let mut recorded = false;
     transaction(id, |path, state| {
+        if let Some(n) = only {
+            let still_unfinished = state.wake.as_ref().map(|w| w.n == n && w.outcome.is_none()).unwrap_or(false);
+            if !still_unfinished {
+                return Ok(());
+            }
+        }
+        recorded = true;
         if let Some(wake) = state.wake.as_mut() {
             wake.outcome = Some(WakeOutcome::Incomplete);
         }
@@ -769,7 +789,7 @@ pub fn record_incomplete(id: &str, why: &str) -> Result<(), OttoError> {
     if gave_up {
         open_stuck_gate(id, &why_owned, consecutive)?;
     }
-    Ok(())
+    Ok(recorded)
 }
 
 
