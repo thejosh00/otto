@@ -66,7 +66,8 @@ otto state change submit <id> --repo <repo> --branch <branch> --title "<what it 
     already meets (look before you assume it doesn't), is a reply you draft for the person to post:
     `otto state change reply <id> <n> --comment <its id> --text "…"`.
   - *it landed* (`landed`, or `merged` for a pull request): do whatever your instructions say follows — install it, mark the ticket — and nothing
-    more to the change. Leave the worktree and branch: the lander removes them.
+    more to the change. Leave the worktree and branch: the lander removes them. Its pull request shows merged and no
+    note said so? Say it: `otto state change merged <id> <id>/<n> --sha <the commit on the base branch>`, and otto checks.
   - *it was dropped* (`dropped`, or `closed` for a pull request): it won't land; take it into account, and leave the cleaning up to the lander.
 - **A judgement that is the person's** — a reviewer wants it done another way, the scope grew — ask
   about the change rather than guess: `otto state change ask <id> <n> --question-file <file>`,

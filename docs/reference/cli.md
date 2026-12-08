@@ -2200,7 +2200,7 @@ Commands:
   pr-pushed     The lander: it opened the change's pull request (--url), or pushed its next version to it
   pr-seen       The babysitter: what its pull request says now — CI, review, whether it merges — and when it said it
   relay         The babysitter (or the lander): hand what a reviewer or CI asked of its pull request to the change's author
-  merged        The lander or the babysitter: its pull request was merged. otto looks, and tells its author
+  merged        The lander, the babysitter, or its author when nobody else has: its pull request was merged. otto looks, and tells its author
   closed        The lander or the babysitter: its pull request was closed without merging
   posted        The lander: it posted a reply the person said to post
   help          Print this message or the help of the given subcommand(s)
@@ -2647,7 +2647,7 @@ Options:
 ### `otto state change merged`
 
 ```text
-The lander or the babysitter: its pull request was merged. otto looks, and tells its author
+The lander, the babysitter, or its author when nobody else has: its pull request was merged. otto looks, and tells its author
 
 Usage: otto state change merged [OPTIONS] --sha <SHA> <LANDER> <CHANGE>
 

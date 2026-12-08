@@ -2766,15 +2766,20 @@ fn first_line(text: &str) -> String {
 }
 
 /// Its pull request was merged: `sha` is on the base branch, which otto checks as for `landed`.
-/// The author is told, and woken to do what follows.
+/// The author is told, and woken to do what follows. Its author may say so too, when nobody else
+/// has: otto checks the commit just the same.
 pub fn merged(by: &str, r: &ChangeRef, sha: &str) -> Result<Change, OttoError> {
-    let (by, role) = require_lander_or_babysitter(by)?;
+    let (by, role) = match require_lander_or_babysitter(by) {
+        Ok(found) => found,
+        Err(_) if crate::paths::resolve_run_id(by)? == r.run => (r.run.clone(), "author"),
+        Err(not_either) => return Err(not_either),
+    };
     with_change(r, |path, state, c| {
         // In review or approved, its next version is waiting while the one already on the pull request merged.
         let waiting = [ChangeState::Review, ChangeState::Approved];
         refuse_unless(&r.run, c, &[&waiting[..], &[ChangeState::PrOpen, ChangeState::ReadyToMerge, ChangeState::Revising, ChangeState::NeedsYou]].concat(), "marked merged")?;
         let was_waiting = waiting.contains(&c.state).then(|| c.latest().k);
-        if was_waiting.is_some() && c.pr.is_none() {
+        if (was_waiting.is_some() || role == "author") && c.pr.is_none() {
             return Err(OttoError::conflict(format!("change {} has no pull request to have merged", r.display())));
         }
         let was_asking = c.state == ChangeState::NeedsYou;
@@ -2797,10 +2802,12 @@ pub fn merged(by: &str, r: &ChangeRef, sha: &str) -> Result<Change, OttoError> {
             what.push_str(&format!("; v{k}, waiting to go to it, won't"));
         }
         c.moment(role, &what);
-        let checkout = if local_base { String::new() } else { format!(" The main checkout's own {} doesn't have it yet.", c.base) };
-        let body = format!("{what}.{checkout}\n\nDo whatever comes after it landing — what your instructions say follows — and nothing more to the change itself.");
-        tell_author(path, state, c, NoteFrom::Otto, "merged", &body)?;
-        wake_soon(path, state, WakeCause::ChangeLanded)?;
+        if role != "author" {
+            let checkout = if local_base { String::new() } else { format!(" The main checkout's own {} doesn't have it yet.", c.base) };
+            let body = format!("{what}.{checkout}\n\nDo whatever comes after it landing — what your instructions say follows — and nothing more to the change itself.");
+            tell_author(path, state, c, NoteFrom::Otto, "merged", &body)?;
+            wake_soon(path, state, WakeCause::ChangeLanded)?;
+        }
         moved(path, c, &by, &what)?;
         Ok(c.clone())
     })
@@ -5140,6 +5147,39 @@ pub(crate) mod tests {
         assert_eq!((c.state, c.whose_move()), (ChangeState::Merged, Move::Lander));
         assert!(c.timeline.last().unwrap().what.ends_with("what its author asked about it no longer needs an answer"), "{:?}", c.timeline.last());
         assert!(answer(&r("c-mq", 1), "keep").unwrap_err().message.contains("merged"));
+    }
+
+    /// Report 4 of otto-feedback: the person merged the pull request on the forge while its author
+    /// was revising it, and nobody else recorded it. Its author may say so, and otto checks the
+    /// commit is on the base branch as for anyone; a run that isn't its author still can't.
+    #[test]
+    fn its_author_records_its_pull_request_merged() {
+        let _h = TempHome::new();
+        test_init("c-am", "a goal").unwrap();
+        test_init("c-amo", "another goal").unwrap();
+        test_init("c-aml", "land changes").unwrap();
+        set_lander("c-aml");
+        let repo = repo();
+        submit("c-am", &submit_fix(&repo, "Shout")).unwrap();
+        approve(&[seen(r("c-am", 1))], Some(How { mode: LandMode::Pr, merge_when_ready: false }), None).unwrap();
+        let v1 = claim("c-aml", &r("c-am", 1)).unwrap().sha.unwrap();
+        push_to_pr(&repo, &v1);
+        pr_pushed("c-aml", &r("c-am", 1), &v1, Some("https://github.com/o/app/pull/31"), false).unwrap();
+        relay("c-aml", &r("c-am", 1), "a reviewer (sam)", "call it louder, please").unwrap();
+        assert_eq!(change("c-am", 1).state, ChangeState::Revising);
+
+        let err = merged("c-am", &r("c-am", 1), &v1).unwrap_err().message;
+        assert!(err.contains("doesn't contain"), "{err}");
+        sh(&repo.wt, &["push", "--quiet", "origin", &format!("{v1}:main")]);
+        assert!(merged("c-amo", &r("c-am", 1), &v1).is_err(), "only its author, the lander or the babysitter");
+        let c = merged("c-am", &r("c-am", 1), &v1).unwrap();
+        assert_eq!((c.state, c.whose_move()), (ChangeState::Merged, Move::Lander));
+        assert_eq!(c.timeline.last().unwrap().by, "author");
+
+        let other = super::tests::repo();
+        submit("c-amo", &submit_fix(&other, "Shout")).unwrap();
+        let err = merged("c-amo", &r("c-amo", 1), &repo_head(&other)).unwrap_err().message;
+        assert!(err.contains("no pull request"), "{err}");
     }
 
     /// Report 14 of otto-feedback: the person merged the pull request on the forge while its

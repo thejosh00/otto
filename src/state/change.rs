@@ -44,7 +44,7 @@ pub enum ChangeCommand {
     PrSeen(PrSeenArgs),
     /// The babysitter (or the lander): hand what a reviewer or CI asked of its pull request to the change's author
     Relay(RelayArgs),
-    /// The lander or the babysitter: its pull request was merged. otto looks, and tells its author
+    /// The lander, the babysitter, or its author when nobody else has: its pull request was merged. otto looks, and tells its author
     Merged(LandedArgs),
     /// The lander or the babysitter: its pull request was closed without merging
     Closed(BounceArgs),
@@ -384,8 +384,12 @@ pub fn run(command: ChangeCommand) -> Result<(), OttoError> {
         }
         ChangeCommand::Merged(a) => {
             let r = ChangeRef::parse(&a.change)?;
-            changes::merged(&a.lander, &r, &a.sha)?;
-            println!("{} merged; its author is told. Clean up next: its worktree and branch, then `otto state change cleaned`", r.display());
+            let c = changes::merged(&a.lander, &r, &a.sha)?;
+            if c.timeline.last().is_some_and(|m| m.by == "author") {
+                println!("{} merged; the lander removes its worktree and branch", r.display());
+            } else {
+                println!("{} merged; its author is told. Clean up next: its worktree and branch, then `otto state change cleaned`", r.display());
+            }
             Ok(())
         }
         ChangeCommand::Closed(a) => {
