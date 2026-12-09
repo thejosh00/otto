@@ -50,8 +50,11 @@ comment and review ids you have handled):
   GitHub"`. The lander cleans up after it.
 - **A reviewer asked for a change to the code**, or **CI is failing** and it isn't a flake: decide
   who changes it (below), and all of a reviewer's new asks go one way, together.
-- **CI failing as a flake** (a timeout, a runner that died): once, rerun the failed jobs (`gh run
-  rerun <run> --failed`).
+- **CI failing as a flake** (a timeout, a runner that died): once, rerun it. A GitHub Actions run
+  (a `CheckRun` in `statusCheckRollup` whose `detailsUrl` has `/actions/runs/<run>/`): `gh run
+  rerun <run> --failed`. Any other check (a `StatusContext`, or a `CheckRun` from another CI) has no
+  run `gh` can rerun: send the person an update message, once per commit, naming the check and its
+  `targetUrl` or `detailsUrl`, so they retry it where it runs.
 - **A reviewer asked a question**: relay it to its author, who drafts the reply for the person to
   post. Its author finished: ask the person (below).
 - **Conflicts with its base**, or someone else pushed to its branch: relay it to its author, saying

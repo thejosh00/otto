@@ -276,6 +276,20 @@ mod tests {
         assert!(section.contains("either push is refused"), "neither overrides someone else's push");
     }
 
+    /// Not every check is an Actions run: a Grand Central build reports a `StatusContext`, and
+    /// `gh run rerun` has nothing to rerun there.
+    #[test]
+    fn the_babysitter_reruns_only_an_actions_run_and_tells_the_person_about_any_other_flake() {
+        let flow = include_str!("../workflows/babysit-flow.md");
+        let at = flow.find("**CI failing as a flake**").expect("the flake case");
+        let case = &flow[at..at + flow[at..].find("- **A reviewer asked a question**").expect("the next case")];
+        assert!(case.contains("/actions/runs/<run>/"), "how to tell an Actions run");
+        assert!(case.contains("rerun <run> --failed"), "which it reruns");
+        assert!(case.contains("`StatusContext`"), "a check that isn't one");
+        assert!(case.contains("update message, once per commit"), "goes to the person, once");
+        assert!(case.contains("`targetUrl`"), "with where it runs");
+    }
+
     #[test]
     fn makes_each_agent_once_not_started() {
         let _home = TempHome::new();
