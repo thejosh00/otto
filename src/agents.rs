@@ -274,6 +274,9 @@ mod tests {
         assert!(section.contains("git -C <repo> push origin <sha>:refs/heads/<branch>"), "a plain push when it only adds");
         assert!(section.contains("--force-with-lease=<branch>:<its pull request's head>"), "the lease when it rewrote it");
         assert!(section.contains("either push is refused"), "neither overrides someone else's push");
+        assert!(section.contains("denies the lease push"), "its own permission check refusing the rebased one");
+        assert!(section.contains("otto state change bounce <id> <change> --reason"), "goes back to its author, not to a gate");
+        assert!(section.contains("merging <base> into it"), "for a version that only adds");
     }
 
     /// Not every check is an Actions run: a Grand Central build reports a `StatusContext`, and

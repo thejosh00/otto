@@ -238,6 +238,13 @@ else pushed to the branch since, either push is refused — don't override it; t
 `otto state change relay <id> <change> --who "someone else" --text "pushed to <branch> since; the
 push was refused"`.
 
+If your own permission check denies the lease push, don't gate it and don't push another way: its
+author can make a version that only adds. Remove your worktree, unlock, and send it back:
+
+```
+otto state change bounce <id> <change> --reason "a rebased version needs a forced push, which this lander can't make; build the next one on <its pull request's head> by merging <base> into it, not rebasing"
+```
+
 ## Merging its pull request
 
 The person said merge it.
