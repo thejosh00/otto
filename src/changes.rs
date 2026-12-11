@@ -885,6 +885,9 @@ pub struct Submit<'a> {
     pub no_evidence: Option<&'a str>,
     /// Why the same commit stands as it is, after it was sent back: it goes back to the person's review.
     pub stands: Option<&'a str>,
+    /// Commit everything in the branch's worktree with this message first, for an author whose own
+    /// `git commit` its permission check refuses.
+    pub commit: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -999,15 +1002,32 @@ pub fn submit(run_id: &str, s: &Submit) -> Result<Submitted, OttoError> {
     if base == branch {
         return Err(OttoError::usage(format!("--branch {branch} is the base branch itself — a change is a branch of its own, to land on {base}")));
     }
-    let sha = rev(&repo, &format!("refs/heads/{branch}"))?;
     let worktree = worktree_of(&repo, &branch);
+    if let Some(message) = s.commit {
+        let message = message.trim();
+        if message.is_empty() {
+            return Err(OttoError::usage("--commit needs its message: what the commit does, as its first line says it"));
+        }
+        let Some(wt) = &worktree else {
+            return Err(OttoError::usage(format!(
+                "--commit: {branch} isn't checked out in a worktree, so there is nothing of it to commit"
+            )));
+        };
+        let wt = Path::new(wt);
+        if !git(wt, &["status", "--porcelain"]).unwrap_or_default().is_empty() {
+            git(wt, &["add", "--all"])
+                .and_then(|_| git(wt, &["commit", "--quiet", "-m", message]))
+                .map_err(|e| OttoError::usage(format!("--commit: git couldn't commit {}: {e}", wt.display())))?;
+        }
+    }
+    let sha = rev(&repo, &format!("refs/heads/{branch}"))?;
     if let Some(wt) = &worktree {
         let dirty = uncommitted(Path::new(wt));
         if !dirty.is_empty() {
             let shown: Vec<&str> = dirty.iter().take(5).map(String::as_str).collect();
             return Err(OttoError::usage(format!(
-                "{wt} has changes nobody committed ({}{}) — what the person would review isn't what's there. Commit them, or \
-                 discard them, and submit again",
+                "{wt} has changes nobody committed ({}{}) — what the person would review isn't what's there. Commit them (or \
+                 submit with --commit \"<message>\" and otto commits them), or discard them, and submit again",
                 shown.join(", "),
                 if dirty.len() > 5 { ", …" } else { "" }
             )));
@@ -3998,6 +4018,39 @@ pub(crate) mod tests {
         .unwrap();
         assert!(v.evidence.is_empty());
         assert!(!serde_json::to_string(&v).unwrap().contains("evidence"), "and writes the same as before");
+    }
+
+    /// Report 16: a wake whose permission check refused its own `git commit` had no way to hand the work back.
+    #[test]
+    fn submit_commits_the_worktree_when_asked() {
+        let _h = TempHome::new();
+        test_init("c-commit", "a goal").unwrap();
+        let repo = repo();
+        sh(&repo.wt, &["config", "user.name", "t"]);
+        sh(&repo.wt, &["config", "user.email", "t@t"]);
+        std::fs::write(repo.wt.join("a.txt"), "ONE\nTWO\nthree\n").unwrap();
+        std::fs::write(repo.wt.join("c.txt"), "new\n").unwrap();
+        let before = sh(&repo.wt, &["rev-parse", "HEAD"]);
+
+        let blank = Submit { commit: Some("  "), ..submit_fix(&repo, "t") };
+        assert!(submit("c-commit", &blank).unwrap_err().message.contains("--commit needs its message"));
+        assert_eq!(sh(&repo.wt, &["rev-parse", "HEAD"]), before);
+
+        let out = submit("c-commit", &Submit { commit: Some("shout one too"), ..submit_fix(&repo, "t") }).unwrap();
+        assert_eq!(out.version, 1);
+        assert_eq!(sh(&repo.wt, &["status", "--porcelain"]), "");
+        assert_eq!(sh(&repo.wt, &["log", "-1", "--format=%s"]), "shout one too");
+        assert_eq!(sh(&repo.wt, &["rev-parse", "HEAD~1"]), before);
+        assert_eq!(sh(&repo.wt, &["show", "--name-only", "--format=", "HEAD"]), "a.txt\nc.txt");
+        assert_eq!(change("c-commit", out.n).latest().sha, sh(&repo.wt, &["rev-parse", "HEAD"]));
+
+        let again = submit("c-commit", &Submit { commit: Some("nothing"), ..submit_fix(&repo, "t") }).unwrap();
+        assert!(again.unchanged, "nothing left to commit submits the branch as it is");
+        assert_eq!(sh(&repo.wt, &["log", "-1", "--format=%s"]), "shout one too");
+
+        sh(&repo.main, &["branch", "--quiet", "loose"]);
+        let loose = Submit { branch: "loose", commit: Some("m"), ..submit_fix(&repo, "t") };
+        assert!(submit("c-commit", &loose).unwrap_err().message.contains("isn't checked out in a worktree"));
     }
 
     #[test]

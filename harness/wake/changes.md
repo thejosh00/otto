@@ -48,7 +48,8 @@ otto state change submit <id> --repo <repo> --branch <branch> --title "<what it 
   version gets its own. A new commit saying more than that with no `--file` is refused, with nothing
   handed back yet.
 - **Committed, all of it.** otto refuses a worktree with changes nobody committed — what the person
-  would review wouldn't be what's there.
+  would review wouldn't be what's there. If your own `git commit` is refused, `submit --commit
+  "<message>"` commits the worktree for you.
 - **It doesn't stop the run.** Submitting is not a gate: carry on with the next piece of work. Don't
   ask at a gate whether to commit — the change is that question, asked better.
 - **What happens to it reaches you as a note** whose header says `about change <n>@v<k> (<what

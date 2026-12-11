@@ -2252,6 +2252,9 @@ Options:
       --stands <WHY>
           Why the same commit stands as it is, when it was sent back and nothing needed changing: "the validation passed as it is". It goes back to the person's review, saying so. Only the same commit
 
+      --commit <MESSAGE>
+          Commit everything in the branch's worktree with this message, then submit it: for when your own `git commit` is refused. Nothing to commit, and it submits the branch as it is
+
       --base <BASE>
           The branch it lands on. Omitted, the remote's default branch
 

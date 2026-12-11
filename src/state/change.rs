@@ -213,6 +213,10 @@ pub struct SubmitArgs {
     /// validation passed as it is". It goes back to the person's review, saying so. Only the same commit
     #[arg(long, value_name = "WHY")]
     pub stands: Option<String>,
+    /// Commit everything in the branch's worktree with this message, then submit it: for when your
+    /// own `git commit` is refused. Nothing to commit, and it submits the branch as it is
+    #[arg(long, value_name = "MESSAGE")]
+    pub commit: Option<String>,
     /// The branch it lands on. Omitted, the remote's default branch
     #[arg(long)]
     pub base: Option<String>,
@@ -493,6 +497,7 @@ fn submit(a: SubmitArgs) -> Result<(), OttoError> {
             evidence,
             no_evidence: a.no_evidence.as_deref(),
             stands: a.stands.as_deref(),
+            commit: a.commit.as_deref(),
         },
     )?;
     let r = format!("{}/{}", crate::paths::short_id(&id), out.n);
