@@ -202,7 +202,8 @@ fn every_documented_config_loads() {
 fn one_of_each_event() -> Vec<crate::event::Event> {
     use crate::event::Event::*;
     use crate::state::CheckResult;
-    let at = crate::clock::Timestamp::now();
+    // A fixed moment, so every sample serializes to the same bytes each run (see the golden file).
+    let at = crate::clock::Timestamp::parse(GOLDEN_AT).unwrap();
     let s = || "x".to_string();
     let some = || Some("x".to_string());
     let events = vec![
@@ -316,6 +317,42 @@ fn one_of_each_event() -> Vec<crate::event::Event> {
         }
     }
     events
+}
+
+/// The moment every sample event carries, so the samples' bytes never change between runs.
+const GOLDEN_AT: &str = "2026-01-02T03:04:05Z";
+
+/// One line per sample event, exactly as otto writes it to a journal. Generated before the events
+/// were split across the apps, so it pins that the split (and any later move) changes no byte.
+const GOLDEN: &str = "src/testdata/events.golden.jsonl";
+
+fn golden_lines() -> Vec<String> {
+    let text = std::fs::read_to_string(Path::new(ROOT).join(GOLDEN)).unwrap();
+    text.lines().map(str::to_string).collect()
+}
+
+/// Every event serializes to exactly the bytes in the golden file, in the same order, and no
+/// sample or golden line is left over.
+#[test]
+fn every_event_serializes_to_its_golden_bytes() {
+    let lines: Vec<String> = one_of_each_event().iter().map(|event| serde_json::to_string(event).unwrap()).collect();
+    let golden = golden_lines();
+    for (i, (line, want)) in lines.iter().zip(&golden).enumerate() {
+        assert_eq!(line, want, "sample {i} no longer serializes to its golden bytes");
+    }
+    assert_eq!(lines.len(), golden.len(), "{GOLDEN} and one_of_each_event differ in how many events they hold");
+}
+
+/// Every golden line reads back as an `Event` and writes out again byte for byte, so journals
+/// already on disk still read.
+#[test]
+fn every_golden_line_round_trips() {
+    let golden = golden_lines();
+    assert!(!golden.is_empty());
+    for line in &golden {
+        let event: crate::event::Event = serde_json::from_str(line).unwrap_or_else(|e| panic!("`{line}` does not read back: {e}"));
+        assert_eq!(&serde_json::to_string(&event).unwrap(), line, "a golden line changed on its round trip");
+    }
 }
 
 /// `event::OTTO_EVENTS` is how the activity feed tells otto's lines from a wake's: a name missing
