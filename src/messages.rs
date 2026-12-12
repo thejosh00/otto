@@ -18,7 +18,6 @@
 
 use crate::clock::Timestamp;
 use crate::error::OttoError;
-use crate::event::Event;
 use crate::state::{Note, OpenMessage};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -239,7 +238,7 @@ pub fn send(run_id: &str, out: &Outgoing) -> Result<OpenMessage, OttoError> {
         crate::state::write_atomic(&path.join(&meta_file), &(serde_json::to_string_pretty(&meta)? + "\n"))?;
         let open = OpenMessage { id: id.clone(), kind: out.kind, title: title.to_string(), file: meta_file.clone(), sent_at };
         state.messages.push(open.clone());
-        crate::event::record(path, &Event::MessageSent { message: id, kind: out.kind, title: title.to_string(), file: meta_file })?;
+        crate::event::record(path, &MessagesEvent::MessageSent { message: id, kind: out.kind, title: title.to_string(), file: meta_file }.into())?;
         Ok(open)
     })
 }
@@ -388,10 +387,40 @@ pub fn done(run_id: &str, which: Option<&str>, reply: Option<&str>) -> Result<Do
         crate::state::write_atomic(&path.join(&file), &(serde_json::to_string_pretty(&meta)? + "\n"))?;
         crate::event::record(
             path,
-            &Event::MessageDone { message: id.clone(), reply: reply.map(str::to_string), note: note_id.clone() },
+            &MessagesEvent::MessageDone { message: id.clone(), reply: reply.map(str::to_string), note: note_id.clone() }.into(),
         )?;
         Ok(Done { message: meta, note: note.clone(), already_done: !was_open })
     })
+}
+
+
+/// The journal events the messages app writes. They are otto's own (`event::OTTO_EVENTS` names them)
+/// and read and write exactly as they did as variants of the kernel's `event::Event`, which
+/// carries them untagged through `apps::AppEvent`: the tag is still `"event"`, the names the same.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "event", rename_all = "kebab-case")]
+pub enum MessagesEvent {
+    /// A wake sent the person a message (`otto state message`): a report, a draft, an update.
+    MessageSent {
+        message: String,
+        kind: crate::messages::MessageKind,
+        title: String,
+        file: String,
+    },
+    /// The person marked a message done (`otto inbox done`), with what they replied, if anything.
+    MessageDone {
+        message: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reply: Option<String>,
+        /// The note the reply became, when there was one.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+    },
+}
+
+impl MessagesEvent {
+    /// Every event name this enum writes; a test in `doc_examples` keeps it in step.
+    pub const NAMES: &[&str] = &["message-sent", "message-done"];
 }
 
 #[cfg(test)]

@@ -3383,7 +3383,7 @@ mod tests {
         for usage in [Some(10), None] {
             crate::state::log_event(
                 "2026-09-20-talk",
-                crate::event::Event::ChatEnded {
+                crate::chat::ChatEvent::ChatEnded {
                     session: "s".into(),
                     turns: usage.map(|_| 2),
                     input_tokens: usage,
@@ -3393,7 +3393,8 @@ mod tests {
                     notes: vec![],
                     chat: None,
                     changed: vec![],
-                },
+                }
+                .into(),
             )
             .unwrap();
         }

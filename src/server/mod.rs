@@ -712,8 +712,8 @@ mod tests {
         assert_eq!(keys, vec!["2026-11-30-report"]);
 
         let dir = crate::paths::run_dir("2026-09-21-stat").unwrap();
-        let flag = crate::event::Event::StatusNotUpdated { wake: 1, since: None, said: vec!["an output".into()] };
-        crate::event::record(&dir, &flag).unwrap();
+        let flag = crate::outputs::OutputsEvent::StatusNotUpdated { wake: 1, since: None, said: vec!["an output".into()] };
+        crate::event::record(&dir, &flag.into()).unwrap();
         let (_, run) = rt().block_on(send(get_req("/api/runs/stat")));
         assert_eq!(run["outputs"]["statusStale"], true);
 

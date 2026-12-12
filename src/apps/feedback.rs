@@ -39,7 +39,6 @@
 
 use crate::clock::Timestamp;
 use crate::error::OttoError;
-use crate::event::Event;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -523,7 +522,7 @@ pub fn send(run: &str, text: &str) -> Result<Report, OttoError> {
         report
     };
     crate::state::transaction(&id, |dir, _state| {
-        crate::event::record(dir, &Event::FeedbackSent { report: report.id, wake: report.wake })
+        crate::event::record(dir, &FeedbackEvent::FeedbackSent { report: report.id, wake: report.wake }.into())
     })?;
     Ok(report)
 }
@@ -622,7 +621,7 @@ pub fn assign(run: &str, caller: Option<&str>, text: &str) -> Result<Report, Ott
         report
     };
     crate::state::transaction(&id, |dir, _state| {
-        crate::event::record(dir, &Event::FeedbackAssigned { report: report.id, wake: report.wake })
+        crate::event::record(dir, &FeedbackEvent::FeedbackAssigned { report: report.id, wake: report.wake }.into())
     })?;
     Ok(report)
 }
@@ -667,6 +666,34 @@ pub fn mark_handled(ids: &[u32]) -> Result<Vec<u32>, OttoError> {
         }
         Ok(marked)
     })
+}
+
+
+/// The journal events the feedback app writes. They are otto's own (`event::OTTO_EVENTS` names them)
+/// and read and write exactly as they did as variants of the kernel's `event::Event`, which
+/// carries them untagged through `apps::AppEvent`: the tag is still `"event"`, the names the same.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "event", rename_all = "kebab-case")]
+pub enum FeedbackEvent {
+    /// A wake told otto's maker what got in its way (`feedback`). The report is in
+    /// `$OTTO_HOME/feedback.jsonl`, not here: it is about otto, not the run.
+    FeedbackSent {
+        report: u32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        wake: Option<u32>,
+    },
+    /// The driver run filed work in the queue (`apps::feedback::assign`). The item is in
+    /// `$OTTO_HOME/feedback.jsonl`, not here.
+    FeedbackAssigned {
+        report: u32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        wake: Option<u32>,
+    },
+}
+
+impl FeedbackEvent {
+    /// Every event name this enum writes; a test in `doc_examples` keeps it in step.
+    pub const NAMES: &[&str] = &["feedback-sent", "feedback-assigned"];
 }
 
 #[cfg(test)]

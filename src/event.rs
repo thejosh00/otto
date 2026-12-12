@@ -13,6 +13,10 @@
 //! any event name with any fields, and that has to stay open-ended or wrapping an arbitrary
 //! skill (DESIGN.md §1) would mean pre-declaring its vocabulary. That path still goes through
 //! the untyped `state::journal`.
+//!
+//! The kernel's own events are the variants here. Each app's events live with the app (its enum,
+//! e.g. `outputs::OutputsEvent`, gathered in `apps::AppEvent`), and `Event::App` carries them,
+//! untagged, so every line reads and writes exactly as before (`doc_examples`' golden file).
 
 use crate::clock::Timestamp;
 use crate::state::{Budget, CheckResult};
@@ -22,19 +26,24 @@ use serde_json::{Map, Value};
 /// The name of every event otto writes, as the journal has it. Anything else in a journal, a wake
 /// wrote with `otto state log`, and that is what a run's activity feed shows (`core::activity`).
 /// By name rather than by type, because otto also writes some of these untyped (the lock events).
-/// A test in `doc_examples` keeps this in step with `Event`, so a variant added without its name
-/// here fails rather than putting otto's bookkeeping in the feed.
-pub const OTTO_EVENTS: &[&str] = &[
+/// The kernel's own names, then each app's (`apps::AppEvent::names`). A test in `doc_examples`
+/// keeps this in step with `Event`, so a variant added without its name fails rather than putting
+/// otto's bookkeeping in the feed.
+pub static OTTO_EVENTS: std::sync::LazyLock<Vec<&'static str>> =
+    std::sync::LazyLock::new(|| KERNEL_EVENTS.iter().copied().chain(crate::apps::AppEvent::names()).collect());
+
+/// The names of the events the kernel writes itself: every variant of `Event` but `App`.
+pub const KERNEL_EVENTS: &[&str] = &[
     "run-created", "phase-changed", "status-changed", "facts-recorded", "done-condition-set", "gate-opened", "gate-closed",
     "gate-expired", "timer-armed", "tick", "noop-tick", "wake-started", "wake-spent", "usage-unavailable",
     "sandbox-refused", "live-tests-requested", "live-tests-finished", "sandbox-observed", "sandbox-enforced", "sandbox-off", "sign-in-waiting", "sign-in-renewed",
     "wake-reported-error", "budget-warning", "wake-complete", "wake-incomplete", "usage-limited",
     "budget-exhausted", "lock-acquired", "lock-released", "lock-broken", "lock-lost", "authorized",
     "wake-killed", "spawn-abandoned", "check-ran", "note-added", "notes-delivered", "notes-given-late", "note-dropped",
-    "check-set", "renamed", "renumbered", "period-set", "policy-set", "check-cleared", "notified", "message-sent",
-    "message-done", "paused", "unpaused", "start-failed", "handoff-refused", "output-published", "output-state",
-    "stages-set", "status-not-updated", "done-claimed", "done-verified", "done-reopened", "feedback-sent", "feedback-assigned", "waiting",
-    "wait-overdue", "chat-started", "chat-ended", "chat-undone", "change-submitted", "change-moved", "guide-read",
+    "check-set", "renamed", "renumbered", "period-set", "policy-set", "check-cleared", "notified",
+    "paused", "unpaused", "start-failed", "handoff-refused",
+    "done-claimed", "done-verified", "done-reopened", "waiting",
+    "wait-overdue", "guide-read",
 ];
 
 /// What started a wake, as `wake-started` records it. It crosses a process boundary: whoever starts
@@ -449,20 +458,6 @@ pub enum Event {
         wake: u32,
         before: String,
     },
-    /// A wake told otto's maker what got in its way (`feedback`). The report is in
-    /// `$OTTO_HOME/feedback.jsonl`, not here: it is about otto, not the run.
-    FeedbackSent {
-        report: u32,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        wake: Option<u32>,
-    },
-    /// The driver run filed work in the queue (`apps::feedback::assign`). The item is in
-    /// `$OTTO_HOME/feedback.jsonl`, not here.
-    FeedbackAssigned {
-        report: u32,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        wake: Option<u32>,
-    },
     /// A wake started waiting on something with a limit (`arm-timer --waiting-for`).
     Waiting {
         #[serde(rename = "for")]
@@ -533,22 +528,6 @@ pub enum Event {
         title: String,
         message: String,
     },
-    /// A wake sent the person a message (`otto state message`): a report, a draft, an update.
-    MessageSent {
-        message: String,
-        kind: crate::messages::MessageKind,
-        title: String,
-        file: String,
-    },
-    /// The person marked a message done (`otto inbox done`), with what they replied, if anything.
-    MessageDone {
-        message: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        reply: Option<String>,
-        /// The note the reply became, when there was one.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        note: Option<String>,
-    },
     /// A person paused the run (`otto pause`): no scheduled wake until `until`, or until resumed.
     Paused {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -571,96 +550,11 @@ pub enum Event {
     HandoffRefused {
         reason: String,
     },
-    /// A wake published a version of an output (`otto state publish`): its first, when `version`
-    /// is 1. See `outputs`.
-    OutputPublished {
-        output: String,
-        version: u32,
-        title: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        stage: Option<String>,
-        /// Where its text is, relative to the run directory — or `link`, for work kept elsewhere.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        file: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        link: Option<String>,
-    },
-    /// An output was marked waiting, done or dropped — by the `person` ("I sent it") or a `wake`.
-    OutputState {
-        output: String,
-        state: crate::outputs::OutputState,
-        by: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        note: Option<String>,
-    },
-    /// A wake declared the steps its work moves through (`otto state stages`).
-    StagesSet {
-        stages: Vec<String>,
-    },
-    /// Wake `wake` said something new — what `said` names — and left the run's status as it was,
-    /// published by wake `since` (`outputs::status_not_updated`). Flagged, not refused.
-    StatusNotUpdated {
-        wake: u32,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        since: Option<u32>,
-        said: Vec<String>,
-    },
-    /// A wake submitted a version of a change — code on a branch, to be reviewed and landed (`changes`).
-    ChangeSubmitted {
-        change: u32,
-        version: u32,
-        title: String,
-        sha: String,
-        branch: String,
-    },
-    /// A change moved on: approved, sent back, dropped, landed, cleaned up. `by` is `person`,
-    /// `author`, or the lander's run id; `what` says it in words, as the change's timeline does.
-    ChangeMoved {
-        change: u32,
-        state: crate::changes::ChangeState,
-        by: String,
-        what: String,
-    },
-    /// A person opened a chat about the run (`otto chat`). Not a wake: it changes nothing but the
-    /// notes the person leaves from it, and the folders it may edit (`otto chat-edits`), named here
-    /// when it may, for which it holds the wake lock until it ends.
-    ChatStarted {
-        session: String,
-        launcher: String,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        edits: Vec<String>,
-        /// The chat's number under `chats/`, where its folders' copy is: present when it may edit.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        chat: Option<u32>,
-    },
-    /// The chat ended. What it used, read from its transcript the way a wake's is — absent when
-    /// that can't be read — and the notes left while it was open.
-    ChatEnded {
-        session: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        turns: Option<u64>,
-        #[serde(rename = "inputTokens", skip_serializing_if = "Option::is_none")]
-        input_tokens: Option<u64>,
-        #[serde(rename = "outputTokens", skip_serializing_if = "Option::is_none")]
-        output_tokens: Option<u64>,
-        #[serde(rename = "cacheRead", skip_serializing_if = "Option::is_none")]
-        cache_read: Option<u64>,
-        #[serde(rename = "cacheCreation", skip_serializing_if = "Option::is_none")]
-        cache_creation: Option<u64>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        notes: Vec<String>,
-        /// As on `chat-started`, for a chat that may edit.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        chat: Option<u32>,
-        /// The files it changed, as a person writes them; the diff is `chats/<chat>.diff`.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        changed: Vec<String>,
-    },
-    /// The person put back what a chat changed (`otto chat undo`).
-    ChatUndone {
-        chat: u32,
-        files: Vec<String>,
-    },
+    /// An event one of the apps writes (`apps::AppEvent`). Untagged, and last: an app's enum
+    /// carries its own `"event"` tag, so its lines read and write byte for byte as they did when
+    /// they were variants here, and a kernel name is always tried first.
+    #[serde(untagged)]
+    App(crate::apps::AppEvent),
 }
 
 /// Write one typed event to `path`'s journal, stamped with the current time. The caller must

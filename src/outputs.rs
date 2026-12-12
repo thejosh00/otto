@@ -34,7 +34,6 @@
 
 use crate::clock::Timestamp;
 use crate::error::OttoError;
-use crate::event::Event;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -454,7 +453,7 @@ pub fn publish(run_id: &str, p: &Publish) -> Result<Published, OttoError> {
         write_index(path, &index)?;
         crate::event::record(
             path,
-            &Event::OutputPublished { output: key.clone(), version: n, title, stage, file: file.clone(), link },
+            &OutputsEvent::OutputPublished { output: key.clone(), version: n, title, stage, file: file.clone(), link }.into(),
         )?;
         Ok(Published { key, version: n, file, unchanged: false, words: text_words, summary, summary_added: false, summary_replaced: false })
     })
@@ -463,7 +462,7 @@ pub fn publish(run_id: &str, p: &Publish) -> Result<Published, OttoError> {
 /// What wake `n` said that is new — another output, a message, a question — when it left the run's
 /// status as it was. `None` when the run has no status, the wake republished it, or it said nothing
 /// new: a cheap tick never makes a status stale.
-pub fn status_not_updated(run_dir: &Path, n: u32) -> Option<Event> {
+pub fn status_not_updated(run_dir: &Path, n: u32) -> Option<OutputsEvent> {
     let index = index_or_empty(run_dir);
     let since = index.outputs.iter().find(|o| o.key == STATUS_KEY)?.latest().wake;
     let journal = read_journal(run_dir);
@@ -481,7 +480,7 @@ pub fn status_not_updated(run_dir: &Path, n: u32) -> Option<Event> {
             said.push(what);
         }
     }
-    (!said.is_empty()).then(|| Event::StatusNotUpdated { wake: n, since, said: said.into_iter().map(str::to_string).collect() })
+    (!said.is_empty()).then(|| OutputsEvent::StatusNotUpdated { wake: n, since, said: said.into_iter().map(str::to_string).collect() })
 }
 
 fn read_journal(run_dir: &Path) -> Vec<serde_json::Value> {
@@ -572,7 +571,7 @@ pub fn set_stages(run_id: &str, stages: &[String]) -> Result<Vec<String>, OttoEr
         }
         index.stages = stages.clone();
         write_index(path, &index)?;
-        crate::event::record(path, &Event::StagesSet { stages: stages.clone() })?;
+        crate::event::record(path, &OutputsEvent::StagesSet { stages: stages.clone() }.into())?;
         Ok(stages.clone())
     })
 }
@@ -595,7 +594,7 @@ pub fn set_state(run_id: &str, key: &str, state: OutputState, note: Option<&str>
         set_state_on(output, state, note.clone(), by, Timestamp::now());
         let out = output.clone();
         write_index(path, &index)?;
-        crate::event::record(path, &Event::OutputState { output: key.clone(), state, by: by.to_string(), note })?;
+        crate::event::record(path, &OutputsEvent::OutputState { output: key.clone(), state, by: by.to_string(), note }.into())?;
         Ok(out)
     })
 }
@@ -823,6 +822,54 @@ pub fn reference(run_dir: &Path, about: &str) -> Option<OutputRef> {
         state: output.state,
         versions: output.latest().n,
     })
+}
+
+
+/// The journal events the outputs app writes. They are otto's own (`event::OTTO_EVENTS` names them)
+/// and read and write exactly as they did as variants of the kernel's `event::Event`, which
+/// carries them untagged through `apps::AppEvent`: the tag is still `"event"`, the names the same.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "event", rename_all = "kebab-case")]
+pub enum OutputsEvent {
+    /// A wake published a version of an output (`otto state publish`): its first, when `version`
+    /// is 1. See `outputs`.
+    OutputPublished {
+        output: String,
+        version: u32,
+        title: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        stage: Option<String>,
+        /// Where its text is, relative to the run directory — or `link`, for work kept elsewhere.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        file: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        link: Option<String>,
+    },
+    /// An output was marked waiting, done or dropped — by the `person` ("I sent it") or a `wake`.
+    OutputState {
+        output: String,
+        state: crate::outputs::OutputState,
+        by: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+    },
+    /// A wake declared the steps its work moves through (`otto state stages`).
+    StagesSet {
+        stages: Vec<String>,
+    },
+    /// Wake `wake` said something new — what `said` names — and left the run's status as it was,
+    /// published by wake `since` (`outputs::status_not_updated`). Flagged, not refused.
+    StatusNotUpdated {
+        wake: u32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        since: Option<u32>,
+        said: Vec<String>,
+    },
+}
+
+impl OutputsEvent {
+    /// Every event name this enum writes; a test in `doc_examples` keeps it in step.
+    pub const NAMES: &[&str] = &["output-published", "output-state", "stages-set", "status-not-updated"];
 }
 
 #[cfg(test)]

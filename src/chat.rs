@@ -30,7 +30,6 @@
 
 use crate::clock::Timestamp;
 use crate::error::OttoError;
-use crate::event::Event;
 use crate::liveness::{Liveness, LockLiveness};
 use crate::state::RunState;
 use crate::wake::{launcher, transcript};
@@ -212,7 +211,7 @@ pub fn chat(args: ChatArgs) -> Result<(), OttoError> {
     let chat_n = snapshot.as_ref().map(|s| s.n());
     crate::state::log_event(
         &id,
-        Event::ChatStarted { session: session.clone(), launcher: launcher_def.name.clone(), edits: edits_shown.clone(), chat: chat_n },
+        ChatEvent::ChatStarted { session: session.clone(), launcher: launcher_def.name.clone(), edits: edits_shown.clone(), chat: chat_n }.into(),
     )?;
     if attended {
         let label = crate::paths::label_of(&id);
@@ -236,7 +235,7 @@ pub fn chat(args: ChatArgs) -> Result<(), OttoError> {
     };
     crate::state::log_event(
         &id,
-        Event::ChatEnded {
+        ChatEvent::ChatEnded {
             session,
             turns: used.as_ref().map(|u| u.turns),
             input_tokens: used.as_ref().map(|u| u.input_tokens),
@@ -246,7 +245,8 @@ pub fn chat(args: ChatArgs) -> Result<(), OttoError> {
             notes: notes.clone(),
             chat: chat_n,
             changed: changed.clone(),
-        },
+        }
+        .into(),
     )?;
     // The next wake is told, before any wake can start: what it knew of those files is out of date.
     let told = match &compared {
@@ -351,7 +351,7 @@ pub fn undo_chat(id: &str, chat: Option<u32>) -> Result<UndoOutcome, OttoError> 
     };
     let undone = crate::chat_snapshot::undo(&dir, n)?;
     let files = undone.record.shown_all();
-    crate::state::log_event(&id, Event::ChatUndone { chat: n, files: files.clone() })?;
+    crate::state::log_event(&id, ChatEvent::ChatUndone { chat: n, files: files.clone() }.into())?;
     let told = told_line(crate::chat_snapshot::tell_run(&id, &dir, &undone.record, true).as_ref());
     Ok(UndoOutcome { chat: n, files, told })
 }
@@ -610,6 +610,60 @@ impl Opening<'_> {
         }
         out
     }
+}
+
+
+/// The journal events the chat app writes. They are otto's own (`event::OTTO_EVENTS` names them)
+/// and read and write exactly as they did as variants of the kernel's `event::Event`, which
+/// carries them untagged through `apps::AppEvent`: the tag is still `"event"`, the names the same.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "event", rename_all = "kebab-case")]
+pub enum ChatEvent {
+    /// A person opened a chat about the run (`otto chat`). Not a wake: it changes nothing but the
+    /// notes the person leaves from it, and the folders it may edit (`otto chat-edits`), named here
+    /// when it may, for which it holds the wake lock until it ends.
+    ChatStarted {
+        session: String,
+        launcher: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        edits: Vec<String>,
+        /// The chat's number under `chats/`, where its folders' copy is: present when it may edit.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chat: Option<u32>,
+    },
+    /// The chat ended. What it used, read from its transcript the way a wake's is — absent when
+    /// that can't be read — and the notes left while it was open.
+    ChatEnded {
+        session: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        turns: Option<u64>,
+        #[serde(rename = "inputTokens", skip_serializing_if = "Option::is_none")]
+        input_tokens: Option<u64>,
+        #[serde(rename = "outputTokens", skip_serializing_if = "Option::is_none")]
+        output_tokens: Option<u64>,
+        #[serde(rename = "cacheRead", skip_serializing_if = "Option::is_none")]
+        cache_read: Option<u64>,
+        #[serde(rename = "cacheCreation", skip_serializing_if = "Option::is_none")]
+        cache_creation: Option<u64>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        notes: Vec<String>,
+        /// As on `chat-started`, for a chat that may edit.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chat: Option<u32>,
+        /// The files it changed, as a person writes them; the diff is `chats/<chat>.diff`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        changed: Vec<String>,
+    },
+    /// The person put back what a chat changed (`otto chat undo`).
+    ChatUndone {
+        chat: u32,
+        files: Vec<String>,
+    },
+}
+
+impl ChatEvent {
+    /// Every event name this enum writes; a test in `doc_examples` keeps it in step.
+    pub const NAMES: &[&str] = &["chat-started", "chat-ended", "chat-undone"];
 }
 
 #[cfg(test)]

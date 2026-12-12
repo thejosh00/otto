@@ -556,8 +556,8 @@ fn finish_wake(
                 }
                 if n > 0 && !state.status.is_terminal() {
                     if let Some(flag) = crate::outputs::status_not_updated(path, n) {
-                        crate::event::record(path, &flag)?;
-                        if let Event::StatusNotUpdated { said, .. } = flag {
+                        crate::event::record(path, &flag.clone().into())?;
+                        if let crate::outputs::OutputsEvent::StatusNotUpdated { said, .. } = flag {
                             status_left = Some(said.join(", "));
                         }
                     }

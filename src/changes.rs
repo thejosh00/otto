@@ -27,7 +27,7 @@
 
 use crate::clock::Timestamp;
 use crate::error::OttoError;
-use crate::event::{Event, WakeCause};
+use crate::event::WakeCause;
 use crate::state::{NoteAbout, NoteAboutKind, NoteFrom, RunState};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -1318,7 +1318,7 @@ pub fn submit(run_id: &str, s: &Submit) -> Result<Submitted, OttoError> {
         out.too_big = too_big;
         out.lines = lines;
         write_index(path, &index)?;
-        crate::event::record(path, &Event::ChangeSubmitted { change: n, version: k, title: title.clone(), sha: sha.clone(), branch: branch.clone() })?;
+        crate::event::record(path, &ChangesEvent::ChangeSubmitted { change: n, version: k, title: title.clone(), sha: sha.clone(), branch: branch.clone() }.into())?;
         Ok(out)
     })
 }
@@ -1415,7 +1415,7 @@ fn refuse_named(name: &str, run: &str, c: &Change, allowed: &[ChangeState], doin
 }
 
 fn moved(path: &Path, c: &Change, by: &str, what: &str) -> Result<(), OttoError> {
-    crate::event::record(path, &Event::ChangeMoved { change: c.n, state: c.state, by: by.to_string(), what: what.to_string() })
+    crate::event::record(path, &ChangesEvent::ChangeMoved { change: c.n, state: c.state, by: by.to_string(), what: what.to_string() }.into())
 }
 
 /// Dropped with no worktree and no branch left: nothing for the lander to do.
@@ -5404,4 +5404,33 @@ pub(crate) mod tests {
         let detail = read(&ChangeRef::parse("c-l1/1").unwrap(), None).unwrap();
         assert!(detail.patch.unwrap().contains("+TWO") && detail.summary.contains("Shouts"));
     }
+}
+
+/// The journal events the changes app writes. They are otto's own (`event::OTTO_EVENTS` names them)
+/// and read and write exactly as they did as variants of the kernel's `event::Event`, which
+/// carries them untagged through `apps::AppEvent`: the tag is still `"event"`, the names the same.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "event", rename_all = "kebab-case")]
+pub enum ChangesEvent {
+    /// A wake submitted a version of a change — code on a branch, to be reviewed and landed (`changes`).
+    ChangeSubmitted {
+        change: u32,
+        version: u32,
+        title: String,
+        sha: String,
+        branch: String,
+    },
+    /// A change moved on: approved, sent back, dropped, landed, cleaned up. `by` is `person`,
+    /// `author`, or the lander's run id; `what` says it in words, as the change's timeline does.
+    ChangeMoved {
+        change: u32,
+        state: crate::changes::ChangeState,
+        by: String,
+        what: String,
+    },
+}
+
+impl ChangesEvent {
+    /// Every event name this enum writes; a test in `doc_examples` keeps it in step.
+    pub const NAMES: &[&str] = &["change-submitted", "change-moved"];
 }

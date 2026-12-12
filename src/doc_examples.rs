@@ -198,15 +198,21 @@ fn every_documented_config_loads() {
 }
 
 /// One of every event otto writes, with every optional field present so every field is checked.
-/// The match below has no wildcard, so adding an event without a sample here does not compile.
+/// The match below has no wildcard, down into each app's events, so adding an event without a
+/// sample here does not compile.
 fn one_of_each_event() -> Vec<crate::event::Event> {
+    use crate::apps::feedback::FeedbackEvent::*;
+    use crate::changes::ChangesEvent::*;
+    use crate::chat::ChatEvent::*;
     use crate::event::Event::*;
+    use crate::messages::MessagesEvent::*;
+    use crate::outputs::OutputsEvent::*;
     use crate::state::CheckResult;
     // A fixed moment, so every sample serializes to the same bytes each run (see the golden file).
     let at = crate::clock::Timestamp::parse(GOLDEN_AT).unwrap();
     let s = || "x".to_string();
     let some = || Some("x".to_string());
-    let events = vec![
+    let events: Vec<crate::event::Event> = vec![
         RunCreated { wraps: s(), reference: some(), goal: s(), done_condition: some(), perpetual: false, phase: s(), target: some(), launcher: s() },
         PhaseChanged { from: s(), to: s(), status: s(), note: some() },
         StatusChanged { from: s(), to: s(), reason: some(), because: some(), left_open: vec![s()] },
@@ -260,8 +266,8 @@ fn one_of_each_event() -> Vec<crate::event::Event> {
         NoteAdded { note: s(), file: s(), standing: false, from: None, about: None },
         NotesDelivered { notes: vec![], wake: 1 },
         NotesGivenLate { notes: vec![], wake: 1, before: String::new() },
-        FeedbackSent { report: 1, wake: Some(1) },
-        FeedbackAssigned { report: 1, wake: Some(1) },
+        FeedbackSent { report: 1, wake: Some(1) }.into(),
+        FeedbackAssigned { report: 1, wake: Some(1) }.into(),
         Waiting { what: s(), give_up_at: Some(at) },
         WaitOverdue { what: s(), since: at, give_up_at: at },
         NoteDropped { note: s(), standing: false },
@@ -272,16 +278,16 @@ fn one_of_each_event() -> Vec<crate::event::Event> {
         Renumbered { from: s() },
         CheckCleared { script: s(), by: s() },
         Notified { key: s(), title: s(), message: s() },
-        MessageSent { message: s(), kind: crate::messages::MessageKind::Report, title: s(), file: s() },
-        MessageDone { message: s(), reply: some(), note: some() },
+        MessageSent { message: s(), kind: crate::messages::MessageKind::Report, title: s(), file: s() }.into(),
+        MessageDone { message: s(), reply: some(), note: some() }.into(),
         Paused { until: Some(at), reason: some() },
         Unpaused { by: s() },
         StartFailed { reason: s(), consecutive: 1 },
         HandoffRefused { reason: s() },
-        OutputPublished { output: s(), version: 1, title: s(), stage: some(), file: some(), link: some() },
-        OutputState { output: s(), state: crate::outputs::OutputState::Done, by: s(), note: some() },
-        StagesSet { stages: vec![s()] },
-        ChatStarted { session: s(), launcher: s(), edits: vec!["~/workspace/threads/srx".to_string()], chat: Some(1) },
+        OutputPublished { output: s(), version: 1, title: s(), stage: some(), file: some(), link: some() }.into(),
+        OutputState { output: s(), state: crate::outputs::OutputState::Done, by: s(), note: some() }.into(),
+        StagesSet { stages: vec![s()] }.into(),
+        ChatStarted { session: s(), launcher: s(), edits: vec!["~/workspace/threads/srx".to_string()], chat: Some(1) }.into(),
         ChatEnded {
             session: s(),
             turns: Some(1),
@@ -292,11 +298,12 @@ fn one_of_each_event() -> Vec<crate::event::Event> {
             notes: vec![s()],
             chat: Some(1),
             changed: vec![s()],
-        },
-        ChatUndone { chat: 1, files: vec![s()] },
-        StatusNotUpdated { wake: 2, since: Some(1), said: vec![s()] },
-        ChangeSubmitted { change: 1, version: 1, title: s(), sha: s(), branch: s() },
-        ChangeMoved { change: 1, state: crate::changes::ChangeState::Landed, by: s(), what: s() },
+        }
+        .into(),
+        ChatUndone { chat: 1, files: vec![s()] }.into(),
+        StatusNotUpdated { wake: 2, since: Some(1), said: vec![s()] }.into(),
+        ChangeSubmitted { change: 1, version: 1, title: s(), sha: s(), branch: s() }.into(),
+        ChangeMoved { change: 1, state: crate::changes::ChangeState::Landed, by: s(), what: s() }.into(),
     ];
     for event in &events {
         match event {
@@ -308,12 +315,28 @@ fn one_of_each_event() -> Vec<crate::event::Event> {
             | WakeComplete { .. } | WakeIncomplete { .. } | UsageLimited { .. } | BudgetExhausted { .. }
             | LockAcquired { .. } | LockReleased { .. } | LockBroken { .. } | LockLost { .. }
             | Authorized { .. } | WakeKilled { .. } | SpawnAbandoned { .. } | CheckRan { .. }
-            | NoteAdded { .. } | NotesDelivered { .. } | NotesGivenLate { .. } | FeedbackSent { .. } | FeedbackAssigned { .. } | Waiting { .. } | WaitOverdue { .. } | NoteDropped { .. } | CheckSet { .. }
+            | NoteAdded { .. } | NotesDelivered { .. } | NotesGivenLate { .. } | Waiting { .. } | WaitOverdue { .. } | NoteDropped { .. } | CheckSet { .. }
             | PeriodSet { .. } | PolicySet { .. } | Renamed { .. } | Renumbered { .. } | CheckCleared { .. }
-            | Notified { .. } | MessageSent { .. } | MessageDone { .. } | Paused { .. } | Unpaused { .. }
-            | StartFailed { .. } | HandoffRefused { .. } | OutputPublished { .. } | OutputState { .. }
-            | StagesSet { .. } | StatusNotUpdated { .. } | ChatStarted { .. } | ChatEnded { .. } | ChatUndone { .. } | ChangeSubmitted { .. } | ChangeMoved { .. }
+            | Notified { .. } | Paused { .. } | Unpaused { .. }
+            | StartFailed { .. } | HandoffRefused { .. }
             | LiveTestsRequested { .. } | LiveTestsFinished { .. } | GuideRead { .. } => {}
+            App(app) => match app {
+                crate::apps::AppEvent::Feedback(event) => match event {
+                    FeedbackSent { .. } | FeedbackAssigned { .. } => {}
+                },
+                crate::apps::AppEvent::Outputs(event) => match event {
+                    OutputPublished { .. } | OutputState { .. } | StagesSet { .. } | StatusNotUpdated { .. } => {}
+                },
+                crate::apps::AppEvent::Messages(event) => match event {
+                    MessageSent { .. } | MessageDone { .. } => {}
+                },
+                crate::apps::AppEvent::Changes(event) => match event {
+                    ChangeSubmitted { .. } | ChangeMoved { .. } => {}
+                },
+                crate::apps::AppEvent::Chat(event) => match event {
+                    ChatStarted { .. } | ChatEnded { .. } | ChatUndone { .. } => {}
+                },
+            },
         }
     }
     events
