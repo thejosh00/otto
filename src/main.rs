@@ -1,4 +1,6 @@
 mod agents;
+mod app;
+mod apps;
 mod approvals;
 mod changes;
 mod chat;

@@ -24,13 +24,23 @@ const READ_LIMIT: u64 = 1 << 20;
 
 /// What otto can see of the run's work, as a short hash (`fnv`: stable across otto builds, since it
 /// is compared with one an older build wrote).
+#[allow(dead_code)] // the wake takes its mark with `mark_with`; tests compare against this
 pub fn mark(run_dir: &Path, state: &RunState) -> String {
+    mark_with(crate::apps::APPS, run_dir, state)
+}
+
+/// `mark`, with the apps that add to it given rather than the registry's. Each app's part comes
+/// after the fixed dirs, so an app that adds nothing leaves the hash as it was.
+pub fn mark_with(apps: &[&dyn crate::app::App], run_dir: &Path, state: &RunState) -> String {
     let mut hash = Fnv::new();
     hash.field(state.phase.as_bytes());
     hash.field(serde_json::to_string(&state.facts).unwrap_or_default().as_bytes());
     for dir in ["artifacts", "gates", "messages", "outputs", "changes"] {
         hash.field(dir.as_bytes());
         tree(&mut hash, run_dir, &run_dir.join(dir));
+    }
+    for app in apps {
+        app.progress(run_dir, state, &mut hash);
     }
     for repo in &state.launcher.repos {
         hash.field(repo.as_bytes());
@@ -113,6 +123,18 @@ mod tests {
 
     fn mark_of(id: &str) -> String {
         mark(&crate::paths::run_dir(id).unwrap(), &read_run(id).unwrap())
+    }
+
+    /// The kernel with no apps marks a run exactly as with the registry (whose apps add nothing to
+    /// a mark today); an app that adds to it changes it, so `mark` does iterate the apps.
+    #[test]
+    fn a_mark_with_no_apps_is_the_mark_and_an_app_adds_to_it() {
+        let _h = TempHome::new();
+        test_init("p-apps", "a goal").unwrap();
+        let dir = crate::paths::run_dir("p-apps").unwrap();
+        let state = read_run("p-apps").unwrap();
+        assert_eq!(mark_with(&[], &dir, &state), mark(&dir, &state));
+        assert_ne!(mark_with(&[&crate::app::tests::Stub], &dir, &state), mark(&dir, &state));
     }
 
     /// The work changes the mark; what is rewritten every wake regardless does not.

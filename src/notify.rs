@@ -174,7 +174,7 @@ fn reconcile(
 /// for poke's report. A failed send is reported but still counts as sent — retrying a broken
 /// `osascript` every five minutes would only fill the journal.
 pub fn pass(runs: &[RunEntry], now: OffsetDateTime, exec: &mut dyn Exec, dry_run: bool) -> Vec<String> {
-    pass_with(runs, now, exec, dry_run, switched_off(std::env::var(SWITCH_ENV).ok().as_deref()))
+    pass_with(crate::apps::APPS, runs, now, exec, dry_run, switched_off(std::env::var(SWITCH_ENV).ok().as_deref()))
 }
 
 /// Whether `OTTO_NOTIFY` says not to send.
@@ -182,8 +182,14 @@ fn switched_off(value: Option<&str>) -> bool {
     value.is_some_and(|v| v.trim().eq_ignore_ascii_case("off"))
 }
 
-/// `pass`, with `off` deciding whether anything is sent rather than the environment.
-fn pass_with(runs: &[RunEntry], now: OffsetDateTime, exec: &mut dyn Exec, dry_run: bool, off: bool) -> Vec<String> {
+/// Every app's notices about the run in `run_dir`.
+fn app_notices(apps: &[&dyn crate::app::App], run_dir: &std::path::Path, state: &RunState) -> Vec<Notice> {
+    apps.iter().flat_map(|app| app.notices(run_dir, state)).collect()
+}
+
+/// `pass`, with the apps whose notices are added given rather than the registry's, and `off`
+/// deciding whether anything is sent rather than the environment.
+fn pass_with(apps: &[&dyn crate::app::App], runs: &[RunEntry], now: OffsetDateTime, exec: &mut dyn Exec, dry_run: bool, off: bool) -> Vec<String> {
     let ids: Vec<String> = runs.iter().map(|r| r.id().to_string()).collect();
     let mut lines = Vec::new();
     // A run handing back a lot of code would be a banner a change: new ones across every run are
@@ -199,6 +205,7 @@ fn pass_with(runs: &[RunEntry], now: OffsetDateTime, exec: &mut dyn Exec, dry_ru
         let dir = crate::paths::run_dir(&snapshot.id).ok();
         let mut notices = due(snapshot, now, crate::wake::elapsed_hours(snapshot), &short);
         notices.extend(dir.as_deref().map(change_notices).unwrap_or_default());
+        notices.extend(dir.as_deref().map(|d| app_notices(apps, d, snapshot)).unwrap_or_default());
         if reconcile(&snapshot.notified, &notices, stamp).is_none() {
             continue;
         }
@@ -214,6 +221,7 @@ fn pass_with(runs: &[RunEntry], now: OffsetDateTime, exec: &mut dyn Exec, dry_ru
         let sent = crate::state::transaction(&snapshot.id, |path, state| {
             let mut notices = due(state, now, crate::wake::elapsed_hours(state), &short);
             notices.extend(change_notices(path));
+            notices.extend(app_notices(apps, path, state));
             let Some((fresh, next)) = reconcile(&state.notified, &notices, stamp) else {
                 return Ok(Vec::new());
             };
@@ -447,13 +455,26 @@ mod tests {
         })
         .unwrap();
         let mut exec = FakeExec::new();
-        let lines = pass_with(&crate::state::read_all_runs().unwrap(), now(), &mut exec, false, true);
+        let lines = pass_with(&[], &crate::state::read_all_runs().unwrap(), now(), &mut exec, false, true);
         assert_eq!(lines.len(), 1);
         assert!(lines[0].contains("[not sent: OTTO_NOTIFY=off]") && lines[0].contains("plan review"), "{}", lines[0]);
         assert!(exec.calls.borrow().is_empty());
         assert!(crate::state::read_run("n-off").unwrap().notified.contains_key("gate:001"));
         let journal = std::fs::read_to_string(crate::paths::run_dir("n-off").unwrap().join("journal.jsonl")).unwrap();
         assert_eq!(journal.matches("\"event\":\"notified\"").count(), 1);
+    }
+
+    /// An app's notices are collected with the kernel's own: none with no apps, the stub's with it.
+    #[test]
+    fn an_app_s_notices_are_sent_with_the_kernel_s() {
+        let _home = TempHome::new();
+        crate::state::commands::test_init("n-app", "a goal").unwrap();
+        let runs = crate::state::read_all_runs().unwrap();
+        let mut exec = FakeExec::new();
+        assert!(pass_with(&[], &runs, now(), &mut exec, true, true).is_empty());
+        let lines = pass_with(&[&crate::app::tests::Stub], &runs, now(), &mut exec, true, true);
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].contains("from the stub"), "{}", lines[0]);
     }
 
     #[test]

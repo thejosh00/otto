@@ -161,8 +161,13 @@ pub fn wake(args: WakeArgs) -> Result<(), OttoError> {
 /// Bounded twice over: a claim alternates checker and doer, and `maxDoneReopens` caps how often a
 /// check can send it back; `MAX_FOLLOW_ONS` caps the chain should that ever be set to 0 (no limit).
 pub fn run_wake(args: &WakeArgs, exec: &mut dyn Exec) -> Result<(), OttoError> {
+    run_wake_with(crate::apps::APPS, args, exec)
+}
+
+/// `run_wake`, with the apps told of a completed wake given rather than the registry's.
+pub fn run_wake_with(apps: &[&dyn crate::app::App], args: &WakeArgs, exec: &mut dyn Exec) -> Result<(), OttoError> {
     const MAX_FOLLOW_ONS: u32 = 6;
-    run_one_wake(args, exec)?;
+    run_one_wake(apps, args, exec)?;
     if args.dry_run {
         return Ok(());
     }
@@ -178,7 +183,7 @@ pub fn run_wake(args: &WakeArgs, exec: &mut dyn Exec) -> Result<(), OttoError> {
         if LockLiveness.probe(&args.id).is_busy() {
             break;
         }
-        match run_one_wake(&next, exec) {
+        match run_one_wake(apps, &next, exec) {
             // Lost the same race between the probe and the lock.
             Err(e) if e.code == 2 && LockLiveness.probe(&args.id).is_busy() => break,
             other => other?,
@@ -211,7 +216,7 @@ pub(crate) fn follows_on(state: &RunState) -> Option<crate::event::WakeCause> {
 }
 
 /// One wake, with the spawner injected so the whole path is testable without spending money.
-fn run_one_wake(args: &WakeArgs, exec: &mut dyn Exec) -> Result<(), OttoError> {
+fn run_one_wake(apps: &[&dyn crate::app::App], args: &WakeArgs, exec: &mut dyn Exec) -> Result<(), OttoError> {
     let run_path = crate::paths::run_dir(&args.id)?;
     // Hold the wake lock for the whole wake, taken before the state is read: this is what
     // liveness observes, and a second `otto wake` (poke, the web's wake button) refuses rather
@@ -378,7 +383,7 @@ fn run_one_wake(args: &WakeArgs, exec: &mut dyn Exec) -> Result<(), OttoError> {
         limit: if output.code != 0 { transcript::limit_for(&args.id, &session) } else { None },
     };
 
-    let finished = finish_wake(&id, &run_path, started_at, &output, &result);
+    let finished = finish_wake(apps, &id, &run_path, started_at, &output, &result);
     // The lander asked for something to be landed: otto does it here, outside the wake, with no
     // model. What goes wrong in it is its own, and never makes a wake that completed a failed one.
     crate::landing::after_wake(&id);
@@ -387,6 +392,7 @@ fn run_one_wake(args: &WakeArgs, exec: &mut dyn Exec) -> Result<(), OttoError> {
 
 /// Account, validate, record. Runs on every path out of a spawn, including a kill.
 fn finish_wake(
+    apps: &[&dyn crate::app::App],
     id: &str,
     run_path: &std::path::Path,
     started_at: std::time::SystemTime,
@@ -508,7 +514,7 @@ fn finish_wake(
     match &outcome {
         contract::Outcome::Complete => {
             // Taken outside the lock: it runs git in the run's repos.
-            let mark = crate::progress::mark(run_path, &state);
+            let mark = crate::progress::mark_with(apps, run_path, &state);
             let mut stalled = None;
             let mut status_left = None;
             transaction(id, |path, state| {
@@ -559,7 +565,11 @@ fn finish_wake(
                 crate::event::record(
                     path,
                     &Event::WakeComplete { status: crate::state::commands::status_str(state.status).to_string(), progress },
-                )
+                )?;
+                for app in apps {
+                    app.wake_completed(id, path, state, n);
+                }
+                Ok(())
             })?;
             if let Some(wakes) = stalled {
                 open_stall_gate(id, run_path, wakes)?;
@@ -990,6 +1000,26 @@ mod tests {
         assert!(spent.get("costUsd").is_none(), "a cost otto cannot measure must not be reported");
         assert!(!journal.contains("usage-unavailable"), "the transcript was right there");
         assert_eq!(state.budget.spent_usd, 0.0, "dollars are never accumulated");
+    }
+
+    /// The kernel completes a wake with no apps registered at all; a registered app is told once,
+    /// inside the wake's transaction.
+    #[test]
+    fn a_wake_completes_with_no_apps_and_an_app_hears_of_it() {
+        let _h = TempHome::new();
+        for (id, apps) in [("w-noapps", &[][..]), ("w-stub", &[&crate::app::tests::Stub as &dyn crate::app::App][..])] {
+            test_init(id, "a goal").unwrap();
+            let mut exec = FakeExec::new();
+            let who = id.to_string();
+            exec.on_exec(move || {
+                behave_well(&who);
+                leave_transcript(&who, 1, 10, 1, 0);
+            });
+            run_wake_with(apps, &args(id), &mut exec).unwrap();
+            let state = read_run(id).unwrap();
+            assert_eq!(state.wake.as_ref().unwrap().outcome, Some(WakeOutcome::Complete), "{id}");
+            assert_eq!(state.facts.contains_key("stub-saw-completion"), !apps.is_empty(), "{id}");
+        }
     }
 
     /// A failed wake's narration is the only clue to why, and there is no session left to read.

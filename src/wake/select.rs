@@ -37,6 +37,11 @@ pub fn all_modules() -> BTreeSet<&'static str> {
 /// - `artifacts/todo.md` exists: `todo`;
 /// - any module whose `guide-read` events name two or more distinct wakes.
 pub fn select_modules(state: &RunState, seen: &Seen) -> BTreeSet<&'static str> {
+    select_modules_with(crate::apps::APPS, state, seen)
+}
+
+/// `select_modules`, with the apps whose modules are added given rather than the registry's.
+pub fn select_modules_with(apps: &[&dyn crate::app::App], state: &RunState, seen: &Seen) -> BTreeSet<&'static str> {
     if !seen.journal.iter().any(|v| event(v) == "wake-started") {
         return all_modules();
     }
@@ -73,6 +78,9 @@ pub fn select_modules(state: &RunState, seen: &Seen) -> BTreeSet<&'static str> {
         if wakes.len() >= 2 {
             out.insert(module);
         }
+    }
+    for app in apps {
+        out.extend(app.modules(state, seen));
     }
     out
 }
@@ -146,6 +154,22 @@ mod tests {
         let mut j = woke();
         j.push(event);
         j
+    }
+
+    /// With no apps registered, a run with history gets the same modules as with the registry; an
+    /// app's modules are added to them.
+    #[test]
+    fn no_apps_choose_the_same_modules_and_an_app_adds_its_own() {
+        let mut state = state();
+        state.launcher.repos = vec!["repo".into()];
+        let mut journal = with(json!({"event": "message-sent"}));
+        journal.push(json!({"event": "output-published"}));
+        let seen = Seen { journal: &journal, todo: true };
+        let none = select_modules_with(&[], &state, &seen);
+        assert_eq!(none, select_modules(&state, &seen));
+        assert_eq!(none.iter().copied().collect::<Vec<_>>(), ["changes", "messages", "outputs", "todo"]);
+        let stub = select_modules_with(&[&crate::app::tests::Stub], &state, &seen);
+        assert!(stub.contains("stub-module") && stub.is_superset(&none), "{stub:?}");
     }
 
     #[test]

@@ -685,6 +685,11 @@ pub struct SetStatusArgs {
 }
 
 pub fn set_status(args: SetStatusArgs) -> Result<(), OttoError> {
+    set_status_with(crate::apps::APPS, args)
+}
+
+/// `set_status`, with the apps whose done blockers join a claim given rather than the registry's.
+pub fn set_status_with(apps: &[&dyn crate::app::App], args: SetStatusArgs) -> Result<(), OttoError> {
     let id = args.id.clone();
     if args.status == Status::Done {
         crate::notes::refuse_if_late(&id, "done")?;
@@ -702,7 +707,10 @@ pub fn set_status(args: SetStatusArgs) -> Result<(), OttoError> {
         // `done` is the one stop nothing comes back from, so by default a wake's `done` is a claim
         // the next wake checks cold (`DoneClaim`, `verify`). Due now, so it is checked straight away.
         if args.status == Status::Done && state.policy.verify_done {
-            let left_open = crate::todo::read(path).map(|t| t.open_items()).unwrap_or_default();
+            let mut left_open = crate::todo::read(path).map(|t| t.open_items()).unwrap_or_default();
+            for app in apps {
+                left_open.extend(app.done_blockers(path, state));
+            }
             let wake = state.wake.as_ref().map(|w| w.n).unwrap_or(0);
             state.done_claim = Some(super::DoneClaim {
                 by_wake: wake,
@@ -1855,6 +1863,22 @@ mod tests {
         let state = super::read_run("s-todo").unwrap();
         assert_eq!(state.done_claim.unwrap().left_open, vec!["cleanup".to_string()], "the claim carries them");
         assert!(journal().contains(r#""leftOpen":["cleanup"]"#), "got: {}", journal());
+    }
+
+    /// A registered app's done blockers join the claim's `left_open`; with no apps, only the todo.
+    #[test]
+    fn an_app_s_done_blockers_join_the_claim() {
+        use super::super::Status;
+        let _h = crate::paths::test_support::TempHome::new();
+        for (id, apps, want) in [
+            ("s-noapps", &[][..], vec![]),
+            ("s-stub", &[&crate::app::tests::Stub as &dyn crate::app::App][..], vec!["the stub's work".to_string()]),
+        ] {
+            super::test_init(id, "a goal").unwrap();
+            super::set_status_with(apps, super::SetStatusArgs { id: id.into(), status: Status::Done, reason: None, because: None })
+                .unwrap();
+            assert_eq!(super::read_run(id).unwrap().done_claim.unwrap().left_open, want, "{id}");
+        }
     }
 
     /// Put the run's latest wake at `n`, as if wake `n` were the one calling.
