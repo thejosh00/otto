@@ -456,7 +456,7 @@ pub enum Event {
         #[serde(skip_serializing_if = "Option::is_none")]
         wake: Option<u32>,
     },
-    /// The driver run filed work in the queue (`feedback::assign`). The item is in
+    /// The driver run filed work in the queue (`apps::feedback::assign`). The item is in
     /// `$OTTO_HOME/feedback.jsonl`, not here.
     FeedbackAssigned {
         report: u32,

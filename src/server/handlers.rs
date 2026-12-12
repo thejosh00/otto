@@ -339,20 +339,20 @@ struct Feedback {
 #[derive(Serialize)]
 struct ShownReport {
     #[serde(flatten)]
-    report: crate::feedback::Report,
+    report: crate::apps::feedback::Report,
     #[serde(skip_serializing_if = "Option::is_none")]
     from: Option<String>,
 }
 
 pub async fn feedback() -> Response {
     blocking(|| {
-        let mut reports = crate::feedback::all();
+        let mut reports = crate::apps::feedback::all();
         reports.reverse();
         let reports = reports
             .into_iter()
             .map(|report| ShownReport { from: report.assigned_by.as_deref().map(crate::paths::label_of), report })
             .collect();
-        Ok(Feedback { reports, next: crate::feedback::next().map(|r| r.id) })
+        Ok(Feedback { reports, next: crate::apps::feedback::next().map(|r| r.id) })
     })
     .await
 }
@@ -364,7 +364,7 @@ pub struct FeedbackBody {
 }
 
 pub async fn add_feedback(Json(body): Json<FeedbackBody>) -> Response {
-    blocking(move || crate::feedback::add(&body.text)).await
+    blocking(move || crate::apps::feedback::add(&body.text)).await
 }
 
 #[derive(Deserialize, Default)]
@@ -374,11 +374,11 @@ pub struct FeedbackWhy {
 }
 
 pub async fn close_feedback(Path(id): Path<u32>, Json(body): Json<FeedbackWhy>) -> Response {
-    blocking(move || crate::feedback::close(id, &body.why, None)).await
+    blocking(move || crate::apps::feedback::close(id, &body.why, None)).await
 }
 
 pub async fn reopen_feedback(Path(id): Path<u32>, Json(body): Json<FeedbackWhy>) -> Response {
-    blocking(move || crate::feedback::reopen(id, &body.why)).await
+    blocking(move || crate::apps::feedback::reopen(id, &body.why)).await
 }
 
 #[derive(Deserialize, Default)]

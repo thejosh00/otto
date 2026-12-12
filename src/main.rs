@@ -18,7 +18,6 @@ mod doc_examples;
 mod error;
 mod event;
 mod exec;
-mod feedback;
 mod fnv;
 mod gate;
 mod human;

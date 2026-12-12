@@ -43,6 +43,18 @@ use crate::event::Event;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+/// Feedback as an app (`crate::app`). Every hook is empty: feedback asks for no harness module,
+/// adds nothing to a progress mark, holds up no claim of done, sends no notice and does nothing
+/// when a wake completes. It is reached only from surfaces (`otto feedback`, the web page) and the
+/// `otto state feedback` / `otto state assign` commands, by `crate::apps::feedback::`.
+pub struct Feedback;
+
+impl crate::app::App for Feedback {
+    fn name(&self) -> &'static str {
+        "feedback"
+    }
+}
+
 pub const FILE: &str = "feedback.jsonl";
 /// Which run may assign work here, in a file of its own under `$OTTO_HOME`, by id. Absent: none.
 pub const DRIVER_FILE: &str = "feedback-driver";

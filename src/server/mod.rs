@@ -293,10 +293,10 @@ mod tests {
     fn the_feedback_page_is_told_who_assigned_an_item_by_name() {
         let _h = TempHome::new();
         test_init("f-driver", "a goal").unwrap();
-        crate::feedback::set_driver("f-driver").unwrap();
-        crate::feedback::assign("f-driver", None, "build this").unwrap();
-        crate::feedback::add("mine").unwrap();
-        crate::feedback::send("f-driver", "friction").unwrap();
+        crate::apps::feedback::set_driver("f-driver").unwrap();
+        crate::apps::feedback::assign("f-driver", None, "build this").unwrap();
+        crate::apps::feedback::add("mine").unwrap();
+        crate::apps::feedback::send("f-driver", "friction").unwrap();
         let (status, body) = rt().block_on(send(get_req("/api/feedback")));
         assert_eq!(status, StatusCode::OK, "{body}");
         let reports = body["data"]["reports"].as_array().or(body["reports"].as_array()).unwrap().clone();

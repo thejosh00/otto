@@ -3,4 +3,6 @@
 
 use crate::app::App;
 
-pub static APPS: &[&dyn App] = &[];
+pub mod feedback;
+
+pub static APPS: &[&dyn App] = &[&feedback::Feedback];

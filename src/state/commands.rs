@@ -1546,11 +1546,11 @@ pub struct FeedbackArgs {
     pub stdin: bool,
 }
 
-/// A wake tells otto's maker what got in its way (`crate::feedback`). Never fails: whatever happens
+/// A wake tells otto's maker what got in its way (`crate::apps::feedback`). Never fails: whatever happens
 /// it says so and exits 0, so a report can never cost the work.
 pub fn feedback(args: FeedbackArgs) -> Result<(), OttoError> {
     let sent = read_text_arg(args.body.as_deref(), args.body_file.as_deref(), args.stdin, "body")
-        .and_then(|text| crate::feedback::send(&args.id, &text));
+        .and_then(|text| crate::apps::feedback::send(&args.id, &text));
     match sent {
         Ok(report) => println!("otto: kept as feedback {} — thank you. Nothing to wait for; carry on with the work", report.id),
         Err(e) => eprintln!("otto: not kept: {} — carry on with the work", e.message),
@@ -1567,12 +1567,12 @@ pub struct AssignArgs {
     pub file: String,
 }
 
-/// The run a person named as the driver files work for the run building otto (`crate::feedback`).
+/// The run a person named as the driver files work for the run building otto (`crate::apps::feedback`).
 /// Unlike `feedback`, every refusal is a real failure: this is the run's work, not a side channel.
 pub fn assign(args: AssignArgs) -> Result<(), OttoError> {
     let text = read_text_arg(None, Some(&args.file), false, "file")?;
     let caller = std::env::var("OTTO_RUN_ID").ok();
-    let report = crate::feedback::assign(&args.id, caller.as_deref(), &text)?;
+    let report = crate::apps::feedback::assign(&args.id, caller.as_deref(), &text)?;
     println!("filed as report {}, marked as from {}", report.id, crate::paths::label_of(&report.run));
     Ok(())
 }

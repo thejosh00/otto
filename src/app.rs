@@ -69,17 +69,22 @@ pub(crate) mod tests {
             vec!["the stub's work".to_string()]
         }
         fn notices(&self, _run_dir: &Path, _state: &RunState) -> Vec<Notice> {
-            vec![Notice { key: "stub".to_string(), message: "from the stub".to_string() }]
+            vec![Notice {
+                key: "stub".to_string(),
+                message: "from the stub".to_string(),
+            }]
         }
         fn wake_completed(&self, _id: &str, _run_dir: &Path, state: &mut RunState, _n: u32) {
-            state.facts.insert("stub-saw-completion".to_string(), serde_json::Value::Bool(true));
+            state.facts.insert(
+                "stub-saw-completion".to_string(),
+                serde_json::Value::Bool(true),
+            );
         }
     }
 
     #[test]
-    fn the_registry_names_its_apps_once() {
+    fn the_registry_holds_feedback() {
         let names: Vec<&str> = crate::apps::APPS.iter().map(|a| a.name()).collect();
-        let unique: std::collections::BTreeSet<&str> = names.iter().copied().collect();
-        assert_eq!(names.len(), unique.len(), "{names:?}");
+        assert_eq!(names, ["feedback"]);
     }
 }

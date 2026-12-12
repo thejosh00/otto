@@ -190,9 +190,9 @@ pub enum FeedbackCommand {
     },
 }
 
-/// What wakes have said about otto itself, and what you've asked of it (`crate::feedback`).
+/// What wakes have said about otto itself, and what you've asked of it (`crate::apps::feedback`).
 fn feedback_command(command: FeedbackCommand) -> Result<(), OttoError> {
-    use crate::feedback as f;
+    use crate::apps::feedback as f;
     let moved = |report: f::Report| println!("report {} is {}", report.id, report.status.as_str());
     match command {
         FeedbackCommand::Add { text } => {
@@ -242,27 +242,27 @@ fn feedback_command(command: FeedbackCommand) -> Result<(), OttoError> {
     Ok(())
 }
 
-fn print_report(report: &crate::feedback::Report) {
+fn print_report(report: &crate::apps::feedback::Report) {
     print!("{}", render_report(report));
 }
 
 /// A report as `otto feedback` lists it: one line saying who and what state, then its text, the
 /// modules a wake's report was given, and why it was closed or reopened.
-fn render_report(report: &crate::feedback::Report) -> String {
+fn render_report(report: &crate::apps::feedback::Report) -> String {
     use std::fmt::Write as _;
     let mut out = String::new();
     let harness = crate::wake::prompt::harness_id();
     let who = match (&report.assigned_by, report.source) {
         (Some(run), _) => format!("from {}", crate::paths::label_of(run)),
-        (None, crate::feedback::Source::Person) => "you".to_string(),
-        (None, crate::feedback::Source::Wake) => {
+        (None, crate::apps::feedback::Source::Person) => "you".to_string(),
+        (None, crate::apps::feedback::Source::Wake) => {
             let wake = report.wake.map(|n| format!(", wake {n}")).unwrap_or_default();
             format!("{}{wake}", crate::paths::label_of(&report.run))
         }
     };
     // What the wake was running, and on which harness, says how to read a report of friction. A
     // driver's item is work passed along.
-    let a_wake_s_report = report.source == crate::feedback::Source::Wake && report.assigned_by.is_none();
+    let a_wake_s_report = report.source == crate::apps::feedback::Source::Wake && report.assigned_by.is_none();
     let mut about = vec![report.status.as_str().to_string()];
     if a_wake_s_report && !report.wraps.is_empty() {
         about.push(report.wraps.clone());
@@ -301,7 +301,7 @@ pub fn feedback(args: FeedbackArgs) -> Result<(), OttoError> {
         return feedback_command(command);
     }
     if !args.done.is_empty() {
-        let marked = crate::feedback::mark_handled(&args.done)?;
+        let marked = crate::apps::feedback::mark_handled(&args.done)?;
         let list = |ids: &[u32]| ids.iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
         match marked.len() {
             0 => println!("already handled"),
@@ -309,8 +309,8 @@ pub fn feedback(args: FeedbackArgs) -> Result<(), OttoError> {
         }
         return Ok(());
     }
-    let mut reports: Vec<crate::feedback::Report> =
-        crate::feedback::all().into_iter().filter(|r| args.all || r.handled_at.is_none()).collect();
+    let mut reports: Vec<crate::apps::feedback::Report> =
+        crate::apps::feedback::all().into_iter().filter(|r| args.all || r.handled_at.is_none()).collect();
     reports.reverse();
     if args.json {
         println!("{}", serde_json::to_string_pretty(&reports)?);
@@ -2689,7 +2689,7 @@ mod tests {
     use crate::state::commands::{open_gate, test_init, OpenGateArgs};
     use crate::state::transaction;
 
-    fn a_wake_s_report(harness: &str, modules: Option<Vec<String>>) -> crate::feedback::Report {
+    fn a_wake_s_report(harness: &str, modules: Option<Vec<String>>) -> crate::apps::feedback::Report {
         serde_json::from_value(serde_json::json!({
             "id": 5, "at": "2026-11-29T10:00:00Z", "source": "wake", "status": "open", "run": "3", "wake": 2,
             "wraps": "goal-only", "harness": harness, "text": "nothing told me how to publish", "modules": modules,
