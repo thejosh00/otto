@@ -294,21 +294,21 @@ pub fn due() -> Option<String> {
 }
 
 /// The change a report was handed to, if it can still be found.
-fn change_of(report: &Report) -> Option<crate::changes::Change> {
-    let r = crate::changes::ChangeRef::parse(report.change.as_deref()?).ok()?;
+fn change_of(report: &Report) -> Option<crate::apps::changes::Change> {
+    let r = crate::apps::changes::ChangeRef::parse(report.change.as_deref()?).ok()?;
     let dir = crate::paths::run_dir(&r.run).ok()?;
-    crate::changes::index_or_empty(&dir).changes.into_iter().find(|c| c.n == r.n)
+    crate::apps::changes::index_or_empty(&dir).changes.into_iter().find(|c| c.n == r.n)
 }
 
 /// Still marked building, though the change it was handed to has landed.
 fn change_landed(report: &Report) -> bool {
-    use crate::changes::ChangeState::{Landed, Merged};
+    use crate::apps::changes::ChangeState::{Landed, Merged};
     report.status == Status::Building && change_of(report).is_some_and(|c| matches!(c.state, Landed | Merged))
 }
 
 /// Over, sent back, or gone. An unreadable one is a wake too: only a wake can sort that out.
 fn change_wants_its_author(report: &Report) -> bool {
-    change_of(report).is_none_or(|c| c.state.is_over() || c.whose_move() == crate::changes::Move::Author)
+    change_of(report).is_none_or(|c| c.state.is_over() || c.whose_move() == crate::apps::changes::Move::Author)
 }
 
 /// Its change is out. Refused while another is, which is how `next`'s one-at-a-time holds for a run
@@ -320,7 +320,7 @@ fn change_wants_its_author(report: &Report) -> bool {
 /// whole of it wanting verifying.
 pub fn building(id: u32, change: &str) -> Result<Report, OttoError> {
     // The run's whole id, not its short form: what's unambiguous today may not stay so.
-    let change = crate::changes::ChangeRef::parse(change)?;
+    let change = crate::apps::changes::ChangeRef::parse(change)?;
     let change = format!("{}/{}", change.run, change.n);
     edit(|reports| {
         let elsewhere = |r: &&Report| r.status == Status::Building && r.id != id && r.change.as_deref() != Some(change.as_str());
@@ -1048,7 +1048,7 @@ mod tests {
     /// Everything that wants the run has to get past its check script.
     #[test]
     fn due_says_what_wants_a_wake_and_stays_quiet_while_a_change_waits_on_you() {
-        use crate::changes::tests::{r, repo, submit_fix};
+        use crate::apps::changes::tests::{r, repo, submit_fix};
         let _h = TempHome::new();
         test_init("f-due", "a goal").unwrap();
         assert_eq!(due(), None);
@@ -1056,14 +1056,14 @@ mod tests {
         assert!(due().unwrap().contains("report 1 is next"));
 
         let repo = repo();
-        crate::changes::submit("f-due", &submit_fix(&repo, "Shout")).unwrap();
+        crate::apps::changes::submit("f-due", &submit_fix(&repo, "Shout")).unwrap();
         building(1, "f-due/1").unwrap();
         assert_eq!(due(), None, "it's with the person");
 
-        crate::changes::revise(&r("f-due", 1), "shout louder").unwrap();
+        crate::apps::changes::revise(&r("f-due", 1), "shout louder").unwrap();
         assert!(due().unwrap().contains("wants its author"), "sent back");
 
-        crate::changes::drop_change(&r("f-due", 1), Some("not this way")).unwrap();
+        crate::apps::changes::drop_change(&r("f-due", 1), Some("not this way")).unwrap();
         assert!(due().unwrap().contains("wants its author"), "dropped: a wake closes or rebuilds it");
 
         landed(1).unwrap();
@@ -1073,23 +1073,23 @@ mod tests {
     }
 
     /// A report handed to a change, and that change put on main the way the lander does it.
-    fn report_whose_change_landed(run: &str) -> crate::changes::tests::Repo {
-        use crate::changes::tests::{r, repo, seen, set_lander, sh, submit_fix};
+    fn report_whose_change_landed(run: &str) -> crate::apps::changes::tests::Repo {
+        use crate::apps::changes::tests::{r, repo, seen, set_lander, sh, submit_fix};
         let lander = format!("{run}-lander");
         test_init(run, "a goal").unwrap();
         test_init(&lander, "land changes").unwrap();
         add("a thing").unwrap();
         let repo = repo();
-        crate::changes::submit(run, &submit_fix(&repo, "Shout")).unwrap();
+        crate::apps::changes::submit(run, &submit_fix(&repo, "Shout")).unwrap();
         building(1, &format!("{run}/1")).unwrap();
         assert!(verified(1).is_err(), "its change hasn't landed");
         assert_eq!(status_of(1), Status::Building);
 
         set_lander(&lander);
-        crate::changes::approve(&[seen(r(run, 1))], None, None).unwrap();
-        let sha = crate::changes::claim(&lander, &r(run, 1)).unwrap().sha.unwrap();
+        crate::apps::changes::approve(&[seen(r(run, 1))], None, None).unwrap();
+        let sha = crate::apps::changes::claim(&lander, &r(run, 1)).unwrap().sha.unwrap();
         sh(&repo.wt, &["push", "--quiet", "origin", &format!("{sha}:main")]);
-        crate::changes::landed_by_step(&lander, &r(run, 1), &sha, false, None).unwrap();
+        crate::apps::changes::landed_by_step(&lander, &r(run, 1), &sha, false, None).unwrap();
         repo
     }
 
@@ -1112,8 +1112,8 @@ mod tests {
     /// report at the next, and `due` stops calling a landed first part a report to verify.
     #[test]
     fn a_report_built_in_several_changes_follows_the_latest() {
-        use crate::changes::tests::{sh, submit_fix};
-        use crate::changes::Submit;
+        use crate::apps::changes::tests::{sh, submit_fix};
+        use crate::apps::changes::Submit;
         let _h = TempHome::new();
         let repo = report_whose_change_landed("f-parts");
         assert!(due().unwrap().contains("landed and wants verifying"));
@@ -1122,7 +1122,7 @@ mod tests {
         sh(&repo.main, &["worktree", "add", "--quiet", "-b", "fix2", wt2.to_str().unwrap()]);
         std::fs::write(wt2.join("b.txt"), "ALPHA\n").unwrap();
         sh(&wt2, &["commit", "--quiet", "-am", "shout alpha"]);
-        crate::changes::submit("f-parts", &Submit { branch: "fix2", ..submit_fix(&repo, "second part") }).unwrap();
+        crate::apps::changes::submit("f-parts", &Submit { branch: "fix2", ..submit_fix(&repo, "second part") }).unwrap();
 
         let moved = building(1, "f-parts/2").unwrap();
         assert_eq!((moved.status, moved.change.as_deref()), (Status::Building, Some("f-parts/2")));

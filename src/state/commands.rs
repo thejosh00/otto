@@ -765,7 +765,7 @@ pub fn set_status_with(apps: &[&dyn crate::app::App], args: SetStatusArgs) -> Re
         );
     }
     if args.status == Status::Done {
-        let open = crate::changes::open_of(&crate::paths::run_dir(&id)?);
+        let open = crate::apps::changes::open_of(&crate::paths::run_dir(&id)?);
         if !open.is_empty() {
             let items: Vec<String> = open.iter().map(|item| format!("  - {item}")).collect();
             eprintln!(

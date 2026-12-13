@@ -6,6 +6,7 @@
 
 use crate::app::App;
 
+pub mod changes;
 pub mod feedback;
 pub mod inbox;
 pub mod messages;
@@ -22,7 +23,7 @@ pub enum AppEvent {
     Feedback(feedback::FeedbackEvent),
     Outputs(outputs::OutputsEvent),
     Messages(messages::MessagesEvent),
-    Changes(crate::changes::ChangesEvent),
+    Changes(crate::apps::changes::ChangesEvent),
     Chat(crate::chat::ChatEvent),
 }
 
@@ -33,7 +34,7 @@ impl AppEvent {
             feedback::FeedbackEvent::NAMES,
             outputs::OutputsEvent::NAMES,
             messages::MessagesEvent::NAMES,
-            crate::changes::ChangesEvent::NAMES,
+            crate::apps::changes::ChangesEvent::NAMES,
             crate::chat::ChatEvent::NAMES,
         ]
         .into_iter()
@@ -56,6 +57,6 @@ into_event! {
     Feedback(feedback::FeedbackEvent),
     Outputs(outputs::OutputsEvent),
     Messages(messages::MessagesEvent),
-    Changes(crate::changes::ChangesEvent),
+    Changes(crate::apps::changes::ChangesEvent),
     Chat(crate::chat::ChatEvent),
 }

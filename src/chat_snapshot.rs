@@ -63,7 +63,7 @@ impl Record {
     /// A changed file as a person would write it: `~/threads/srx/log.md`.
     pub fn shown(&self, change: &Changed) -> String {
         let folder = self.folders.get(change.folder).map(String::as_str).unwrap_or("?");
-        crate::changes::home_relative(&format!("{folder}/{}", change.path))
+        crate::apps::changes::home_relative(&format!("{folder}/{}", change.path))
     }
 
     pub fn shown_all(&self) -> Vec<String> {
@@ -115,7 +115,7 @@ pub fn take(run_dir: &Path, folders: &[PathBuf], session: &str) -> Result<Snapsh
             return Err(OttoError::usage(format!(
                 "{} has grown past the {} files or {} MB a chat's snapshot copies (`.git` not counted): \
                  name a smaller folder with `otto chat-edits`, or chat with --read-only",
-                crate::changes::home_relative(&folder.to_string_lossy()),
+                crate::apps::changes::home_relative(&folder.to_string_lossy()),
                 crate::chat_edits::MAX_FILES,
                 crate::chat_edits::MAX_BYTES / (1024 * 1024)
             )));

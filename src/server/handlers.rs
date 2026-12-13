@@ -48,7 +48,7 @@ pub async fn list_runs(Query(q): Query<ListQuery>) -> Response {
 }
 
 pub async fn standard_agents() -> Response {
-    blocking(crate::agents::view).await
+    blocking(crate::apps::changes::agents::view).await
 }
 
 #[derive(Deserialize, Default)]
@@ -255,7 +255,7 @@ pub async fn delete(Path(id): Path<String>, Json(body): Json<DeleteBody>) -> Res
 }
 
 pub async fn unused() -> Response {
-    blocking(|| Ok::<_, OttoError>(crate::cleanup::find())).await
+    blocking(|| Ok::<_, OttoError>(crate::apps::changes::cleanup::find())).await
 }
 
 #[derive(Deserialize, Default)]
@@ -266,7 +266,7 @@ pub struct CleanupBody {
 }
 
 pub async fn cleanup(Json(body): Json<CleanupBody>) -> Response {
-    blocking(move || crate::cleanup::remove(&body.paths)).await
+    blocking(move || crate::apps::changes::cleanup::remove(&body.paths)).await
 }
 
 #[derive(Deserialize, Default)]
@@ -499,11 +499,11 @@ pub struct ChangesQuery {
 }
 
 pub async fn changes(Query(q): Query<ChangesQuery>) -> Response {
-    blocking(move || crate::changes::list(q.all)).await
+    blocking(move || crate::apps::changes::list(q.all)).await
 }
 
 pub async fn change(Path((id, n)): Path<(String, u32)>, Query(q): Query<OutputQuery>) -> Response {
-    blocking(move || crate::changes::read(&crate::changes::ChangeRef::parse(&format!("{id}/{n}"))?, q.v)).await
+    blocking(move || crate::apps::changes::read(&crate::apps::changes::ChangeRef::parse(&format!("{id}/{n}"))?, q.v)).await
 }
 
 #[derive(Deserialize)]
@@ -517,7 +517,7 @@ pub struct DeltaQuery {
 }
 
 pub async fn change_delta(Path((id, n)): Path<(String, u32)>, Query(q): Query<DeltaQuery>) -> Response {
-    blocking(move || crate::changes::delta(&crate::changes::ChangeRef::parse(&format!("{id}/{n}"))?, q.v, q.since)).await
+    blocking(move || crate::apps::changes::delta(&crate::apps::changes::ChangeRef::parse(&format!("{id}/{n}"))?, q.v, q.since)).await
 }
 
 /// One file of a version's evidence, as itself rather than JSON: a screenshot the page shows as an
@@ -526,7 +526,7 @@ pub async fn change_delta(Path((id, n)): Path<(String, u32)>, Query(q): Query<De
 pub async fn change_evidence(Path((id, n, k, name)): Path<(String, u32, u32, String)>) -> Response {
     use axum::http::header;
     use axum::response::IntoResponse;
-    let found = tokio::task::spawn_blocking(move || crate::changes::evidence_file(&crate::changes::ChangeRef::parse(&format!("{id}/{n}"))?, k, &name)).await;
+    let found = tokio::task::spawn_blocking(move || crate::apps::changes::evidence_file(&crate::apps::changes::ChangeRef::parse(&format!("{id}/{n}"))?, k, &name)).await;
     match found {
         Ok(Ok((e, bytes))) => (
             [
@@ -591,7 +591,7 @@ pub async fn discard_replies(Path((id, n)): Path<(String, u32)>, Json(body): Jso
 }
 
 pub async fn allow_change(Path((id, n)): Path<(String, u32)>, Json(body): Json<ChangeWordsBody>) -> Response {
-    blocking(move || crate::changes::allow(&crate::changes::ChangeRef::parse(&format!("{id}/{n}"))?, body.text.as_deref())).await
+    blocking(move || crate::apps::changes::allow(&crate::apps::changes::ChangeRef::parse(&format!("{id}/{n}"))?, body.text.as_deref())).await
 }
 
 pub async fn answer_change(Path((id, n)): Path<(String, u32)>, Json(body): Json<ChangeWordsBody>) -> Response {
@@ -648,12 +648,12 @@ pub async fn processes() -> Response {
             .into_iter()
             .map(|p| ProcessRow {
                 builtin: !config.processes.iter().any(|q| q.name.eq_ignore_ascii_case(&p.name)),
-                projects: config.projects_of(&p.name).iter().map(|r| crate::changes::home_relative(r)).collect(),
+                projects: config.projects_of(&p.name).iter().map(|r| crate::apps::changes::home_relative(r)).collect(),
                 process: p,
             })
             .collect();
-        let projects = config.projects.iter().map(|(repo, p)| ProjectRow { repo: crate::changes::home_relative(repo), process: p.clone() }).collect();
-        let mut known: Vec<String> = crate::changes::list(true)?.changes.into_iter().map(|l| l.repo).collect();
+        let projects = config.projects.iter().map(|(repo, p)| ProjectRow { repo: crate::apps::changes::home_relative(repo), process: p.clone() }).collect();
+        let mut known: Vec<String> = crate::apps::changes::list(true)?.changes.into_iter().map(|l| l.repo).collect();
         known.sort();
         known.dedup();
         Ok::<_, OttoError>(ProcessesView { processes, projects, known })
@@ -695,7 +695,7 @@ struct ProjectSet {
 pub async fn set_project(Json(body): Json<ProjectBody>) -> Response {
     blocking(move || {
         let (repo, process) = crate::config::save_project(&body.repo, body.process.as_deref())?;
-        Ok::<_, OttoError>(ProjectSet { repo: crate::changes::home_relative(&repo), process })
+        Ok::<_, OttoError>(ProjectSet { repo: crate::apps::changes::home_relative(&repo), process })
     })
     .await
 }

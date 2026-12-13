@@ -202,7 +202,7 @@ fn every_documented_config_loads() {
 /// sample here does not compile.
 fn one_of_each_event() -> Vec<crate::event::Event> {
     use crate::apps::feedback::FeedbackEvent::*;
-    use crate::changes::ChangesEvent::*;
+    use crate::apps::changes::ChangesEvent::*;
     use crate::chat::ChatEvent::*;
     use crate::event::Event::*;
     use crate::apps::messages::MessagesEvent::*;
@@ -303,7 +303,7 @@ fn one_of_each_event() -> Vec<crate::event::Event> {
         ChatUndone { chat: 1, files: vec![s()] }.into(),
         StatusNotUpdated { wake: 2, since: Some(1), said: vec![s()] }.into(),
         ChangeSubmitted { change: 1, version: 1, title: s(), sha: s(), branch: s() }.into(),
-        ChangeMoved { change: 1, state: crate::changes::ChangeState::Landed, by: s(), what: s() }.into(),
+        ChangeMoved { change: 1, state: crate::apps::changes::ChangeState::Landed, by: s(), what: s() }.into(),
     ];
     for event in &events {
         match event {

@@ -1072,7 +1072,7 @@ fn the_lander_saying_it_landed_is_refused_and_told_to_ask() {
     assert!(due.contains("\"remote\""), "{due}");
 }
 
-// ---- Installing after a landing on the otto repository (src/landing/install.rs) ----
+// ---- Installing after a landing on the otto repository (src/apps/changes/landing/install.rs) ----
 
 /// A stand-in for install.sh: it says what it was given, and on request does what `otto agent
 /// start` does to the job that started it (kills its process group), waits to be let go, fails, or dies.

@@ -784,7 +784,7 @@ pub fn changes(args: ChangesArgs) -> Result<(), OttoError> {
             return Ok(());
         }
         Some(ChangesCommand::Allow(a)) => {
-            let d = crate::changes::allow(&crate::changes::ChangeRef::parse(&a.change)?, Some(&a.words))?;
+            let d = crate::apps::changes::allow(&crate::apps::changes::ChangeRef::parse(&a.change)?, Some(&a.words))?;
             let allowed = crate::config::allowed_changes(Some(a.words.clone()));
             println!(
                 "{}: the babysitter changes {} on its pull request without you",
@@ -813,14 +813,14 @@ pub fn changes(args: ChangesArgs) -> Result<(), OttoError> {
         None => {}
     }
     if args.due {
-        println!("{}", serde_json::to_string_pretty(&crate::changes::due()?)?);
+        println!("{}", serde_json::to_string_pretty(&crate::apps::changes::due()?)?);
         return Ok(());
     }
     if args.watch {
-        println!("{}", serde_json::to_string_pretty(&crate::changes::watch()?)?);
+        println!("{}", serde_json::to_string_pretty(&crate::apps::changes::watch()?)?);
         return Ok(());
     }
-    let view = crate::changes::list(args.all)?;
+    let view = crate::apps::changes::list(args.all)?;
     if args.json {
         println!("{}", serde_json::to_string_pretty(&view)?);
         return Ok(());
@@ -829,7 +829,7 @@ pub fn changes(args: ChangesArgs) -> Result<(), OttoError> {
         println!("no changes{}", if args.all { "" } else { " open, or finished this week (--all shows every one)" });
         return Ok(());
     }
-    use crate::changes::Move;
+    use crate::apps::changes::Move;
     let title_width = terminal_width().saturating_sub(48).clamp(30, 70);
     let groups: [(&str, fn(Move) -> bool); 3] = [
         ("waiting on you", |m| m == Move::You),
@@ -837,7 +837,7 @@ pub fn changes(args: ChangesArgs) -> Result<(), OttoError> {
         ("done", |m| m == Move::Nobody),
     ];
     for (heading, belongs) in groups {
-        let rows: Vec<&crate::changes::Line> = view.changes.iter().filter(|l| belongs(l.whose)).collect();
+        let rows: Vec<&crate::apps::changes::Line> = view.changes.iter().filter(|l| belongs(l.whose)).collect();
         if rows.is_empty() {
             continue;
         }
@@ -865,8 +865,8 @@ pub fn changes(args: ChangesArgs) -> Result<(), OttoError> {
 }
 
 /// How the person said changes land, when they said: `None` leaves each to its process.
-pub fn approve_how(pr: bool, push: bool, merge_when_ready: bool) -> Option<crate::changes::How> {
-    use crate::changes::{How, LandMode};
+pub fn approve_how(pr: bool, push: bool, merge_when_ready: bool) -> Option<crate::apps::changes::How> {
+    use crate::apps::changes::{How, LandMode};
     match (pr || merge_when_ready, push) {
         (true, _) => Some(How { mode: LandMode::Pr, merge_when_ready }),
         (false, true) => Some(How { mode: LandMode::Push, merge_when_ready: false }),
@@ -884,35 +884,35 @@ fn print_woke(out: &crate::core::ChangeOutcome, otherwise: &str) {
 }
 
 /// Where a change is, in a few plain words.
-fn change_state_words(l: &crate::changes::Line) -> String {
-    use crate::changes::ChangeState::*;
+fn change_state_words(l: &crate::apps::changes::Line) -> String {
+    use crate::apps::changes::ChangeState::*;
     let short = |s: &str| s[..s.len().min(7)].to_string();
     match l.state {
         Review => "waiting for your review".into(),
         Revising if l.author_gone => "sent back, but its run is over".into(),
         Revising => "its author is revising it".into(),
         // Its run says approved, and there is no approval of yours on record (`changes::line`): nothing lands it.
-        Approved | Landing if l.whose == crate::changes::Move::You => "its run says approved, with no approval of yours on record: yours to approve again".into(),
+        Approved | Landing if l.whose == crate::apps::changes::Move::You => "its run says approved, with no approval of yours on record: yours to approve again".into(),
         Approved => "approved; waiting for the lander".into(),
         Landing if l.installing => "landed; otto is installing it".into(),
         Landing => "the lander is landing it".into(),
         Landed => match (&l.landed_sha, l.whose) {
-            (Some(sha), crate::changes::Move::Lander) => format!("landed at {}; cleaning up", short(sha)),
+            (Some(sha), crate::apps::changes::Move::Lander) => format!("landed at {}; cleaning up", short(sha)),
             (Some(sha), _) => format!("landed at {}", short(sha)),
             (None, _) => "landed".into(),
         },
-        Dropped if l.whose == crate::changes::Move::Lander => "dropped; cleaning up".into(),
+        Dropped if l.whose == crate::apps::changes::Move::Lander => "dropped; cleaning up".into(),
         Dropped => "dropped".into(),
         NeedsYou => format!("its agent asks: {}", l.asking.as_deref().unwrap_or("(see the change)")),
         ReadyToMerge => format!("{} is approved and passing: yours to merge", pr_name(l)),
         PrOpen if l.replies > 0 => format!("{}: {} repl{} drafted for you to post", pr_name(l), l.replies, if l.replies == 1 { "y" } else { "ies" }),
         PrOpen => match l.whose {
-            crate::changes::Move::Ci => format!("{}: waiting on CI", pr_name(l)),
-            crate::changes::Move::Lander => format!("{}: the lander is on it", pr_name(l)),
+            crate::apps::changes::Move::Ci => format!("{}: waiting on CI", pr_name(l)),
+            crate::apps::changes::Move::Lander => format!("{}: the lander is on it", pr_name(l)),
             _ => format!("{}: waiting on review", pr_name(l)),
         },
         Merged => match (&l.landed_sha, l.whose) {
-            (Some(sha), crate::changes::Move::Lander) => format!("{} merged at {}; cleaning up", pr_name(l), short(sha)),
+            (Some(sha), crate::apps::changes::Move::Lander) => format!("{} merged at {}; cleaning up", pr_name(l), short(sha)),
             (Some(sha), _) => format!("{} merged at {}", pr_name(l), short(sha)),
             (None, _) => "merged".into(),
         },
@@ -920,14 +920,14 @@ fn change_state_words(l: &crate::changes::Line) -> String {
     }
 }
 
-fn pr_name(l: &crate::changes::Line) -> String {
+fn pr_name(l: &crate::apps::changes::Line) -> String {
     match l.pr.as_ref().and_then(|p| p.number) {
         Some(n) => format!("PR #{n}"),
         None => "its pull request".into(),
     }
 }
 
-fn change_flags(l: &crate::changes::Line) -> String {
+fn change_flags(l: &crate::apps::changes::Line) -> String {
     let mut flags = Vec::new();
     if l.large {
         flags.push(format!("large ({} lines)", l.add + l.del));
@@ -945,8 +945,8 @@ fn change_flags(l: &crate::changes::Line) -> String {
 }
 
 fn changes_show(a: ChangesShowArgs) -> Result<(), OttoError> {
-    let r = crate::changes::ChangeRef::parse(&a.change)?;
-    let d = crate::changes::read(&r, a.version)?;
+    let r = crate::apps::changes::ChangeRef::parse(&a.change)?;
+    let d = crate::apps::changes::read(&r, a.version)?;
     if a.json {
         println!("{}", serde_json::to_string_pretty(&d)?);
         return Ok(());
@@ -979,10 +979,10 @@ fn changes_show(a: ChangesShowArgs) -> Result<(), OttoError> {
                 .collect::<String>()
         );
     }
-    if let (Some(ask), crate::changes::ChangeState::NeedsYou) = (&d.change.ask, d.change.state) {
+    if let (Some(ask), crate::apps::changes::ChangeState::NeedsYou) = (&d.change.ask, d.change.state) {
         println!("\nits agent asks:\n\n{}\n\notto changes answer {} --text \"…\"", ask.question.trim_end(), l.reference);
     }
-    for r in d.change.replies.iter().filter(|r| r.state == crate::changes::ReplyState::Draft) {
+    for r in d.change.replies.iter().filter(|r| r.state == crate::apps::changes::ReplyState::Draft) {
         println!("\na reply drafted to {}:\n{}\n  otto changes post {} --comment {}", r.comment, r.text, l.reference, r.comment);
     }
     match &d.text {
@@ -1002,7 +1002,7 @@ fn changes_show(a: ChangesShowArgs) -> Result<(), OttoError> {
     if !d.evidence.is_empty() {
         println!("evidence ({}; pictures show on the web page):", d.evidence.len());
         for e in &d.evidence {
-            println!("  {}", crate::changes::home_relative(&e.file));
+            println!("  {}", crate::apps::changes::home_relative(&e.file));
         }
     } else if let Some(why) = &v.no_evidence {
         println!("no evidence: {why}");
@@ -1027,7 +1027,7 @@ fn changes_show(a: ChangesShowArgs) -> Result<(), OttoError> {
         println!("  {:>8}  {:<6} {}", crate::clock::relative(m.at), m.by, m.what);
     }
     if let Some(since) = a.since {
-        let delta = crate::changes::delta(&crate::changes::ChangeRef::parse(&a.change)?, a.version, since)?;
+        let delta = crate::apps::changes::delta(&crate::apps::changes::ChangeRef::parse(&a.change)?, a.version, since)?;
         match (&delta.patch, &delta.unavailable) {
             (Some(p), _) if p.is_empty() && delta.rebased => println!("\nsince v{since}: nothing of its author's, only moved onto newer code on {}", d.change.base),
             (Some(p), _) if p.is_empty() => println!("\nsince v{since}: no difference"),
@@ -1045,9 +1045,9 @@ fn changes_show(a: ChangesShowArgs) -> Result<(), OttoError> {
             println!("what changed since v{p}: otto changes show {}{} --since {p}", l.reference, if v.k < d.change.latest().k { format!(" --version {}", v.k) } else { String::new() }, p = v.k - 1);
         }
     }
-    if l.whose == crate::changes::Move::You && d.change.state == crate::changes::ChangeState::ReadyToMerge {
+    if l.whose == crate::apps::changes::Move::You && d.change.state == crate::apps::changes::ChangeState::ReadyToMerge {
         println!("\notto changes merge {}      merge its pull request", l.reference);
-    } else if l.whose == crate::changes::Move::You && d.change.state == crate::changes::ChangeState::Review {
+    } else if l.whose == crate::apps::changes::Move::You && d.change.state == crate::apps::changes::ChangeState::Review {
         if let Some(pr) = &d.change.pr {
             println!(
                 "\nIt is on its pull request, {}.\notto changes approve {r}@v{k}   update its pull request\notto changes revise {r} --text \"…\"\notto changes drop {r}",
@@ -1058,8 +1058,8 @@ fn changes_show(a: ChangesShowArgs) -> Result<(), OttoError> {
             return Ok(());
         }
         let (as_said, other, other_words) = match d.process.mode {
-            crate::changes::LandMode::Push => (format!("land it on {}", d.change.base), "--pr  ", "as a pull request instead".to_string()),
-            crate::changes::LandMode::Pr => (
+            crate::apps::changes::LandMode::Push => (format!("land it on {}", d.change.base), "--pr  ", "as a pull request instead".to_string()),
+            crate::apps::changes::LandMode::Pr => (
                 format!("open it as a pull request{}", if d.process.merge_when_ready { ", merged when ready" } else { "" }),
                 "--push",
                 format!("land it on {} instead", d.change.base),
@@ -1090,7 +1090,7 @@ pub fn config_lander(run: Option<String>, off: bool) -> Result<(), OttoError> {
             let id = crate::config::save_lander(Some(&run))?.expect("a run was named");
             println!("lander: {} — it alone lands approved changes, and approving one wakes it", crate::paths::label_of(&id));
         }
-        None => match crate::changes::lander_ref() {
+        None => match crate::apps::changes::lander_ref() {
             Some(l) if l.alive => println!("{}", crate::paths::label(&l.short, &l.name)),
             Some(l) => println!("{} — it is stopped or done, so nothing lands; resume it or name another", crate::paths::label(&l.short, &l.name)),
             None => println!("not set — otto makes a lander on its next pass (`otto poke`); `otto config lander <run>` names another"),
@@ -1105,7 +1105,7 @@ pub struct ConfigProcessArgs {
     pub name: Option<String>,
     /// What approving a change does: push it to its base, or open a pull request. Needed to make one
     #[arg(long, value_enum)]
-    pub mode: Option<crate::changes::LandMode>,
+    pub mode: Option<crate::apps::changes::LandMode>,
     /// With --mode pr: merge it once it is approved and passing, without asking again (or `false`)
     #[arg(long, value_name = "BOOL", num_args = 0..=1, default_missing_value = "true")]
     pub merge_when_ready: Option<bool>,
@@ -1148,11 +1148,11 @@ fn print_process(p: &crate::config::Process, followers: &[String]) {
     if let Some(land) = &p.land {
         println!("  landing one:  {land}");
     }
-    if p.mode == crate::changes::LandMode::Pr {
+    if p.mode == crate::apps::changes::LandMode::Pr {
         println!("  on its pull request, changed without you: {}", p.allow_changes.as_deref().unwrap_or("nothing"));
     }
     if !followers.is_empty() {
-        println!("  followed by:  {}", followers.iter().map(|r| crate::changes::home_relative(r)).collect::<Vec<_>>().join(", "));
+        println!("  followed by:  {}", followers.iter().map(|r| crate::apps::changes::home_relative(r)).collect::<Vec<_>>().join(", "));
     }
 }
 
@@ -1195,8 +1195,8 @@ pub fn config_process(a: ConfigProcessArgs) -> Result<(), OttoError> {
     // A process switched to push stops merging when ready, rather than refusing to save.
     let merge_when_ready = match (a.merge_when_ready, mode) {
         (Some(m), _) => m,
-        (None, crate::changes::LandMode::Push) => false,
-        (None, crate::changes::LandMode::Pr) => existing.as_ref().is_some_and(|p| p.merge_when_ready),
+        (None, crate::apps::changes::LandMode::Push) => false,
+        (None, crate::apps::changes::LandMode::Pr) => existing.as_ref().is_some_and(|p| p.merge_when_ready),
     };
     let saved = crate::config::save_process(crate::config::Process {
         name: existing.as_ref().map(|p| p.name.clone()).unwrap_or(name),
@@ -1220,7 +1220,7 @@ pub fn config_project(a: ConfigProjectArgs) -> Result<(), OttoError> {
             println!("every repository follows \"standard\" — `otto config project <repo> --process <name>` gives one another");
         } else {
             for (repo, process) in &config.projects {
-                println!("{}  {process}", crate::changes::home_relative(repo));
+                println!("{}  {process}", crate::apps::changes::home_relative(repo));
             }
             println!("every other repository follows \"standard\"");
         }
@@ -1239,9 +1239,9 @@ pub fn config_project(a: ConfigProjectArgs) -> Result<(), OttoError> {
         return Ok(());
     }
     if a.process.is_some() {
-        println!("{} follows \"{}\" now: changes already approved land as they were approved", crate::changes::home_relative(&repo), process.name);
+        println!("{} follows \"{}\" now: changes already approved land as they were approved", crate::apps::changes::home_relative(&repo), process.name);
     } else {
-        println!("{}", crate::changes::home_relative(&repo));
+        println!("{}", crate::apps::changes::home_relative(&repo));
     }
     print_process(&process, &[]);
     Ok(())
@@ -2477,11 +2477,11 @@ fn delete_with(args: DeleteArgs, exec: &mut dyn crate::exec::Exec) -> Result<(),
             return Ok(());
         }
         if data.is_none() {
-            let bytes: u64 = ids.iter().filter_map(|id| crate::paths::run_dir(id).ok()).map(|d| crate::cleanup::walk(&d).0).sum();
+            let bytes: u64 = ids.iter().filter_map(|id| crate::paths::run_dir(id).ok()).map(|d| crate::apps::changes::cleanup::walk(&d).0).sum();
             println!(
                 "\n{their} data ({}) — the journal, questions and answers, notes, messages, outputs — can be kept in \
                  {} until `otto cleanup`, or deleted now, for good.",
-                crate::cleanup::size(bytes),
+                crate::apps::changes::cleanup::size(bytes),
                 crate::paths::otto_home().join("archive").display()
             );
             let delete = matches!(read_answer("[K]eep it / [d]elete it: ")?.as_str(), "d" | "delete");
@@ -2551,7 +2551,7 @@ pub struct CleanupArgs {
 
 pub fn cleanup(args: CleanupArgs) -> Result<(), OttoError> {
     let older_than = args.older_than.as_deref().map(|t| parse_duration("--older-than", t)).transpose()?;
-    let mut found = crate::cleanup::find();
+    let mut found = crate::apps::changes::cleanup::find();
     if let Some(age) = older_than {
         let cutoff = crate::clock::Timestamp::at(crate::clock::now() - age);
         found.retain(|u| u.last_used.is_some_and(|at| at <= cutoff));
@@ -2564,11 +2564,11 @@ pub fn cleanup(args: CleanupArgs) -> Result<(), OttoError> {
     }
     let total: u64 = found.iter().map(|u| u.bytes).sum();
     let items = if found.len() == 1 { "1 item".to_string() } else { format!("{} items", found.len()) };
-    println!("Used by no agent, in {} — {items}, {}:\n", home.display(), crate::cleanup::size(total));
+    println!("Used by no agent, in {} — {items}, {}:\n", home.display(), crate::apps::changes::cleanup::size(total));
     let width = found.iter().map(|u| u.path.len()).max().unwrap_or(0);
     for (n, u) in found.iter().enumerate() {
         let last = u.last_used.map_or("never used".to_string(), |at| format!("last used {}", crate::clock::relative(at)));
-        println!("  {:>2}  {:<width$}  {:>7}  {last:<18}  {}", n + 1, u.path, crate::cleanup::size(u.bytes), u.what);
+        println!("  {:>2}  {:<width$}  {:>7}  {last:<18}  {}", n + 1, u.path, crate::apps::changes::cleanup::size(u.bytes), u.what);
     }
     let chosen: Vec<String> = if args.yes {
         found.iter().map(|u| u.path.clone()).collect()
@@ -2582,14 +2582,14 @@ pub fn cleanup(args: CleanupArgs) -> Result<(), OttoError> {
         println!("nothing deleted");
         return Ok(());
     }
-    let removed = crate::cleanup::remove(&chosen)?;
+    let removed = crate::apps::changes::cleanup::remove(&chosen)?;
     let freed: u64 = removed.iter().map(|u| u.bytes).sum();
-    println!("deleted {} — {} freed", removed.iter().map(|u| u.path.as_str()).collect::<Vec<_>>().join(", "), crate::cleanup::size(freed));
+    println!("deleted {} — {} freed", removed.iter().map(|u| u.path.as_str()).collect::<Vec<_>>().join(", "), crate::apps::changes::cleanup::size(freed));
     Ok(())
 }
 
 /// The cleanup prompt's answer as the paths it picks: `all`, or the numbers shown.
-fn pick(answer: &str, found: &[crate::cleanup::Unused]) -> Result<Vec<String>, OttoError> {
+fn pick(answer: &str, found: &[crate::apps::changes::cleanup::Unused]) -> Result<Vec<String>, OttoError> {
     if matches!(answer, "a" | "all") {
         return Ok(found.iter().map(|u| u.path.clone()).collect());
     }
@@ -2915,11 +2915,11 @@ mod tests {
 
     #[test]
     fn the_cleanup_prompt_picks_by_number_or_all_and_refuses_anything_else() {
-        let found: Vec<crate::cleanup::Unused> = ["archive/1", "archive/2", "runs/9"]
+        let found: Vec<crate::apps::changes::cleanup::Unused> = ["archive/1", "archive/2", "runs/9"]
             .iter()
-            .map(|p| crate::cleanup::Unused {
+            .map(|p| crate::apps::changes::cleanup::Unused {
                 path: p.to_string(),
-                kind: crate::cleanup::Kind::Kept,
+                kind: crate::apps::changes::cleanup::Kind::Kept,
                 what: String::new(),
                 bytes: 0,
                 last_used: None,

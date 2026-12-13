@@ -68,7 +68,7 @@ pub enum Finished {
 impl Finished {
     /// Those finished in the last `changes::DONE_SHOWN_DAYS`.
     pub fn this_week() -> Self {
-        Finished::Since(crate::clock::now() - time::Duration::days(crate::changes::DONE_SHOWN_DAYS))
+        Finished::Since(crate::clock::now() - time::Duration::days(crate::apps::changes::DONE_SHOWN_DAYS))
     }
 
     fn keeps(self, done_at: Timestamp) -> bool {
@@ -141,7 +141,7 @@ pub fn inbox(finished: Finished) -> Result<Inbox, OttoError> {
     }
     items.sort_by(|a, b| b.at.cmp(&a.at).then(a.run.cmp(&b.run)));
     let open = items.iter().filter(|i| i.open).count();
-    Ok(Inbox { items, open, changes: crate::changes::yours() })
+    Ok(Inbox { items, open, changes: crate::apps::changes::yours() })
 }
 
 /// A question a run has had answered (or let expire).

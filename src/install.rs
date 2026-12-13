@@ -126,7 +126,7 @@ pub fn install(args: InstallArgs) -> Result<(), OttoError> {
             LinkOutcome::Replaced => println!("relinked {} -> {}", link.display(), source.display()),
         }
     }
-    for line in crate::agents::ensure()? {
+    for line in crate::apps::changes::agents::ensure()? {
         println!("{line}");
     }
     // It opens nothing and moves no run: only a launcher naming it, and a record, do that.

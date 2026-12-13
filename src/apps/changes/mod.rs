@@ -6,7 +6,7 @@
 //! is that hand-back made one thing. A wake commits on a branch and submits it (`otto state change
 //! submit`); the person decides on one page (`otto changes`, the web's Changes); and a run of its
 //! own, the **lander**, lands what was approved and cleans up after it: it rebases and tests, and asks
-//! otto to push (`crate::landing`), which no run does to a base branch itself.
+//! otto to push (`crate::apps::changes::landing`), which no run does to a base branch itself.
 //!
 //! - **A change doesn't stop its run.** Submitting is not a gate: the run goes on with its next
 //!   piece of work, and whatever happens to the change reaches it as a note about it (`about change 3@v2 (landed)`, in the note's header).
@@ -24,6 +24,12 @@
 //! said about it, both verbatim, with the whole of it in `v<k>.md` when that is over a page and the
 //! summary is what the page opens on; `v<k>.evidence/` is a copy of what its author showed it works
 //! with — screenshots and transcripts — taken when it was submitted (`Evidence`).
+
+pub mod agents;
+pub mod approvals;
+pub mod cleanup;
+pub mod command;
+pub mod landing;
 
 use crate::clock::Timestamp;
 use crate::error::OttoError;
@@ -1398,7 +1404,7 @@ fn refuse_named(name: &str, run: &str, c: &Change, allowed: &[ChangeState], doin
     }
     let why = match c.state {
         // The step landed it and the install isn't over: the lander has nothing in hand (`due`).
-        ChangeState::Landing if crate::landing::installing(run, c.n) => "it landed, and otto is installing it".to_string(),
+        ChangeState::Landing if crate::apps::changes::landing::installing(run, c.n) => "it landed, and otto is installing it".to_string(),
         ChangeState::Landing => "the lander is landing it right now".to_string(),
         ChangeState::Landed => format!("it landed{}", c.landed.as_ref().map(|l| format!(" at {}", short_sha(&l.sha))).unwrap_or_default()),
         ChangeState::Dropped => "it was dropped".to_string(),
@@ -1629,7 +1635,7 @@ pub fn approve(refs: &[Looked], how: Option<How>, note: Option<&str>) -> Result<
             };
             // The record first, the index second: a record that can't be written leaves the change
             // in review, and a crash between the two leaves a record nothing lands from.
-            crate::approvals::write(&crate::approvals::Record {
+            crate::apps::changes::approvals::write(&crate::apps::changes::approvals::Record {
                 run: r.run.clone(),
                 n: c.n,
                 version: decision.version,
@@ -1696,7 +1702,7 @@ pub fn revise(r: &ChangeRef, text: &str) -> Result<Decided, OttoError> {
         refuse_unless(&r.run, c, &[ChangeState::Review, ChangeState::Approved, ChangeState::PrOpen, ChangeState::ReadyToMerge], "sent back")?;
         // With its pull request open the approval stands: the next version goes to the pull request.
         if c.pr.is_none() {
-            crate::approvals::remove(&r.run, c.n)?;
+            crate::apps::changes::approvals::remove(&r.run, c.n)?;
             c.decision = None;
         }
         c.enter(ChangeState::Revising);
@@ -1715,7 +1721,7 @@ pub fn drop_change(r: &ChangeRef, text: Option<&str>) -> Result<Decided, OttoErr
     let text = check_say(text, "why")?;
     with_change(r, |path, state, c| {
         refuse_unless(&r.run, c, &[ChangeState::Review, ChangeState::Revising, ChangeState::Approved, ChangeState::NeedsYou, ChangeState::PrOpen, ChangeState::ReadyToMerge], "dropped")?;
-        crate::approvals::remove(&r.run, c.n)?;
+        crate::apps::changes::approvals::remove(&r.run, c.n)?;
         c.decision = None;
         c.enter(ChangeState::Dropped);
         let what = match &text {
@@ -1752,11 +1758,11 @@ pub fn require_lander(lander: &str) -> Result<String, OttoError> {
     }
 }
 
-/// The babysitter, checked: the system agent that looks after pull requests (`crate::agents`).
+/// The babysitter, checked: the system agent that looks after pull requests (`crate::apps::changes::agents`).
 pub fn require_babysitter(babysitter: &str) -> Result<String, OttoError> {
     let id = crate::paths::resolve_run_id(babysitter)?;
     let state = crate::state::read_run(&id)?;
-    if state.role.as_deref() != Some(crate::agents::BABYSITTER.role) {
+    if state.role.as_deref() != Some(crate::apps::changes::agents::BABYSITTER.role) {
         return Err(OttoError::conflict(format!(
             "{} isn't the babysitter — only the babysitter, one of otto's system agents, looks after pull requests",
             crate::paths::short_id(&id)
@@ -1785,7 +1791,7 @@ pub struct Due {
     pub state: ChangeState,
     /// `land`, `finish landing` (claimed and not done: a wake that didn't finish), or `clean up`.
     pub todo: String,
-    /// `land again`: what the landing step (`crate::landing`) said about the last commit asked for.
+    /// `land again`: what the landing step (`crate::apps::changes::landing`) said about the last commit asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub landing: Option<String>,
     pub repo: String,
@@ -1843,9 +1849,9 @@ fn pr_body(dir: &Path, c: &Change) -> PathBuf {
 }
 
 /// The person's approval of a change as its index has it now, from the record kept outside its run
-/// (`crate::approvals`), and the commit and patch that approval covers.
+/// (`crate::apps::changes::approvals`), and the commit and patch that approval covers.
 pub struct OnRecord {
-    pub record: crate::approvals::Record,
+    pub record: crate::apps::changes::approvals::Record,
     pub version: u32,
     pub sha: String,
     pub patch_id: String,
@@ -1879,8 +1885,8 @@ pub fn on_record(run: &RunState, c: &Change) -> Option<OnRecord> {
 }
 
 /// The record kept for `c`, if it was written for this run and this change, whatever version it is for.
-fn record_of(run: &RunState, c: &Change) -> Option<crate::approvals::Record> {
-    let record = crate::approvals::read(&run.id, c.n)?;
+fn record_of(run: &RunState, c: &Change) -> Option<crate::apps::changes::approvals::Record> {
+    let record = crate::apps::changes::approvals::read(&run.id, c.n)?;
     (record.n == c.n && (record.run == run.id || run.former_id.as_deref() == Some(record.run.as_str()))).then_some(record)
 }
 
@@ -1931,9 +1937,9 @@ fn due_of(author: &RunState, dir: &Path, c: &Change) -> Option<Due> {
     let pr_mode = d.is_some_and(|d| d.mode == LandMode::Pr);
     // The landing step looked at what the lander last asked for and didn't land it: round again, with why.
     let again = (c.state == ChangeState::Landing)
-        .then(|| crate::landing::read_result(run, c.n))
+        .then(|| crate::apps::changes::landing::read_result(run, c.n))
         .flatten()
-        .filter(|l| l.is_final() && l.verdict != crate::landing::LANDED)
+        .filter(|l| l.is_final() && l.verdict != crate::apps::changes::landing::LANDED)
         .map(|l| format!("{} — asked for {}", l.line(), short_sha(&l.head)));
     let todo = match c.state {
         ChangeState::Approved if c.pr.is_some() => "update its pull request",
@@ -2076,7 +2082,7 @@ pub fn due() -> Result<Vec<Due>, OttoError> {
                 continue;
             }
             // Landed by the step, and otto is installing it: nothing for the lander until that is over.
-            if c.state == ChangeState::Landing && crate::landing::installing(&state.id, c.n) {
+            if c.state == ChangeState::Landing && crate::apps::changes::landing::installing(&state.id, c.n) {
                 continue;
             }
             if let Some(d) = due_of(&state, &dir, &c) {
@@ -2113,7 +2119,7 @@ pub fn installing() -> Result<Vec<(String, String)>, OttoError> {
         let crate::state::RunEntry::Readable(state) = entry else { continue };
         let Ok(dir) = crate::paths::run_dir(&state.id) else { continue };
         for c in index_or_empty(&dir).changes {
-            if c.state == ChangeState::Landing && on_record(&state, &c).is_some() && crate::landing::installing(&state.id, c.n) {
+            if c.state == ChangeState::Landing && on_record(&state, &c).is_some() && crate::apps::changes::landing::installing(&state.id, c.n) {
                 out.push((format!("{}/{}", crate::paths::short_id(&state.id), c.n), c.title.clone()));
             }
         }
@@ -2200,7 +2206,7 @@ pub fn claim(lander: &str, r: &ChangeRef) -> Result<Due, OttoError> {
 /// patch against where it meets the base now — a clean rebase. Anything else is refused (exit 2):
 /// record it with `rebased` so the person looks again, or `bounce` it to its author.
 ///
-/// What was approved is read from the record kept outside the run (`crate::approvals`), which no
+/// What was approved is read from the record kept outside the run (`crate::apps::changes::approvals`), which no
 /// wake can write. The run's index gives only where the change is — being landed, or on its pull
 /// request — and its latest version's number: its `decision`, repository and base are not looked at.
 pub fn check(lander: &str, r: &ChangeRef, head: &str) -> Result<String, OttoError> {
@@ -2219,7 +2225,7 @@ pub fn check(lander: &str, r: &ChangeRef, head: &str) -> Result<String, OttoErro
     // This is the lander's own check before it asks; the landing step judges against the remote.
     let same_patch = || {
         patch_id_against(repo, &base, &sha).is_ok_and(|id| id == a.patch_id)
-            || crate::landing::requested_heads(&lander_id, r).iter().any(|h| {
+            || crate::apps::changes::landing::requested_heads(&lander_id, r).iter().any(|h| {
                 h != &sha && ok(repo, &["merge-base", "--is-ancestor", h, &sha]) && patch_id_against(repo, h, &sha).is_ok_and(|id| id == a.patch_id)
             })
     };
@@ -2262,7 +2268,7 @@ pub fn check(lander: &str, r: &ChangeRef, head: &str) -> Result<String, OttoErro
 }
 
 /// The lander says it landed. For a change that lands by a push to its base branch that is not
-/// the lander's to say: the landing step (`crate::landing`) pushes it and marks it landed, so this
+/// the lander's to say: the landing step (`crate::apps::changes::landing`) pushes it and marks it landed, so this
 /// is refused, naming `request-land`. Only a change whose record says pull request gets past that,
 /// and then otto looks for itself: the base must contain the commit.
 pub fn landed(lander: &str, r: &ChangeRef, sha: &str, note: Option<&str>) -> Result<Change, OttoError> {
@@ -2297,7 +2303,7 @@ pub fn landed(lander: &str, r: &ChangeRef, sha: &str, note: Option<&str>) -> Res
 
 /// What landing does to the change once its commit is known to be on the base branch: marked
 /// landed, its author told and woken. `landed` (the lander said so, otto looked) and the landing
-/// step (`crate::landing`, which pushed it) both end here.
+/// step (`crate::apps::changes::landing`, which pushed it) both end here.
 fn mark_landed(path: &Path, state: &mut RunState, c: &mut Change, lander: &str, sha: &str, local_base: bool, note: Option<String>) -> Result<(), OttoError> {
     let (sha, lander) = (sha.to_string(), lander.to_string());
     c.landed = Some(Landed { sha: sha.clone(), at: Timestamp::now(), local_base, note: note.clone() });
@@ -2322,7 +2328,7 @@ fn mark_landed(path: &Path, state: &mut RunState, c: &mut Change, lander: &str, 
     Ok(())
 }
 
-/// The landing step pushed `sha` to the change's base branch itself (`crate::landing`): the change
+/// The landing step pushed `sha` to the change's base branch itself (`crate::apps::changes::landing`): the change
 /// is marked landed without asking this checkout's refs, which a wake can write.
 pub(crate) fn landed_by_step(lander: &str, r: &ChangeRef, sha: &str, local_base: bool, note: Option<&str>) -> Result<Change, OttoError> {
     with_change(r, |path, state, c| {
@@ -2616,7 +2622,7 @@ pub fn allow(r: &ChangeRef, words: Option<&str>) -> Result<Decided, OttoError> {
                 r.display()
             )));
         }
-        crate::approvals::update(&r.run, c.n, |record| record.allow_changes = words.clone())?;
+        crate::apps::changes::approvals::update(&r.run, c.n, |record| record.allow_changes = words.clone())?;
         c.decision.as_mut().expect("checked").allow_changes = words.clone();
         let what = match &words {
             Some(w) => format!("let the babysitter change it without asking: {w}"),
@@ -2882,7 +2888,7 @@ pub fn merge(r: &ChangeRef) -> Result<Decided, OttoError> {
         let d = c.decision.as_mut().ok_or_else(|| OttoError::conflict(format!("change {} has no approval on record", r.display())))?;
         let at = Timestamp::now();
         if let Some(head) = c.pr.as_ref().map(|pr| pr.head.clone()) {
-            crate::approvals::update(&r.run, c.n, |record| record.merge_asked = Some(crate::approvals::MergeAsked { at, head }))?;
+            crate::apps::changes::approvals::update(&r.run, c.n, |record| record.merge_asked = Some(crate::apps::changes::approvals::MergeAsked { at, head }))?;
         }
         d.merge_asked = Some(at);
         c.moment("you", "said to merge its pull request");
@@ -2948,7 +2954,7 @@ pub fn answer(r: &ChangeRef, text: &str) -> Result<Decided, OttoError> {
         // can't write it, and the index second. Not written there, not answered.
         if let Some(by) = ask.by.clone() {
             let (at, version) = (Timestamp::now(), c.versions.last().map_or(0, |v| v.k));
-            crate::approvals::update(&r.run, c.n, |record| record.answered = Some(crate::approvals::Answered { at, version, by })).map_err(|e| {
+            crate::apps::changes::approvals::update(&r.run, c.n, |record| record.answered = Some(crate::apps::changes::approvals::Answered { at, version, by })).map_err(|e| {
                 let why = e.message.strip_prefix("not approved: ").unwrap_or(&e.message);
                 OttoError::new(format!("not answered: answering is the person's, and the answer goes on the approval's record — {why}"), e.code)
             })?;
@@ -3167,7 +3173,7 @@ pub struct LanderRef {
     pub name: String,
     /// It exists, and isn't stopped or done.
     pub alive: bool,
-    /// otto made it, and nobody has started it yet (`crate::agents`).
+    /// otto made it, and nobody has started it yet (`crate::apps::changes::agents`).
     pub not_started: bool,
 }
 
@@ -3179,7 +3185,7 @@ pub fn lander_ref() -> Option<LanderRef> {
 pub fn babysitter_ref() -> Option<LanderRef> {
     let runs = crate::state::read_all_runs().ok()?;
     let id = runs.into_iter().find_map(|e| match e {
-        crate::state::RunEntry::Readable(s) if s.role.as_deref() == Some(crate::agents::BABYSITTER.role) && !s.status.is_terminal() => Some(s.id),
+        crate::state::RunEntry::Readable(s) if s.role.as_deref() == Some(crate::apps::changes::agents::BABYSITTER.role) && !s.status.is_terminal() => Some(s.id),
         _ => None,
     })?;
     agent_ref(id)
@@ -3190,7 +3196,7 @@ fn agent_ref(id: String) -> Option<LanderRef> {
     Some(LanderRef {
         short: crate::paths::short_id(&id),
         name: state.as_ref().map(|s| s.display_name()).unwrap_or_else(|| id.clone()),
-        not_started: state.as_ref().is_some_and(crate::agents::not_started),
+        not_started: state.as_ref().is_some_and(crate::apps::changes::agents::not_started),
         alive: state.is_some_and(|s| !s.status.is_terminal()),
         id,
     })
@@ -3231,7 +3237,7 @@ fn line(run: &RunState, short: &str, c: &Change, config: &crate::config::Config)
         tests: v.tests.clone(),
         last: c.timeline.last().cloned(),
         landed_sha: c.landed.as_ref().map(|l| l.sha.clone()),
-        installing: c.state == ChangeState::Landing && crate::landing::installing(&run.id, c.n),
+        installing: c.state == ChangeState::Landing && crate::apps::changes::landing::installing(&run.id, c.n),
         author_gone: run.status.is_terminal(),
         pr: c.pr.clone(),
         asking: (c.state == ChangeState::NeedsYou).then(|| c.ask.as_ref().map(|a| crate::gate::title(&a.question, 120))).flatten(),
@@ -3869,7 +3875,7 @@ pub(crate) mod tests {
     /// saw the run.
     #[test]
     fn an_author_writes_its_pull_request_for_a_reviewer_who_sees_only_the_repository() {
-        let flow = include_str!("../workflows/dev-flow.md");
+        let flow = include_str!("../../../workflows/dev-flow.md");
         assert!(flow.contains("--pr-file artifacts/pr.md"), "it submits one");
         assert!(flow.contains("no version numbers"), "with none of how otto got there");
         assert!(flow.contains("written\nwhole"), "rewritten for each version, not added to");
@@ -4138,7 +4144,7 @@ pub(crate) mod tests {
         assert_eq!(due().unwrap().len(), 1);
     }
 
-    /// The approval is kept outside the run too (`crate::approvals`), holding what was approved.
+    /// The approval is kept outside the run too (`crate::apps::changes::approvals`), holding what was approved.
     #[test]
     fn approving_writes_a_record_outside_the_run_and_taking_it_back_removes_it() {
         let _h = TempHome::new();
@@ -4147,12 +4153,12 @@ pub(crate) mod tests {
         set_lander("c-recl");
         let repo = repo();
         submit("c-rec", &submit_fix(&repo, "t")).unwrap();
-        assert!(crate::approvals::read("c-rec", 1).is_none(), "nothing on record before the person approves");
+        assert!(crate::apps::changes::approvals::read("c-rec", 1).is_none(), "nothing on record before the person approves");
 
         approve(&[seen(r("c-rec", 1))], None, Some("ship it")).unwrap();
         let c = change("c-rec", 1);
         let v = c.latest();
-        let record = crate::approvals::read("c-rec", 1).expect("approving leaves a record");
+        let record = crate::apps::changes::approvals::read("c-rec", 1).expect("approving leaves a record");
         assert_eq!((record.run.as_str(), record.n, record.version), ("c-rec", 1, 1));
         assert_eq!((record.sha.as_str(), record.patch_id.as_str()), (v.sha.as_str(), v.patch_id.as_str()));
         assert_eq!((record.repo.as_str(), record.base.as_str(), record.branch.as_str()), (c.repo.as_str(), c.base.as_str(), c.branch.as_str()));
@@ -4162,7 +4168,7 @@ pub(crate) mod tests {
 
         // Asking for changes takes the approval back, and the record with it.
         revise(&r("c-rec", 1), "louder").unwrap();
-        assert!(crate::approvals::read("c-rec", 1).is_none(), "revise removes the record");
+        assert!(crate::apps::changes::approvals::read("c-rec", 1).is_none(), "revise removes the record");
         // Plan v3, 2.2: the person's words, about version 1, asking for changes. Since 2.6 the text no
         // longer opens with which change: the note's `about` says it, title and all.
         let (text, json) = last_note("c-rec");
@@ -4173,11 +4179,11 @@ pub(crate) mod tests {
         sh(&repo.wt, &["commit", "--quiet", "-am", "louder"]);
         assert_eq!(submit("c-rec", &submit_fix(&repo, "t")).unwrap().version, 2);
         approve(&[Looked { r: r("c-rec", 1), version: Some(2) }], None, None).unwrap();
-        let record = crate::approvals::read("c-rec", 1).unwrap();
+        let record = crate::apps::changes::approvals::read("c-rec", 1).unwrap();
         assert_eq!((record.version, record.sha.as_str()), (2, change("c-rec", 1).latest().sha.as_str()), "a later approval replaces it");
 
         drop_change(&r("c-rec", 1), None).unwrap();
-        assert!(crate::approvals::read("c-rec", 1).is_none(), "drop removes the record");
+        assert!(crate::apps::changes::approvals::read("c-rec", 1).is_none(), "drop removes the record");
     }
 
     /// Several at once: a refusal leaves no record for any of them, as it leaves none approved.
@@ -4196,11 +4202,11 @@ pub(crate) mod tests {
         let err = approve(&[seen(r("c-bat", 1)), Looked { r: r("c-bat", 9), version: Some(1) }], None, None).unwrap_err();
         assert!(err.message.contains("Nothing new is approved"), "{}", err.message);
         assert_eq!(change("c-bat", 1).state, ChangeState::Review);
-        assert!(crate::approvals::read("c-bat", 1).is_none(), "no record for a refused batch");
+        assert!(crate::apps::changes::approvals::read("c-bat", 1).is_none(), "no record for a refused batch");
         assert!(!crate::paths::otto_home().join("approvals/c-bat").exists());
 
         approve(&[seen(r("c-bat", 1))], None, None).unwrap();
-        assert!(crate::approvals::read("c-bat", 1).is_some());
+        assert!(crate::apps::changes::approvals::read("c-bat", 1).is_some());
     }
 
     /// The record comes first: when it can't be written the change isn't approved, and the error says why.
@@ -4232,7 +4238,7 @@ pub(crate) mod tests {
         assert!(err.message.contains("approving is the person's") && err.message.contains("sandbox"), "{}", err.message);
         let c = change("c-ro", 1);
         assert_eq!((c.state, c.decision.is_none()), (ChangeState::Review, true), "still in review, nothing decided");
-        assert!(crate::approvals::read("c-ro", 1).is_none());
+        assert!(crate::apps::changes::approvals::read("c-ro", 1).is_none());
 
         approve(&[seen(r("c-ro", 1))], None, None).unwrap();
         assert_eq!(change("c-ro", 1).state, ChangeState::Approved);
@@ -4518,8 +4524,8 @@ pub(crate) mod tests {
         let repo2 = super::tests::repo();
         submit("c-forge2", &submit_fix(&repo2, "t")).unwrap();
         approve(&[seen(r("c-forge2", 1))], None, None).unwrap();
-        let other = crate::approvals::path("c-forge2", 1).unwrap();
-        let mine = crate::approvals::path("c-forge", 1).unwrap();
+        let other = crate::apps::changes::approvals::path("c-forge2", 1).unwrap();
+        let mine = crate::apps::changes::approvals::path("c-forge", 1).unwrap();
         std::fs::create_dir_all(mine.parent().unwrap()).unwrap();
         std::fs::copy(&other, &mine).unwrap();
         by_hand("c-forge", 1, |c| {
@@ -4541,13 +4547,13 @@ pub(crate) mod tests {
         submit("c-old", &submit_fix(&repo, "t")).unwrap();
         approve(&[seen(r("c-old", 1))], None, None).unwrap();
         // As the binary before would have left it: approved in the index, and nothing under approvals/.
-        std::fs::remove_file(crate::approvals::path("c-old", 1).unwrap()).unwrap();
+        std::fs::remove_file(crate::apps::changes::approvals::path("c-old", 1).unwrap()).unwrap();
         assert!(due().unwrap().is_empty());
         let c = change("c-old", 1);
         assert_eq!((c.state, c.whose_move()), (ChangeState::Review, Move::You));
         assert!(c.decision.is_none());
         assert_eq!(c.timeline.last().unwrap().what, APPROVE_AGAIN);
-        assert!(crate::approvals::read("c-old", 1).is_none(), "no record is invented");
+        assert!(crate::apps::changes::approvals::read("c-old", 1).is_none(), "no record is invented");
         // Approved again, by the person, it lands as any other.
         approve(&[seen(r("c-old", 1))], None, None).unwrap();
         let d = claim("c-ol", &r("c-old", 1)).unwrap();
@@ -4571,7 +4577,7 @@ pub(crate) mod tests {
         sh(&elsewhere.wt, &["commit", "--quiet", "-am", "something else"]);
         let theirs = sh(&elsewhere.wt, &["rev-parse", "HEAD"]);
         let approved = change("c-where", 1).latest().sha.clone();
-        let record = crate::approvals::read("c-where", 1).unwrap();
+        let record = crate::apps::changes::approvals::read("c-where", 1).unwrap();
         by_hand("c-where", 1, |c| {
             c.repo = elsewhere.main.display().to_string();
             c.base = "elsewhere".into();
@@ -5050,7 +5056,7 @@ pub(crate) mod tests {
             ask.answered_at = Some(Timestamp::now());
             c.state = ChangeState::PrOpen;
         });
-        assert!(crate::approvals::read("c-an", 1).unwrap().answered.is_none());
+        assert!(crate::apps::changes::approvals::read("c-an", 1).unwrap().answered.is_none());
         assert!(fix("c-anb", &r("c-an", 1), &f).unwrap_err().message.contains("allows no change"), "an answer the index made up allows no fix");
         // The fix written in by hand as v2, and after it a v3: neither is covered.
         let forge = |k: u32| {
@@ -5074,7 +5080,7 @@ pub(crate) mod tests {
         // As it was when asked, and the person answers: on the record, and the fix is covered.
         by_hand("c-an", 1, |c| *c = asked.clone());
         answer(&r("c-an", 1), "do it").unwrap();
-        let on = crate::approvals::read("c-an", 1).unwrap().answered.expect("the answer is on the record");
+        let on = crate::apps::changes::approvals::read("c-an", 1).unwrap().answered.expect("the answer is on the record");
         assert_eq!((on.version, on.by.as_str()), (1, "c-anb"));
         assert_eq!(fix("c-anb", &r("c-an", 1), &f).unwrap().latest().k, 2, "the person's answer allows it");
         claim("c-anl", &r("c-an", 1)).unwrap();
@@ -5091,7 +5097,7 @@ pub(crate) mod tests {
         assert!(said.contains("the approval on record is for v1") && said.contains("v3") && !said.contains("before approvals were kept"), "{said}");
         // A new approval replaces the record, and the answer with it.
         approve(&[seen(r("c-an", 1))], Some(How { mode: LandMode::Pr, merge_when_ready: false }), None).unwrap();
-        assert!(crate::approvals::read("c-an", 1).unwrap().answered.is_none(), "the allowance doesn't outlive the approval");
+        assert!(crate::apps::changes::approvals::read("c-an", 1).unwrap().answered.is_none(), "the allowance doesn't outlive the approval");
     }
 
     /// A commit that isn't on the change's branch: main's own.
@@ -5424,7 +5430,7 @@ pub enum ChangesEvent {
     /// `author`, or the lander's run id; `what` says it in words, as the change's timeline does.
     ChangeMoved {
         change: u32,
-        state: crate::changes::ChangeState,
+        state: crate::apps::changes::ChangeState,
         by: String,
         what: String,
     },

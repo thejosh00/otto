@@ -10,14 +10,14 @@
 //! none of it has to come from the index.
 //!
 //! It is the authority: `changes::check`, `claim` and `due` read what was approved, where and how
-//! it lands from here (`changes::on_record`), and so does the landing step (`crate::landing`),
+//! it lands from here (`changes::on_record`), and so does the landing step (`crate::apps::changes::landing`),
 //! which pushes an approved change itself. The run's index gives only where a change is.
 
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::changes::LandMode;
+use crate::apps::changes::LandMode;
 use crate::clock::Timestamp;
 use crate::error::OttoError;
 
@@ -50,7 +50,7 @@ pub struct Record {
     pub note: Option<String>,
     pub at: Timestamp,
     /// Where the repository's `origin` was when the person approved: what the landing step
-    /// (`crate::landing`) pushes to. Absent on a record written before it was kept.
+    /// (`crate::apps::changes::landing`) pushes to. Absent on a record written before it was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote: Option<String>,
     /// The person said to merge its pull request, and the commit the pull request had when they did.
@@ -103,7 +103,7 @@ pub fn write(record: &Record) -> Result<(), OttoError> {
     let text = serde_json::to_string_pretty(record)?;
     let denied = |e: &std::io::Error| e.kind() == std::io::ErrorKind::PermissionDenied || matches!(e.raw_os_error(), Some(1 | 13));
     let refused = |why: &str, denied: bool| {
-        let where_ = crate::changes::home_relative(&dir().to_string_lossy());
+        let where_ = crate::apps::changes::home_relative(&dir().to_string_lossy());
         if denied {
             OttoError::conflict(format!(
                 "not approved: approving is the person's, and this looks like it is running inside a sandbox, which can't write {where_}/ ({why})"
@@ -150,7 +150,7 @@ pub fn remove(run: &str, n: u32) -> Result<(), OttoError> {
             Ok(())
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(OttoError::conflict(format!("its approval on record couldn't be removed ({}): {e}", crate::changes::home_relative(&path.to_string_lossy())))),
+        Err(e) => Err(OttoError::conflict(format!("its approval on record couldn't be removed ({}): {e}", crate::apps::changes::home_relative(&path.to_string_lossy())))),
     }
 }
 

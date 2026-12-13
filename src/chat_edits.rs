@@ -193,7 +193,7 @@ pub fn set(id: &str, given: &[PathBuf]) -> Result<Vec<String>, OttoError> {
         }
     }
     write(&id, &dirs)?;
-    Ok(dirs.iter().map(|d| crate::changes::home_relative(&d.to_string_lossy())).collect())
+    Ok(dirs.iter().map(|d| crate::apps::changes::home_relative(&d.to_string_lossy())).collect())
 }
 
 pub fn chat_edits(args: ChatEditsArgs) -> Result<(), OttoError> {
@@ -221,7 +221,7 @@ pub fn chat_edits(args: ChatEditsArgs) -> Result<(), OttoError> {
         println!("its chats edit nothing — `otto chat-edits {short} <folder>` to let them record in one");
     } else {
         for dir in &dirs {
-            println!("{}", crate::changes::home_relative(&dir.to_string_lossy()));
+            println!("{}", crate::apps::changes::home_relative(&dir.to_string_lossy()));
         }
     }
     Ok(())
@@ -277,7 +277,7 @@ pub fn judge(input: &str, folders: &[PathBuf]) -> Verdict {
             None => return Verdict::Deny(format!("{file} is relative and the guard wasn't told where from")),
         }
     };
-    let allowed = folders.iter().map(|f| crate::changes::home_relative(&f.to_string_lossy())).collect::<Vec<_>>().join(", ");
+    let allowed = folders.iter().map(|f| crate::apps::changes::home_relative(&f.to_string_lossy())).collect::<Vec<_>>().join(", ");
     let deny = |why: String| Verdict::Deny(format!("{why}. This chat may edit only inside {allowed}; anything else is a note for the run"));
     if absolute.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
         return deny(format!("{file} has `..` in it"));
@@ -290,7 +290,7 @@ pub fn judge(input: &str, folders: &[PathBuf]) -> Verdict {
         return deny(format!("{file} is inside a `.git`, whose hooks and config would run later"));
     }
     match folders.iter().find(|f| resolved.starts_with(f)) {
-        Some(folder) => Verdict::Allow(format!("inside {}, which this chat may edit", crate::changes::home_relative(&folder.to_string_lossy()))),
+        Some(folder) => Verdict::Allow(format!("inside {}, which this chat may edit", crate::apps::changes::home_relative(&folder.to_string_lossy()))),
         None => deny(format!("{file} is elsewhere")),
     }
 }

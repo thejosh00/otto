@@ -733,7 +733,7 @@ pub fn poke_pass(args: &PokeArgs) -> PokeReport {
     // The system agents are made here because poke is the one thing sure to run: whoever installed
     // otto has a lander waiting for them to start, without a command of their own.
     if !args.dry_run {
-        match crate::agents::ensure() {
+        match crate::apps::changes::agents::ensure() {
             Ok(made) => report.lines.extend(made.into_iter().map(|line| format!("otto poke: {line}"))),
             Err(e) => report.errors.push(format!("otto poke: couldn't check on the system agents: {e}")),
         }
@@ -778,7 +778,7 @@ pub fn poke_pass(args: &PokeArgs) -> PokeReport {
     // wake's parent never got to it (it was killed). Before the runs are read, so the lander it
     // wakes is seen by this pass.
     if !args.dry_run {
-        for line in crate::landing::backstop() {
+        for line in crate::apps::changes::landing::backstop() {
             report.lines.push(format!("otto poke: {line}"));
         }
     }

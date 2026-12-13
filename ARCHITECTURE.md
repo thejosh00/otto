@@ -43,11 +43,11 @@ flowchart LR
 | Wake | `src/wake/mod.rs`, `src/wake/launcher.rs`, `src/wake/contract.rs` | one wake, then validates the stopping-point contract; `otto state handoff` refuses an empty handoff, or one missing a section, and keeps the last one (`src/state/commands.rs`) |
 | Poke | `src/poke.rs`, `src/launchd.rs` | spawns due wakes, reaps, kills past deadline; runs check scripts; backstop for the landing step |
 | Sandbox | `src/sandbox.rs`, `src/sandbox_switch.rs`, `src/sandbox_report.rs` | Seatbelt wrapper and generated profile a wake can't take off, also used for a run's check script; `otto sandbox observe/enforce/off` set a run's sandbox record and `report` reads what a sandbox refused; opens the working directory's `.claude/settings.json` and `settings.local.json` for reading only, and seeds each run's `.claude.json` with its folders and `$OTTO_HOME` trusted |
-| Changes | `src/changes.rs`, `src/state/change.rs` | versions, approving, what the lander may claim and say; `submit --commit` commits a change's worktree for a wake whose own commit is refused |
-| Approvals | `src/approvals.rs` | the person's approval, one record per change, kept outside the run; the authority for what lands, where and how |
-| Landing step | `src/landing.rs`, `src/landing/install.rs` | otto, with no model: judges the lander's request against the approval on record, then pushes and records the landing; after a landing on the otto repository only, clones the landed commit and runs its `install.sh`, which, over an existing install, first rehearses the new build on a copy of the otto home (`scripts/rehearse.sh`) and stops before replacing anything if it refuses; the replaced binary and config are kept for a manual `./install.sh --rollback` (nothing rolls back automatically) |
+| Changes | `src/apps/changes/mod.rs`, `src/apps/changes/command.rs` | versions, approving, what the lander may claim and say; `submit --commit` commits a change's worktree for a wake whose own commit is refused |
+| Approvals | `src/apps/changes/approvals.rs` | the person's approval, one record per change, kept outside the run; the authority for what lands, where and how |
+| Landing step | `src/apps/changes/landing.rs`, `src/apps/changes/landing/install.rs` | otto, with no model: judges the lander's request against the approval on record, then pushes and records the landing; after a landing on the otto repository only, clones the landed commit and runs its `install.sh`, which, over an existing install, first rehearses the new build on a copy of the otto home (`scripts/rehearse.sh`) and stops before replacing anything if it refuses; the replaced binary and config are kept for a manual `./install.sh --rollback` (nothing rolls back automatically) |
 | Authorization and repo locks | `src/state/authorize.rs`, `src/state/locks.rs` | gates that authorize outward actions; one owner per repo |
-| System agents | `src/agents.rs`, `workflows/land-flow.md` | the lander (asks for landings; opens, updates and merges pull requests) and babysitter |
+| System agents | `src/apps/changes/agents.rs`, `workflows/land-flow.md` | the lander (asks for landings; opens, updates and merges pull requests) and babysitter |
 | Web UI | `src/server/mod.rs`, `src/server/handlers.rs` | review/approve page; Host and Origin checks |
 | Chat panel | `src/server/chats.rs`, `src/server/pty.rs`, `web/vendor/` | one live `otto chat` per run on a pseudo-terminal, over a websocket to xterm.js in the page |
 | Live tests | `src/live_tests.rs` | a wake asks (`otto state live-tests`); poke starts `otto live-tests run` detached, which clones the commit and runs its `test/live.sh` under the run's profile with the person's token; [sandboxing guide](docs/guides/sandboxing.md#live-tests-from-inside-a-sandboxed-run) |
@@ -67,7 +67,7 @@ Layout in `docs/concepts.md` ("Where everything lives"); model in `DESIGN.md` §
 | Gates, notes, outputs, changes | runs/ID/gates/, outputs/, changes/ | written through `otto state` | no |
 | Repo locks | ~/.otto/runs/.locks/ | yes: flock-guarded files | no |
 | Machine config | ~/.otto/config.json | atomic, concurrent edits kept | no |
-| Approvals | ~/.otto/approvals/RUN/N.json | written before the run's index says approved (`src/changes.rs`) | no |
+| Approvals | ~/.otto/approvals/RUN/N.json | written before the run's index says approved (`src/apps/changes/mod.rs`) | no |
 | Landing results, scratch repositories, install logs | ~/.otto/landings/; rehearsal log ~/.otto/logs/rehearsal.log; replaced build `otto.previous` (+ `.config.json`) beside the binary | the result is written before the push; an unrecorded push is recorded, not repeated (I19) | no |
 | Live-test requests, results, logs | runs/ID/live-tests/N/ (`request.json`, `result.json`, `output.log`, `logs/`), token scrubbed; the checkout is ~/.otto/live-tests-checkouts/ID-N, closed to every wake, removed after | Unverified; a runner that died is settled `failed` by poke | no |
 | Sandbox records, caches, Claude folders | ~/.otto/sandbox/runs/ID.json, sandbox/caches/ID, sandbox/claude/ID | Unverified | no |
@@ -83,7 +83,7 @@ wake can't write `approvals/`, `landings/` or `sandbox/` beyond its own caches a
 | A wake | spawned by poke; `claude` with a state token on a descriptor, sandboxed when its launcher goes through the wrapper | write its own run via `otto state`, work in granted repos, submit changes (with `--commit`, otto runs `git add --all` and `git commit` in the change's worktree for it); say its own change's pull request merged (`otto state change merged`), which otto takes when the change has a pull request on record and the sha is on its base (see Unverified); when sandboxed, read (not write) its working directory's `.claude/settings.json` and `settings.local.json`, and start with its folders and `$OTTO_HOME` trusted in its own seeded `.claude.json` | when sandboxed: write other runs, config, approvals, landings, sandbox records, git hooks, the person's ~/.claude, credentials; nor, sandboxed or not, run `otto sandbox observe/enforce/off` (refused from any wake or chat) |
 | The lander | a system run named in `config.json` | ask for an approved version to be landed (`request-land`); open, update and merge pull requests, and record one merged (`merged`, as the babysitter and a change's own run also may); send an approved change back to its author (`bounce`), as `workflows/land-flow.md` says to when its own permission check denies a lease push; clean up | push to a base branch through otto, or record a direct landing: `landed` is refused; get pull-request changes when it is sandboxed (they need `gh`) |
 | The landing step | otto itself, after the lander's wake and from poke; not sandboxed | push the approved commit, or a clean rebase of it, to the base the approval names; start `install.sh` after a landing on the otto repository | follow the request's or the index's repository, base or remote; run the repository's hooks, ssh command or credential helper |
-| `install.sh` | started by the landing step from a clone of the landed commit | run as you, unsandboxed, detached in its own session (`start` in `src/landing/install.rs` spawns `/bin/sh`, not `sandbox-exec`) | run after a merged pull request, or for a repository that isn't the linked otto checkout |
+| `install.sh` | started by the landing step from a clone of the landed commit | run as you, unsandboxed, detached in its own session (`start` in `src/apps/changes/landing/install.rs` spawns `/bin/sh`, not `sandbox-exec`) | run after a merged pull request, or for a repository that isn't the linked otto checkout |
 | The live-tests runner | started by poke for any `request.json` in a run's `live-tests/`, which the run's wake writes | run `test/live.sh` at the head of a change version the run submitted, from one of the run's own repos, under the run's profile plus its own checkout, with the person's token in `CLAUDE_CODE_OAUTH_TOKEN` | run another repo, a commit no submitted version has as its head, or under a record in report (observe) mode; check out inside the run directory; run the tests in `ELSEWHERE`; leave the token in its files (scrubbed) |
 | Check scripts | run by poke before a wake, under the run's sandbox profile when the run has a sandbox record; as you when it has none | read, report change/no change, write inside their own run | run at all when the run disagrees with its sandbox record; use `otto state` (documented only, I16) |
 | A web chat | started by `otto serve` on a pseudo-terminal when the page opens the chat panel: `otto chat`, as you | what a terminal `otto chat` can: read; leave a note (the harness says only once you agree its wording; in auto mode no prompt enforces that); run shell commands in auto mode, as an attended chat (below); edit a named folder, as a chat with a folder (below) | write run state (`OTTO_CHAT`), Edit or Write elsewhere; outlive the server, which hangs every chat up before it exits |
@@ -102,10 +102,10 @@ can't renew `claude`'s sign-in, so otto first checks it will last the wake (`src
 
 | # | Invariant | Enforced by |
 |---|---|---|
-| I1 | Approving binds to the version the person saw; a stale version is refused | `src/changes.rs`: `approving_a_version_that_is_no_longer_the_latest_is_refused`, `approving_needs_a_lander_and_binds_to_the_version` |
+| I1 | Approving binds to the version the person saw; a stale version is refused | `src/apps/changes/mod.rs`: `approving_a_version_that_is_no_longer_the_latest_is_refused`, `approving_needs_a_lander_and_binds_to_the_version` |
 | I2 | Approving several is all-or-nothing | `tests/approve_many.rs`: `a_stale_version_anywhere_in_the_list_approves_nothing` |
 | I3 | The web page approves only the version it showed | `src/server/mod.rs`: `approving_from_the_page_needs_the_version_it_showed` |
-| I4 | Only the lander claims a change, and only what was approved passes its check; the lander's own `landed` is refused for a direct change and the landing step records it | `src/changes.rs`: `only_the_lander_lands_and_it_lands_what_was_approved` |
+| I4 | Only the lander claims a change, and only what was approved passes its check; the lander's own `landed` is refused for a direct change and the landing step records it | `src/apps/changes/mod.rs`: `only_the_lander_lands_and_it_lands_what_was_approved` |
 | I5 | An outward push needs an answered gate for the same head | `src/state/authorize.rs`: `check_authorized_fails_on_head_mismatch_or_missing` |
 | I6 | A change's new commit needs `--evidence` or `--no-evidence <reason>` | `tests/change_evidence.rs`: `a_new_commit_with_neither_flag_is_refused_with_nothing_written` |
 | I7 | One repo lock has exactly one winner | `src/state/locks.rs`: `concurrent_locks_on_one_repo_have_exactly_one_winner` |
@@ -144,7 +144,7 @@ Full history in `DESIGN.md` §20.
 - 2026-11-08 · terminals and clipboard closed to wakes · report 44 (ced9a1a)
 - 2026-11-28 · a chat may edit a folder the person names: under the wake lock, through a guard hook, diffed, undoable and told to the next wake · threads as otto agents (plans/threads-agents.md)
 - 2026-11-28 · the web page's chat is a terminal: `otto chat` on a pty, over a websocket · keeps the subscription meter and the person's approvals (plans/web-chat.md)
-- by 2026-11-19 · otto pushes, not the lander; approval is a record outside the run · a wake's word proves nothing (`src/landing.rs`, `src/approvals.rs`; commits not traced)
+- by 2026-11-19 · otto pushes, not the lander; approval is a record outside the run · a wake's word proves nothing (`src/apps/changes/landing.rs`, `src/apps/changes/approvals.rs`; commits not traced)
 
 ## Family
 
@@ -167,7 +167,7 @@ test/live.sh   # live tests: real claude, slow, costs tokens
 
 - Whether the tests marked † assert on a given machine. Outside a sandbox on 2026-11-19 they did.
 - That a wake which isn't sandboxed is stopped from approving or pushing. Read at `9339419`, it
-  isn't: `approve` (`src/changes.rs`) has no check for a wake, only the sandbox closes
+  isn't: `approve` (`src/apps/changes/mod.rs`) has no check for a wake, only the sandbox closes
   `approvals/`, and nothing stops such a wake running `git push` itself (I15, I20).
 - That a check script can't use `otto state` or edit its own run's files directly (I16).
 - That a pull request the lander merges with `gh` is the approved version; what `install.sh`
@@ -177,7 +177,7 @@ test/live.sh   # live tests: real claude, slow, costs tokens
   write, so a wake could fake a version and have any commit of its own repo run (not another repo's).
   Closing it needs a submission record wakes can't write.
 - That a change marked merged was merged, or approved. Its own run may say so (`merged` in
-  `src/changes.rs`): otto needs the change's run named as the caller, a pull request on record
+  `src/apps/changes/mod.rs`): otto needs the change's run named as the caller, a pull request on record
   (`c.pr`) and the sha an ancestor of the base. `c.pr` is in the same run-writable
   `changes/index.json`, and the sha isn't bound to the change's version or its pull request's head,
   so any commit already on the base passes. The caller is whichever run is named on the command

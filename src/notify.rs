@@ -122,10 +122,10 @@ pub fn due(state: &RunState, now: OffsetDateTime, elapsed_hours: f64, short: &st
 /// sent back and handed back again is new to review. Kept apart from `due`, which reads only
 /// `run.json`: changes are in their own index.
 pub fn change_notices(run_dir: &std::path::Path) -> Vec<Notice> {
-    use crate::changes::{ChangeState, Move, ReplyState};
+    use crate::apps::changes::{ChangeState, Move, ReplyState};
     let now = crate::clock::now();
     let mut notices = Vec::new();
-    for c in crate::changes::index_or_empty(run_dir).changes {
+    for c in crate::apps::changes::index_or_empty(run_dir).changes {
         let title = crate::exec::truncate(&c.title, DETAIL_MAX_CHARS);
         if c.whose_move() == Move::You {
             let (what, message) = if c.replies.iter().any(|r| r.state == ReplyState::Draft) {
@@ -139,7 +139,7 @@ pub fn change_notices(run_dir: &std::path::Path) -> Vec<Notice> {
             };
             notices.push(Notice { key: format!("{CHANGE_KEY}{}@v{}:{what}", c.n, c.latest().k), message: format!("{message}. otto changes") });
         }
-        if let Some(why) = crate::changes::stuck(&c, now) {
+        if let Some(why) = crate::apps::changes::stuck(&c, now) {
             notices.push(Notice { key: format!("{CHANGE_KEY}{}:stuck:{}", c.n, c.state_at), message: format!("Stuck: {title} — {why}. otto changes") });
         }
     }

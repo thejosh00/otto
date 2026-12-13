@@ -227,7 +227,7 @@ pub enum StateCommand {
     /// Code handed back: a wake submits it, and the lander lands it
     Change {
         #[command(subcommand)]
-        command: crate::state::change::ChangeCommand,
+        command: crate::apps::changes::command::ChangeCommand,
     },
     /// Record nextWakeAt. This is the whole timer: poke reads it, nothing else is needed
     ArmTimer(ArmTimerArgs),
@@ -280,7 +280,7 @@ impl StateCommand {
     /// The guide topic a refusal from this command points to (`otto state guide <topic>`): the
     /// harness module that says how the command is used.
     pub fn guide_topic(&self) -> Option<&'static str> {
-        use crate::state::change::ChangeCommand;
+        use crate::apps::changes::command::ChangeCommand;
         use StateCommand::*;
         match self {
             Change { command: ChangeCommand::Submit(_) } => Some("changes"),

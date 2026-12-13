@@ -1,13 +1,9 @@
-mod agents;
 mod app;
 mod apps;
-mod approvals;
-mod changes;
 mod chat;
 mod chat_edits;
 mod chat_snapshot;
 mod check_history;
-mod cleanup;
 mod cli;
 mod clock;
 mod config;
@@ -22,7 +18,6 @@ mod fnv;
 mod gate;
 mod human;
 mod install;
-mod landing;
 mod launchd;
 mod live_tests;
 mod liveness;
@@ -183,7 +178,7 @@ fn dispatch_state_command(command: StateCommand) -> Result<(), OttoError> {
         StateCommand::Publish(a) => commands::publish(a),
         StateCommand::Stages(a) => commands::stages(a),
         StateCommand::OutputState(a) => commands::output_state(a),
-        StateCommand::Change { command } => state::change::run(command),
+        StateCommand::Change { command } => crate::apps::changes::command::run(command),
         StateCommand::SetCheck(a) => commands::set_check(a),
         StateCommand::ArmTimer(a) => commands::arm_timer(a),
         StateCommand::Tick(a) => commands::tick(a),

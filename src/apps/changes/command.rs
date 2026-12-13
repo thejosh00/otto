@@ -1,7 +1,7 @@
 //! `otto state change`: what a wake says about code it hands back, and what the lander says about
-//! landing it (see `crate::changes`).
+//! landing it (see `crate::apps::changes`).
 
-use crate::changes::{self, ChangeRef};
+use crate::apps::changes::{self, ChangeRef};
 use crate::error::OttoError;
 
 #[derive(clap::Subcommand, Debug)]
@@ -419,7 +419,7 @@ pub fn run(command: ChangeCommand) -> Result<(), OttoError> {
         }
         ChangeCommand::RequestLand(a) => {
             let r = ChangeRef::parse(&a.change)?;
-            let request = crate::landing::request(&a.lander, &r, &a.head)?;
+            let request = crate::apps::changes::landing::request(&a.lander, &r, &a.head)?;
             println!(
                 "asked: otto lands {} as {} once this wake is over, if it is what the person approved. Stop work on this change; `otto state change due` says how it went at the next wake",
                 changes::short_sha(&request.head),

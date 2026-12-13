@@ -178,7 +178,7 @@ pub fn blocking(state: &RunState, wake_running: bool) -> String {
         let n = state.wake.as_ref().map(|w| w.n).unwrap_or(0);
         return format!("working (wake {n})");
     }
-    if crate::agents::not_started(state) {
+    if crate::apps::changes::agents::not_started(state) {
         return "you: not started yet".to_string();
     }
     if state.is_paused() && !state.status.is_terminal() {
@@ -472,7 +472,7 @@ pub struct LsRow {
     pub messages: usize,
     /// When it last ran or checked (`last_run`).
     pub last_run_at: Option<crate::clock::Timestamp>,
-    /// The part it plays when it is a system agent (`crate::agents`), listed apart.
+    /// The part it plays when it is a system agent (`crate::apps::changes::agents`), listed apart.
     pub role: Option<String>,
     /// A system agent nobody has started yet.
     pub not_started: bool,
@@ -617,7 +617,7 @@ pub fn list_runs(all: bool) -> Result<LsView, OttoError> {
             chat_open,
             terminal: state.status.is_terminal(),
             role: state.role.clone(),
-            not_started: crate::agents::not_started(&state),
+            not_started: crate::apps::changes::agents::not_started(&state),
         });
     }
     let stranded_sleepers = if sleeping_count > 0 && crate::launchd::is_loaded() == Some(false) {
@@ -733,7 +733,7 @@ pub struct RunDetail {
     /// What it has made, kept: its stages and its outputs, newest change first (`outputs::view`).
     pub outputs: crate::apps::outputs::OutputsView,
     /// Code it has handed back, newest first (`changes`).
-    pub changes: Vec<crate::changes::Line>,
+    pub changes: Vec<crate::apps::changes::Line>,
     /// Its last week, for a picture.
     pub timeline: crate::story::Timeline,
     /// What has happened lately, in words, newest first.
@@ -845,7 +845,7 @@ pub fn run_detail(id: Option<&str>) -> Result<RunDetail, OttoError> {
         timeline: crate::story::timeline(&dir, &state),
         lately: crate::story::lately(&dir, LATELY_SHOWN),
         outputs: crate::apps::outputs::view(&dir, &state),
-        changes: crate::changes::of_run(&state),
+        changes: crate::apps::changes::of_run(&state),
         todo_left_open: todo_left_open(&state, todo.as_ref().map(|t| &t.counts)),
         todo,
         activity: activity(&dir, ACTIVITY_SHOWN),
@@ -853,7 +853,7 @@ pub fn run_detail(id: Option<&str>) -> Result<RunDetail, OttoError> {
         last_run: last_run(&dir, &state),
         blocking: waiting_on,
         workdir: workdir_view(&state),
-        chat_edits: crate::chat_edits::read(&state.id).iter().map(|d| crate::changes::home_relative(&d.to_string_lossy())).collect(),
+        chat_edits: crate::chat_edits::read(&state.id).iter().map(|d| crate::apps::changes::home_relative(&d.to_string_lossy())).collect(),
         usage: run_usage(&dir),
         short,
         name: state.display_name(),
@@ -1592,7 +1592,7 @@ pub fn renumber_runs() -> Result<RenumberReport, OttoError> {
         })?;
         crate::state::locks::repoint(&from, &id);
         // Its approvals on record follow it. One left behind counts for nothing: the person approves again.
-        crate::approvals::moved(&from, &id);
+        crate::apps::changes::approvals::moved(&from, &id);
         crate::chat_edits::moved(&from, &id);
         report.renumbered.push(Renumbered { from, id, name });
     }
@@ -2117,7 +2117,7 @@ pub fn pause_run(id: &str, until: Option<crate::clock::Timestamp>, reason: Optio
 /// next poke — one, never a backlog.
 pub fn unpause_run(id: &str) -> Result<ResumeOutcome, OttoError> {
     let id = crate::paths::resolve_run_id(id)?;
-    let starting = crate::agents::not_started(&read_run(&id)?);
+    let starting = crate::apps::changes::agents::not_started(&read_run(&id)?);
     let status = crate::state::transaction(&id, |path, state| {
         if state.paused.take().is_none() {
             return Err(OttoError::conflict(format!("{} is not paused", state.label())));
@@ -2189,7 +2189,7 @@ pub fn message_done(id: &str, which: Option<&str>, reply: Option<&str>, now: boo
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChangeOutcome {
-    pub decided: Vec<crate::changes::Decided>,
+    pub decided: Vec<crate::apps::changes::Decided>,
     /// The run that acts next — the lander for an approval, the author for a revision — when it was
     /// woken, and why not when it wasn't.
     pub woke: Option<String>,
@@ -2218,12 +2218,12 @@ pub(crate) fn wake_to_act(id: &str, look: crate::state::Look, cause: WakeCause) 
 
 /// Approve changes to land — as each one's process says, or as `how` says — and wake the lander to
 /// land them.
-pub fn approve_changes(refs: &[String], how: Option<crate::changes::How>, note: Option<&str>, no_wake: bool) -> Result<ChangeOutcome, OttoError> {
+pub fn approve_changes(refs: &[String], how: Option<crate::apps::changes::How>, note: Option<&str>, no_wake: bool) -> Result<ChangeOutcome, OttoError> {
     if refs.is_empty() {
         return Err(OttoError::usage("name the change and the version you looked at: <run>/<number>@v<k>, as `otto changes` lists it"));
     }
-    let refs = refs.iter().map(|r| crate::changes::Looked::parse(r)).collect::<Result<Vec<_>, _>>()?;
-    let decided = crate::changes::approve(&refs, how, note)?;
+    let refs = refs.iter().map(|r| crate::apps::changes::Looked::parse(r)).collect::<Result<Vec<_>, _>>()?;
+    let decided = crate::apps::changes::approve(&refs, how, note)?;
     let lander = crate::config::lander()?.expect("approve refuses without a lander");
     let (woke, not_woken) = if no_wake { (None, None) } else { wake_to_act(&lander, crate::state::Look::IfItsCheckAgrees, WakeCause::ChangeApproved) };
     Ok(ChangeOutcome { decided, woke, not_woken })
@@ -2231,13 +2231,13 @@ pub fn approve_changes(refs: &[String], how: Option<crate::changes::How>, note: 
 
 /// Ask a change's author for changes, and wake it to make them.
 pub fn revise_change(reference: &str, text: &str, no_wake: bool) -> Result<ChangeOutcome, OttoError> {
-    let r = crate::changes::ChangeRef::parse(reference)?;
-    let decided = crate::changes::revise(&r, text)?;
+    let r = crate::apps::changes::ChangeRef::parse(reference)?;
+    let decided = crate::apps::changes::revise(&r, text)?;
     let (woke, not_woken) = if no_wake { (None, None) } else { wake_to_act(&r.run, crate::state::Look::Regardless, WakeCause::Note) };
     Ok(ChangeOutcome { decided: vec![decided], woke, not_woken })
 }
 
-fn lander_acts(decided: Vec<crate::changes::Decided>, no_wake: bool) -> Result<ChangeOutcome, OttoError> {
+fn lander_acts(decided: Vec<crate::apps::changes::Decided>, no_wake: bool) -> Result<ChangeOutcome, OttoError> {
     let lander = crate::config::lander()?;
     let (woke, not_woken) = match lander {
         Some(lander) if !no_wake => wake_to_act(&lander, crate::state::Look::IfItsCheckAgrees, WakeCause::Person),
@@ -2249,26 +2249,26 @@ fn lander_acts(decided: Vec<crate::changes::Decided>, no_wake: bool) -> Result<C
 
 /// Merge a change's pull request, now it is approved and passing: the lander does it.
 pub fn merge_change(reference: &str, no_wake: bool) -> Result<ChangeOutcome, OttoError> {
-    let r = crate::changes::ChangeRef::parse(reference)?;
-    lander_acts(vec![crate::changes::merge(&r)?], no_wake)
+    let r = crate::apps::changes::ChangeRef::parse(reference)?;
+    lander_acts(vec![crate::apps::changes::merge(&r)?], no_wake)
 }
 
 /// Post the replies to reviewers a change's author drafted — one, or all: the lander does it.
 pub fn post_replies(reference: &str, comment: Option<&str>, no_wake: bool) -> Result<ChangeOutcome, OttoError> {
-    let r = crate::changes::ChangeRef::parse(reference)?;
-    lander_acts(vec![crate::changes::post(&r, comment)?], no_wake)
+    let r = crate::apps::changes::ChangeRef::parse(reference)?;
+    lander_acts(vec![crate::apps::changes::post(&r, comment)?], no_wake)
 }
 
 /// Don't post replies a change's author drafted. Its author hears at its next wake.
 pub fn discard_replies(reference: &str, comment: Option<&str>, text: Option<&str>) -> Result<ChangeOutcome, OttoError> {
-    let r = crate::changes::ChangeRef::parse(reference)?;
-    Ok(ChangeOutcome { decided: vec![crate::changes::discard(&r, comment, text)?], woke: None, not_woken: None })
+    let r = crate::apps::changes::ChangeRef::parse(reference)?;
+    Ok(ChangeOutcome { decided: vec![crate::apps::changes::discard(&r, comment, text)?], woke: None, not_woken: None })
 }
 
 /// Answer what a change's author asked, and wake it to act on the answer.
 pub fn answer_change(reference: &str, text: &str, no_wake: bool) -> Result<ChangeOutcome, OttoError> {
-    let r = crate::changes::ChangeRef::parse(reference)?;
-    let decided = crate::changes::answer(&r, text)?;
+    let r = crate::apps::changes::ChangeRef::parse(reference)?;
+    let decided = crate::apps::changes::answer(&r, text)?;
     let told = decided.wake.clone().unwrap_or_else(|| r.run.clone());
     let (woke, not_woken) = if no_wake { (None, None) } else { wake_to_act(&told, crate::state::Look::Regardless, WakeCause::Note) };
     Ok(ChangeOutcome { decided: vec![decided], woke, not_woken })
@@ -2276,9 +2276,9 @@ pub fn answer_change(reference: &str, text: &str, no_wake: bool) -> Result<Chang
 
 /// Drop a change. Its author hears at its next wake; the lander is woken when there is cleaning up.
 pub fn drop_change(reference: &str, text: Option<&str>, no_wake: bool) -> Result<ChangeOutcome, OttoError> {
-    let r = crate::changes::ChangeRef::parse(reference)?;
-    let decided = crate::changes::drop_change(&r, text)?;
-    let cleanup = crate::changes::due()?.iter().any(|d| d.run == r.run && d.n == r.n);
+    let r = crate::apps::changes::ChangeRef::parse(reference)?;
+    let decided = crate::apps::changes::drop_change(&r, text)?;
+    let cleanup = crate::apps::changes::due()?.iter().any(|d| d.run == r.run && d.n == r.n);
     let lander = crate::config::lander()?;
     let (woke, not_woken) = match lander {
         Some(lander) if cleanup && !no_wake => wake_to_act(&lander, crate::state::Look::IfItsCheckAgrees, WakeCause::Person),

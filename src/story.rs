@@ -121,7 +121,7 @@ fn times(n: u32) -> String {
 
 /// "Paused until Mon 9:00 AM", or "Paused" for a pause with no end.
 pub fn paused_line(state: &RunState) -> String {
-    if crate::agents::not_started(state) {
+    if crate::apps::changes::agents::not_started(state) {
         return "Not started yet".to_string();
     }
     match state.paused.as_ref().and_then(|p| p.until) {
@@ -434,7 +434,7 @@ pub fn lately(dir: &Path, limit: usize) -> Vec<Happening> {
                 let about = v.get("about").and_then(|a| serde_json::from_value::<NoteAbout>(a.clone()).ok());
                 // A note from before plan v3 2.6 opens with a line naming what it is about; the
                 // person's words follow the blank line. A newer one is the person's words alone.
-                let prefixed = [crate::apps::outputs::NOTE_ABOUT_PREFIX, crate::changes::NOTE_ABOUT_PREFIX, "In reply to message "]
+                let prefixed = [crate::apps::outputs::NOTE_ABOUT_PREFIX, crate::apps::changes::NOTE_ABOUT_PREFIX, "In reply to message "]
                     .iter()
                     .any(|p| text.starts_with(p));
                 let words = || if prefixed { text.split_once("\n\n").map(|(_, w)| w).unwrap_or("") } else { text.as_str() };
@@ -456,7 +456,7 @@ pub fn lately(dir: &Path, limit: usize) -> Vec<Happening> {
                     }
                 // A reply to a message is told as the reply, by `message-done`.
                 // Likewise what was said about a change is told by `change-moved`.
-                } else if text.starts_with("In reply to message ") || text.starts_with(crate::changes::NOTE_ABOUT_PREFIX) {
+                } else if text.starts_with("In reply to message ") || text.starts_with(crate::apps::changes::NOTE_ABOUT_PREFIX) {
                     None
                 } else if let Some(rest) = text.strip_prefix(crate::apps::outputs::NOTE_ABOUT_PREFIX) {
                     // "About output design@2, \"Design\":\n\n<words>"
@@ -759,7 +759,7 @@ mod tests {
         let message = "In reply to message 004, \"Why\":\n\ndig in";
         assert_eq!(told(message, person(serde_json::json!({"kind": "message", "ref": "004"}))), vec![]);
         assert_eq!(told(message, none.clone()), vec![]);
-        let change = format!("{}3@v2, \"Tiers\":\n\nLanded.", crate::changes::NOTE_ABOUT_PREFIX);
+        let change = format!("{}3@v2, \"Tiers\":\n\nLanded.", crate::apps::changes::NOTE_ABOUT_PREFIX);
         let landed = serde_json::json!({"from": "otto", "about": {"kind": "change", "ref": "3", "version": 2, "event": "landed"}});
         assert_eq!(told(&change, landed), vec![]);
         assert_eq!(told(&change, none.clone()), vec![]);

@@ -180,7 +180,7 @@ pub fn chat(args: ChatArgs) -> Result<(), OttoError> {
         Hold::None if args.dry_run && !args.read_only => named.clone(),
         _ => Vec::new(),
     };
-    let shown = |dirs: &[PathBuf]| -> Vec<String> { dirs.iter().map(|d| crate::changes::home_relative(&d.to_string_lossy())).collect() };
+    let shown = |dirs: &[PathBuf]| -> Vec<String> { dirs.iter().map(|d| crate::apps::changes::home_relative(&d.to_string_lossy())).collect() };
     let edits_shown = shown(&edits);
     let held_back = if matches!(held, Hold::WakeWorking) { shown(&named) } else { Vec::new() };
     let session = transcript::chat_session_id(&id, &started.to_string());
@@ -309,7 +309,7 @@ fn changed_line(short: &str, n: u32, changed: &[String], dir: &Path) -> String {
     format!(
         "chat {n} changed {}; the diff is {} — `otto chat undo {short} {n}` puts {} back",
         changed.join(", "),
-        crate::changes::home_relative(&crate::chat_snapshot::diff_path(dir, n).to_string_lossy()),
+        crate::apps::changes::home_relative(&crate::chat_snapshot::diff_path(dir, n).to_string_lossy()),
         if changed.len() == 1 { "it" } else { "them" }
     )
 }

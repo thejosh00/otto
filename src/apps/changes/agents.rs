@@ -48,7 +48,7 @@ pub const LANDER: Agent = Agent {
     goal: "Land the changes I approve, and clean up after them",
     period: "10m",
     file: "land-flow.md",
-    instructions: include_str!("../workflows/land-flow.md"),
+    instructions: include_str!("../../../workflows/land-flow.md"),
     check: "#!/bin/sh\n\
             # Nothing to land or clean up is nothing new; anything else, or otto failing, is a wake.\n\
             if [ \"$('{otto}' changes --due --json)\" = \"[]\" ]; then\n\
@@ -64,7 +64,7 @@ pub const BABYSITTER: Agent = Agent {
     goal: "Look after every pull request otto opened, until it is merged or closed",
     period: "15m",
     file: "babysit-flow.md",
-    instructions: include_str!("../workflows/babysit-flow.md"),
+    instructions: include_str!("../../../workflows/babysit-flow.md"),
     check: "#!/bin/sh\n\
             # No pull request moved is nothing new; anything else, or otto failing, is a wake.\n\
             if [ \"$('{otto}' changes --watch --json)\" = \"[]\" ]; then\n\
@@ -197,7 +197,7 @@ pub fn grants(state: &RunState) -> Vec<String> {
     if state.role.is_none() {
         return Vec::new();
     }
-    crate::changes::repos_in_play()
+    crate::apps::changes::repos_in_play()
 }
 
 #[cfg(test)]
@@ -220,7 +220,7 @@ mod tests {
     /// that test alone can't: a capable model mostly gets these right without being told, on a good day.
     #[test]
     fn the_lander_tests_from_the_base_branch_and_tells_red_from_couldnt_start() {
-        let flow = include_str!("../workflows/land-flow.md");
+        let flow = include_str!("../../../workflows/land-flow.md");
         let at = flow.find("**Test what lands, every time**").expect("the step that tests");
         let step = &flow[at..flow[at..].find("**Check it is what was approved**").map_or(flow.len(), |n| at + n)];
         assert!(step.contains("show origin/<base>:README.md"), "how to test comes from the base branch");
@@ -235,7 +235,7 @@ mod tests {
     /// script to do it. `live_land_approval` is what shows a model does as this says.
     #[test]
     fn the_lander_asks_otto_to_land_and_runs_no_ship_script() {
-        let flow = include_str!("../workflows/land-flow.md");
+        let flow = include_str!("../../../workflows/land-flow.md");
         let at = flow.find("## Landing one").expect("the section that lands one");
         let section = &flow[at..at + flow[at..].find("## Opening its pull request").expect("the next section")];
         assert!(section.contains("otto state change request-land <id> <change> --head <what lands>"), "it asks");
@@ -252,7 +252,7 @@ mod tests {
     /// Likewise a model reads this, and `live_changes_pr` is what shows it behaves.
     #[test]
     fn the_lander_describes_a_pull_request_in_the_repositorys_template() {
-        let flow = include_str!("../workflows/land-flow.md");
+        let flow = include_str!("../../../workflows/land-flow.md");
         assert!(flow.contains("ls-tree -r --name-only origin/<base>"), "the template comes from the base branch");
         assert!(flow.contains("never the change's own"), "and not from the change being reviewed");
         assert!(flow.contains("Add nothing of your own"), "a box it can't vouch for isn't ticked");
@@ -267,7 +267,7 @@ mod tests {
     /// built on the last one doesn't need it.
     #[test]
     fn the_lander_updates_a_pull_request_with_a_plain_push_when_it_only_adds_to_it() {
-        let flow = include_str!("../workflows/land-flow.md");
+        let flow = include_str!("../../../workflows/land-flow.md");
         let at = flow.find("## Updating its pull request").expect("the section that updates one");
         let section = &flow[at..at + flow[at..].find("## Merging its pull request").expect("the next section")];
         assert!(section.contains("merge-base --is-ancestor <its pull request's head> <sha>"), "it asks first");
@@ -283,7 +283,7 @@ mod tests {
     /// `gh run rerun` has nothing to rerun there.
     #[test]
     fn the_babysitter_reruns_only_an_actions_run_and_tells_the_person_about_any_other_flake() {
-        let flow = include_str!("../workflows/babysit-flow.md");
+        let flow = include_str!("../../../workflows/babysit-flow.md");
         let at = flow.find("**CI failing as a flake**").expect("the flake case");
         let case = &flow[at..at + flow[at..].find("- **A reviewer asked a question**").expect("the next case")];
         assert!(case.contains("/actions/runs/<run>/"), "how to tell an Actions run");

@@ -68,7 +68,7 @@ pub fn serve(args: ServeArgs) -> Result<(), OttoError> {
         let url = format!("http://127.0.0.1:{port}/");
         println!("otto: serving {} on {url}", crate::paths::otto_home().display());
         println!("  Ctrl-C to stop; runs carry on without it");
-        if let Err(e) = crate::agents::ensure() {
+        if let Err(e) = crate::apps::changes::agents::ensure() {
             eprintln!("otto: couldn't check on the system agents: {e}");
         }
         if args.open {
@@ -318,7 +318,7 @@ mod tests {
     /// arrived for since is refused with 409, and nothing is decided.
     #[test]
     fn approving_from_the_page_needs_the_version_it_showed() {
-        use crate::changes::tests::{change, repo, set_lander, submit_fix};
+        use crate::apps::changes::tests::{change, repo, set_lander, submit_fix};
         let _h = TempHome::new();
         test_init("2026-09-21-wa", "a goal").unwrap();
         test_init("2026-09-21-wal", "land changes").unwrap();
@@ -330,7 +330,7 @@ mod tests {
         })
         .unwrap();
         let repo = repo();
-        crate::changes::submit("2026-09-21-wa", &submit_fix(&repo, "t")).unwrap();
+        crate::apps::changes::submit("2026-09-21-wa", &submit_fix(&repo, "t")).unwrap();
         std::fs::write(repo.wt.join("a.txt"), "one\nTWO!\nthree\n").unwrap();
         let git = |args: &[&str]| {
             let out = std::process::Command::new("git")
@@ -346,7 +346,7 @@ mod tests {
             assert!(out.status.success());
         };
         git(&["commit", "--quiet", "-am", "louder"]);
-        crate::changes::submit("2026-09-21-wa", &submit_fix(&repo, "t")).unwrap();
+        crate::apps::changes::submit("2026-09-21-wa", &submit_fix(&repo, "t")).unwrap();
 
         let approve = |change: &str| rt().block_on(send(post_req("/api/changes/approve", serde_json::json!({"changes": [change]}))));
         let (status, body) = approve("wa/1@v1");
@@ -364,7 +364,7 @@ mod tests {
         let d = c.decision.as_ref().unwrap();
         assert_eq!((d.version, d.sha.as_str()), (2, c.latest().sha.as_str()));
         // The page's approval is on record outside the run too, as the command's is.
-        let record = crate::approvals::read("2026-09-21-wa", 1).expect("approving from the page leaves a record");
+        let record = crate::apps::changes::approvals::read("2026-09-21-wa", 1).expect("approving from the page leaves a record");
         assert_eq!((record.version, record.sha.as_str(), record.patch_id.as_str()), (2, c.latest().sha.as_str(), c.latest().patch_id.as_str()));
     }
 
@@ -372,7 +372,7 @@ mod tests {
     /// waiting for review, whichever order the page sends them in.
     #[test]
     fn approving_picked_changes_from_the_page_is_all_or_nothing() {
-        use crate::changes::tests::{change, repo, set_lander, submit_fix};
+        use crate::apps::changes::tests::{change, repo, set_lander, submit_fix};
         let _h = TempHome::new();
         test_init("2026-09-21-pa", "a goal").unwrap();
         test_init("2026-09-21-pb", "a goal").unwrap();
@@ -384,8 +384,8 @@ mod tests {
         })
         .unwrap();
         let (one, two) = (repo(), repo());
-        crate::changes::submit("2026-09-21-pa", &submit_fix(&one, "stale")).unwrap();
-        crate::changes::submit("2026-09-21-pb", &submit_fix(&two, "current")).unwrap();
+        crate::apps::changes::submit("2026-09-21-pa", &submit_fix(&one, "stale")).unwrap();
+        crate::apps::changes::submit("2026-09-21-pb", &submit_fix(&two, "current")).unwrap();
         let approve = |changes: serde_json::Value| rt().block_on(send(post_req("/api/changes/approve", serde_json::json!({"changes": changes}))));
         for picked in [serde_json::json!(["pb/1@v1", "pa/1@v9"]), serde_json::json!(["pa/1@v9", "pb/1@v1"])] {
             let (status, body) = approve(picked);
@@ -401,11 +401,11 @@ mod tests {
     /// What the page goes by: the reason when there is one, nothing when there isn't.
     #[test]
     fn a_changes_page_is_given_its_reason_for_no_evidence() {
-        use crate::changes::tests::{repo, submit_fix};
+        use crate::apps::changes::tests::{repo, submit_fix};
         let _h = TempHome::new();
         test_init("2026-09-21-wn", "a goal").unwrap();
         let repo = repo();
-        crate::changes::submit("2026-09-21-wn", &crate::changes::Submit { no_evidence: Some("plan only, no code"), ..submit_fix(&repo, "t") }).unwrap();
+        crate::apps::changes::submit("2026-09-21-wn", &crate::apps::changes::Submit { no_evidence: Some("plan only, no code"), ..submit_fix(&repo, "t") }).unwrap();
         let (_, detail) = rt().block_on(send(get_req("/api/changes/wn/1")));
         assert_eq!(detail["version"]["noEvidence"], "plan only, no code", "{detail}");
     }
@@ -413,14 +413,14 @@ mod tests {
     /// A change's screenshot comes back as itself, and nothing the page didn't list comes back at all.
     #[test]
     fn a_changes_evidence_is_served_as_itself_and_inert() {
-        use crate::changes::tests::{repo, submit_fix};
+        use crate::apps::changes::tests::{repo, submit_fix};
         let _h = TempHome::new();
         test_init("2026-09-21-we", "a goal").unwrap();
         let repo = repo();
         let ev = tempfile::tempdir().unwrap();
         std::fs::write(ev.path().join("after.png"), b"\x89PNGbytes").unwrap();
-        let found = crate::changes::find_evidence(&[ev.path().to_path_buf()]).unwrap();
-        crate::changes::submit("2026-09-21-we", &crate::changes::Submit { evidence: found, no_evidence: None, ..submit_fix(&repo, "t") }).unwrap();
+        let found = crate::apps::changes::find_evidence(&[ev.path().to_path_buf()]).unwrap();
+        crate::apps::changes::submit("2026-09-21-we", &crate::apps::changes::Submit { evidence: found, no_evidence: None, ..submit_fix(&repo, "t") }).unwrap();
 
         let response = rt().block_on(app().oneshot(get_req("/api/changes/we/1/evidence/1/after.png"))).unwrap();
         assert_eq!(response.status(), StatusCode::OK);

@@ -5,7 +5,7 @@
 //! runs with no model, from the wake's parent once the lander's wake is over and from `otto poke`
 //! as a backstop, and decides for itself:
 //!
-//! - the person's approval is on record (`crate::approvals`), for landing directly, and the change
+//! - the person's approval is on record (`crate::apps::changes::approvals`), for landing directly, and the change
 //!   is being landed;
 //! - the repository, base branch and remote are the record's, never the request's;
 //! - the base is fetched from the remote into a scratch bare repository under
@@ -24,7 +24,7 @@ use std::process::{Command, Stdio};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::changes::{ChangeRef, ChangeState, LandMode};
+use crate::apps::changes::{ChangeRef, ChangeState, LandMode};
 use crate::clock::Timestamp;
 use crate::error::OttoError;
 
@@ -120,7 +120,7 @@ impl LandResult {
         match self.verdict.as_str() {
             LANDED => format!(
                 "landed at {}{}{}",
-                crate::changes::short_sha(self.pushed.as_deref().unwrap_or(&self.head)),
+                crate::apps::changes::short_sha(self.pushed.as_deref().unwrap_or(&self.head)),
                 if why.is_empty() {
                     String::new()
                 } else {
@@ -144,7 +144,7 @@ pub fn dir() -> PathBuf {
 
 fn result_path(run: &str, n: u32) -> Result<PathBuf, OttoError> {
     // One path component, as `approvals::run_dir` insists.
-    crate::approvals::run_dir(run)?;
+    crate::apps::changes::approvals::run_dir(run)?;
     Ok(dir().join(run).join(format!("{n}.json")))
 }
 
@@ -183,19 +183,19 @@ fn is_sha(text: &str) -> bool {
 /// directory, which it can write from inside a sandbox, and the commit is pinned by a ref so it
 /// isn't collected before the step looks. Nothing is decided here.
 pub fn request(lander: &str, r: &ChangeRef, head: &str) -> Result<Request, OttoError> {
-    let lander = crate::changes::require_lander(lander)?;
-    let (c, _) = crate::changes::for_step(r)?;
+    let lander = crate::apps::changes::require_lander(lander)?;
+    let (c, _) = crate::apps::changes::for_step(r)?;
     let repo = Path::new(&c.repo);
-    let sha = crate::changes::rev(repo, head)?;
+    let sha = crate::apps::changes::rev(repo, head)?;
     let name = format!("{}-{}", r.run, r.n);
-    crate::changes::git(
+    crate::apps::changes::git(
         repo,
         &["update-ref", &format!("refs/otto/land/{name}"), &sha],
     )
     .map_err(|e| {
         OttoError::conflict(format!(
             "couldn't keep {} for landing (refs/otto/land/{name}): {e}",
-            crate::changes::short_sha(&sha)
+            crate::apps::changes::short_sha(&sha)
         ))
     })?;
     let request = Request {
@@ -355,7 +355,7 @@ pub fn step(lander: &str) -> Result<Vec<LandResult>, OttoError> {
             n: request.n,
         };
         // Not a run id at all: there is nowhere to keep a result for it, and nothing to judge.
-        if crate::approvals::run_dir(&request.run).is_err() {
+        if crate::apps::changes::approvals::run_dir(&request.run).is_err() {
             let _ = crate::state::journal(
                 &lander_dir,
                 "land-result",
@@ -389,11 +389,11 @@ pub fn step(lander: &str) -> Result<Vec<LandResult>, OttoError> {
                     json!({"change": r.display(), "run": result.run, "n": result.n, "head": result.head, "verdict": result.verdict, "why": result.why, "pushed": result.pushed, "judgedOn": result.judged_on}),
                 );
                 if result.verdict != LANDED {
-                    let _ = crate::changes::step_said(
+                    let _ = crate::apps::changes::step_said(
                         &r,
                         &format!(
                             "landing {}: {}",
-                            crate::changes::short_sha(&result.head),
+                            crate::apps::changes::short_sha(&result.head),
                             result.line()
                         ),
                     );
@@ -417,7 +417,7 @@ pub fn step(lander: &str) -> Result<Vec<LandResult>, OttoError> {
     // A landing otto is still installing leaves the lander nothing to do, and nothing in `due`
     // to say so: it is woken when the install is over (`install::finish_pending`), not now.
     if out.iter().any(|r| !r.is_installing()) {
-        let _ = crate::changes::wake_lander(lander);
+        let _ = crate::apps::changes::wake_lander(lander);
     }
     let _ = fs4::fs_std::FileExt::unlock(&lock);
     Ok(out)
@@ -436,7 +436,7 @@ fn unpin(r: &ChangeRef, result: &LandResult) {
         let _ = run(cmd);
         return;
     }
-    let Ok((c, _)) = crate::changes::for_step(r) else {
+    let Ok((c, _)) = crate::apps::changes::for_step(r) else {
         return;
     };
     let pins = Path::new(&c.repo).join(".git/refs/otto/land");
@@ -452,7 +452,7 @@ fn unpin(r: &ChangeRef, result: &LandResult) {
 /// checkout is fast-forwarded when it is on the base branch and clean; the change is marked
 /// landed; its author is told and woken. Doing it twice is harmless: a change already landed stays so.
 fn finish_landed(lander: &str, r: &ChangeRef, mut result: LandResult) -> LandResult {
-    let Ok((c, _)) = crate::changes::for_step(r) else {
+    let Ok((c, _)) = crate::apps::changes::for_step(r) else {
         return result;
     };
     // An install was started for it already: `install::finish_pending` is what ends that.
@@ -498,11 +498,11 @@ fn finish_landed(lander: &str, r: &ChangeRef, mut result: LandResult) -> LandRes
     }
     let _ = write_result(&result);
     let note = (!updated).then_some(said);
-    if let Err(e) = crate::changes::landed_by_step(lander, r, &sha, updated, note.as_deref()) {
+    if let Err(e) = crate::apps::changes::landed_by_step(lander, r, &sha, updated, note.as_deref()) {
         eprintln!(
             "otto: {} landed at {} and couldn't be marked landed: {}",
             r.display(),
-            crate::changes::short_sha(&sha),
+            crate::apps::changes::short_sha(&sha),
             e.message
         );
     }
@@ -712,7 +712,7 @@ fn judge_and_push(request: &Request, on: &mut JudgedOn) -> Result<Outcome, Refus
         return refuse("the request doesn't name a commit by its full id");
     }
     // 1. The approval on record, for landing directly, and the change being landed.
-    let (c, a) = crate::changes::for_step(&r).map_err(|e| (REFUSED, e.message))?;
+    let (c, a) = crate::apps::changes::for_step(&r).map_err(|e| (REFUSED, e.message))?;
     on.state = Some(c.state.as_str().to_string());
     let Some(a) = a else {
         return refuse(format!("no approval on record for change {}", r.display()));
@@ -818,7 +818,7 @@ fn judge_and_push(request: &Request, on: &mut JudgedOn) -> Result<Outcome, Refus
         if git(&["cat-file", "-e", &format!("{head}^{{commit}}")]).is_err() {
             return refuse(format!(
                 "{} is not a commit in {}",
-                crate::changes::short_sha(head),
+                crate::apps::changes::short_sha(head),
                 d.repo
             ));
         }
@@ -832,15 +832,15 @@ fn judge_and_push(request: &Request, on: &mut JudgedOn) -> Result<Outcome, Refus
             if ours || head == a.sha {
                 return Ok(Outcome::Landed { pushed_now: false });
             }
-            return refuse(format!("the remote's {base} already contains {}, and it isn't the approved commit or one this step pushed", crate::changes::short_sha(head)));
+            return refuse(format!("the remote's {base} already contains {}, and it isn't the approved commit or one this step pushed", crate::apps::changes::short_sha(head)));
         }
         if git(&["merge-base", "--is-ancestor", &b, head]).is_err() {
             return Err((
                 BASE_MOVED,
                 format!(
                     "{} doesn't contain the remote's {base} ({}): rebase onto it and ask again",
-                    crate::changes::short_sha(head),
-                    crate::changes::short_sha(&b)
+                    crate::apps::changes::short_sha(head),
+                    crate::apps::changes::short_sha(&b)
                 ),
             ));
         }
@@ -874,9 +874,9 @@ fn judge_and_push(request: &Request, on: &mut JudgedOn) -> Result<Outcome, Refus
             if id.as_deref() != Some(a.patch_id.as_str()) {
                 return refuse(format!(
                     "{} is not what was approved: v{} was {}, and this one's patch against the remote's {base} differs",
-                    crate::changes::short_sha(head),
+                    crate::apps::changes::short_sha(head),
                     a.version,
-                    crate::changes::short_sha(&a.sha)
+                    crate::apps::changes::short_sha(&a.sha)
                 ));
             }
         }

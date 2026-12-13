@@ -141,7 +141,7 @@ pub fn request(args: RequestArgs) -> Result<(), OttoError> {
         repo
     };
     // The main checkout, as the run lists it and its changes record it: what the runner checks against.
-    let repo = crate::changes::main_repo(&repo).unwrap_or(repo);
+    let repo = crate::apps::changes::main_repo(&repo).unwrap_or(repo);
     let all = numbered(&run_dir);
     for (n, path) in &all {
         if path.join("result.json").exists() {
@@ -393,8 +393,8 @@ fn submitted_head(run_dir: &Path, repo: &Path, commit: &str) -> Result<String, S
         return Err(format!("no commit {commit} in {}", repo.display()));
     }
     let sha = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    let index = crate::changes::read_index(run_dir).map_err(|e| e.to_string())?;
-    let same_repo = |c: &crate::changes::Change| Path::new(&c.repo).canonicalize().is_ok_and(|r| r == repo);
+    let index = crate::apps::changes::read_index(run_dir).map_err(|e| e.to_string())?;
+    let same_repo = |c: &crate::apps::changes::Change| Path::new(&c.repo).canonicalize().is_ok_and(|r| r == repo);
     if !index.changes.iter().filter(|c| same_repo(c)).any(|c| c.versions.iter().any(|v| v.sha == sha)) {
         return Err(format!("{sha} isn't the head of a change version this run submitted: submit it first"));
     }

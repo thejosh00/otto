@@ -17,7 +17,7 @@
 //!
 //! A missing file is not an error: it means only the built-in `claude` launcher exists.
 
-use crate::changes::LandMode;
+use crate::apps::changes::LandMode;
 use crate::error::OttoError;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -62,7 +62,7 @@ pub struct Config {
     pub workdir: Option<String>,
     #[serde(default)]
     pub launchers: Vec<LauncherDef>,
-    /// The run that lands approved changes — the only one that pushes them (`crate::changes`).
+    /// The run that lands approved changes — the only one that pushes them (`crate::apps::changes`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lander: Option<String>,
     /// Ways a change goes from started to landed, besides the built-in `standard`.
@@ -396,7 +396,7 @@ pub fn delete_process(name: &str) -> Result<(), OttoError> {
     if !followers.is_empty() && !Process::is_builtin_name(&process.name) {
         return Err(OttoError::usage(format!(
             "{} follow{} \"{}\" — give {} another process first (`otto config project <repo> --process <name>`)",
-            followers.iter().map(|r| crate::changes::home_relative(r)).collect::<Vec<_>>().join(", "),
+            followers.iter().map(|r| crate::apps::changes::home_relative(r)).collect::<Vec<_>>().join(", "),
             if followers.len() == 1 { "s" } else { "" },
             process.name,
             if followers.len() == 1 { "it" } else { "them" }
@@ -421,7 +421,7 @@ pub fn delete_process(name: &str) -> Result<(), OttoError> {
 /// checkout, which is what a change records and what a project is kept by.
 pub fn resolve_project(repo: &str) -> Result<String, OttoError> {
     let dir = resolve_workdir(repo)?;
-    Ok(crate::changes::main_repo(&dir)?.display().to_string())
+    Ok(crate::apps::changes::main_repo(&dir)?.display().to_string())
 }
 
 /// Have a repository follow a process, or (`None`) the standard one again. Returns the repository as

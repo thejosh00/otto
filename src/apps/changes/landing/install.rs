@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::{clean_git, first_line, run, write_result, LandResult};
-use crate::changes::ChangeRef;
+use crate::apps::changes::ChangeRef;
 
 pub const PENDING: &str = "pending";
 pub const INSTALLED: &str = "installed";
@@ -243,7 +243,7 @@ pub(super) fn finish_pending(lander: &str) -> Vec<String> {
     // The change is landed now, and cleaning up after it is the lander's: the wake it wasn't given
     // when the landing was made.
     if !lines.is_empty() {
-        let _ = crate::changes::wake_lander(lander);
+        let _ = crate::apps::changes::wake_lander(lander);
     }
     lines
 }
@@ -289,7 +289,7 @@ pub(super) fn settle(lander: &str, result: LandResult) -> String {
             json!({"change": r.display(), "run": result.run, "n": result.n, "commit": sha, "state": install.state, "why": install.why}),
         );
     }
-    if let Err(e) = crate::changes::landed_by_step(
+    if let Err(e) = crate::apps::changes::landed_by_step(
         lander,
         &r,
         &sha,
@@ -299,11 +299,11 @@ pub(super) fn settle(lander: &str, result: LandResult) -> String {
         eprintln!(
             "otto: {} landed at {} and couldn't be marked landed: {}",
             r.display(),
-            crate::changes::short_sha(&sha),
+            crate::apps::changes::short_sha(&sha),
             e.message
         );
     }
-    let short = crate::changes::short_sha(&sha);
+    let short = crate::apps::changes::short_sha(&sha);
     if install.state == FAILED {
         let why = install.why.as_deref().unwrap_or("no reason recorded");
         let body = format!(
