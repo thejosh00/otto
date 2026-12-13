@@ -516,7 +516,7 @@ fn finish_wake(
             // Taken outside the lock: it runs git in the run's repos.
             let mark = crate::progress::mark_with(apps, run_path, &state);
             let mut stalled = None;
-            let mut status_left = None;
+            let mut app_lines: Vec<String> = Vec::new();
             transaction(id, |path, state| {
                 if let Some(wake) = state.wake.as_mut() {
                     wake.outcome = Some(WakeOutcome::Complete);
@@ -554,21 +554,13 @@ fn finish_wake(
                         },
                     )?;
                 }
-                if n > 0 && !state.status.is_terminal() {
-                    if let Some(flag) = crate::apps::outputs::status_not_updated(path, n) {
-                        crate::event::record(path, &flag.clone().into())?;
-                        if let crate::apps::outputs::OutputsEvent::StatusNotUpdated { said, .. } = flag {
-                            status_left = Some(said.join(", "));
-                        }
-                    }
+                for app in apps {
+                    app_lines.extend(app.wake_completed(id, path, state, n));
                 }
                 crate::event::record(
                     path,
                     &Event::WakeComplete { status: crate::state::commands::status_str(state.status).to_string(), progress },
                 )?;
-                for app in apps {
-                    app.wake_completed(id, path, state, n);
-                }
                 Ok(())
             })?;
             if let Some(wakes) = stalled {
@@ -584,8 +576,8 @@ fn finish_wake(
                 used.output_tokens,
                 if usage_found { "" } else { " — usage unavailable" },
             );
-            if let Some(said) = status_left {
-                println!("  status not updated — the wake said something new ({said}) and left the status as it was");
+            for line in &app_lines {
+                println!("  {line}");
             }
             Ok(())
         }

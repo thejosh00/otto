@@ -1,4 +1,4 @@
-//! The apps this binary is built with. The kernel iterates `APPS` at the five places named in
+//! The apps this binary is built with. The kernel iterates `APPS` at the places named in
 //! `crate::app`, and names no app itself.
 //!
 //! The journal events the apps write are here too, as `AppEvent`: one enum per app, kept beside
@@ -9,7 +9,7 @@ use crate::app::App;
 pub mod feedback;
 pub mod outputs;
 
-pub static APPS: &[&dyn App] = &[&feedback::Feedback];
+pub static APPS: &[&dyn App] = &[&feedback::Feedback, &outputs::Outputs];
 
 /// Every event an app writes to a run's journal. Each app owns its enum, beside its code; the
 /// kernel's `event::Event` carries this as its last, untagged variant, so an app's lines keep

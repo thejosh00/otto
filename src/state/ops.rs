@@ -50,7 +50,7 @@ pub fn open_gate(id: &str, slug: &str, question: &str, expires_at: Option<Timest
 }
 
 /// `open_gate`, for a question about an output: `about` is its key, or `key@version`, and the
-/// answer is kept on that version as the person's review of it (`outputs::record_review`).
+/// answer is kept on that version as the person's review of it (by the outputs app).
 pub fn open_gate_about(
     id: &str,
     slug: &str,
@@ -111,7 +111,7 @@ fn open(
         if by_wake {
             refuse_over_unheard(state)?;
         }
-        let about = about.map(|a| crate::apps::outputs::resolve_about(path, a)).transpose()?;
+        let about = about.map(|a| resolve_about(path, a)).transpose()?;
         let gates_dir = path.join("gates");
         std::fs::create_dir_all(&gates_dir)?;
         let used = next_gate_number(&gates_dir)?;
@@ -216,10 +216,10 @@ fn close(id: &str, answer: Option<&str>, status: Status, by_person: bool) -> Res
                 given_to_wake: None,
             });
         }
-        if let (Some(about), false) = (&gate.about, expired) {
+        if gate.about.is_some() && !expired {
             // Best effort: the answer is in the gate file and the journal whatever happens here, and
-            // an unreadable outputs index must not stop a person answering.
-            let _ = crate::apps::outputs::record_review(path, about, &gate.id, &answer_text, answered);
+            // nothing an app keeps must stop a person answering.
+            gate_answered(path, &gate, &answer_text, answered);
         }
         crate::event::record(
             path,
@@ -230,6 +230,30 @@ fn close(id: &str, answer: Option<&str>, status: Status, by_person: bool) -> Res
             },
         )
     })
+}
+
+/// What a gate's `--about` names, as kept on the gate: the first app that claims it resolves it.
+fn resolve_about(run_dir: &std::path::Path, about: &str) -> Result<String, OttoError> {
+    resolve_about_with(crate::apps::APPS, run_dir, about)
+}
+
+/// `resolve_about`, with the apps asked given rather than the registry's.
+fn resolve_about_with(apps: &[&dyn crate::app::App], run_dir: &std::path::Path, about: &str) -> Result<String, OttoError> {
+    apps.iter()
+        .find_map(|app| app.resolve_about(run_dir, about))
+        .unwrap_or_else(|| Err(OttoError::usage(format!("--about {about}: nothing in this run has that name"))))
+}
+
+/// Tell every app that a gate about something was answered.
+fn gate_answered(run_dir: &std::path::Path, gate: &Gate, answer: &str, at: Timestamp) {
+    gate_answered_with(crate::apps::APPS, run_dir, gate, answer, at)
+}
+
+/// `gate_answered`, with the apps told given rather than the registry's.
+fn gate_answered_with(apps: &[&dyn crate::app::App], run_dir: &std::path::Path, gate: &Gate, answer: &str, at: Timestamp) {
+    for app in apps {
+        app.gate_answered(run_dir, gate, answer, at);
+    }
 }
 
 #[cfg(test)]
@@ -305,5 +329,22 @@ mod tests {
         open_gate("ops-c", "review", "well?", None).unwrap();
         let err = close_gate("ops-c", None, Status::Running).expect_err("must refuse");
         assert!(err.to_string().contains("no expiry"));
+    }
+
+    /// With no apps, nothing claims an `--about` and the answer goes nowhere; an app that claims
+    /// it resolves it and hears the answer.
+    #[test]
+    fn about_goes_through_the_apps() {
+        let dir = tempfile::tempdir().unwrap();
+        let none: &[&dyn crate::app::App] = &[];
+        let stub: &[&dyn crate::app::App] = &[&crate::app::tests::Stub];
+        assert!(resolve_about_with(none, dir.path(), "stub:x").is_err());
+        assert_eq!(resolve_about_with(stub, dir.path(), "stub:x").unwrap(), "stub:x@stub");
+        assert!(resolve_about_with(stub, dir.path(), "other").is_err());
+        let gate = Gate { id: "001".into(), slug: "s".into(), file: "f".into(), asked_at: Timestamp::now(), answered_at: None, expires_at: None, about: Some("stub:x@stub".into()) };
+        gate_answered_with(none, dir.path(), &gate, "yes", Timestamp::now());
+        assert!(!dir.path().join("stub-answer").exists());
+        gate_answered_with(stub, dir.path(), &gate, "yes", Timestamp::now());
+        assert_eq!(std::fs::read_to_string(dir.path().join("stub-answer")).unwrap(), "yes");
     }
 }

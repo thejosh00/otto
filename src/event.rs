@@ -15,7 +15,7 @@
 //! the untyped `state::journal`.
 //!
 //! The kernel's own events are the variants here. Each app's events live with the app (its enum,
-//! e.g. `outputs::OutputsEvent`, gathered in `apps::AppEvent`), and `Event::App` carries them,
+//! e.g. the outputs app's `OutputsEvent`, gathered in `apps::AppEvent`), and `Event::App` carries them,
 //! untagged, so every line reads and writes exactly as before (`doc_examples`' golden file).
 
 use crate::clock::Timestamp;

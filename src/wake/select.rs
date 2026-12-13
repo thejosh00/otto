@@ -32,10 +32,10 @@ pub fn all_modules() -> BTreeSet<&'static str> {
 /// - `launcher.repos` non-empty, or ever `change-submitted` / `lock-acquired`: `changes`;
 /// - a check now (`run.json` `check`), or ever `check-set` — which `arm-timer --check` journals
 ///   too (by `wake`), so it also covers "armed a timer with one": `check-scripts`;
-/// - ever `output-published` or `stages-set`: `outputs`;
 /// - ever `message-sent`: `messages`;
 /// - `artifacts/todo.md` exists: `todo`;
-/// - any module whose `guide-read` events name two or more distinct wakes.
+/// - any module whose `guide-read` events name two or more distinct wakes;
+/// - whatever each registered app asks for (`App::modules`), e.g. the outputs app's `outputs`.
 pub fn select_modules(state: &RunState, seen: &Seen) -> BTreeSet<&'static str> {
     select_modules_with(crate::apps::APPS, state, seen)
 }
@@ -58,9 +58,6 @@ pub fn select_modules_with(apps: &[&dyn crate::app::App], state: &RunState, seen
     }
     if state.check.is_some() || ever(&["check-set"]) {
         out.insert("check-scripts");
-    }
-    if ever(&["output-published", "stages-set"]) {
-        out.insert("outputs");
     }
     if ever(&["message-sent"]) {
         out.insert("messages");
@@ -156,18 +153,19 @@ mod tests {
         j
     }
 
-    /// With no apps registered, a run with history gets the same modules as with the registry; an
-    /// app's modules are added to them.
+    /// With no apps registered, a run with history gets the kernel's own modules; the registry's
+    /// apps (the outputs app's `outputs`) and any other app's modules are added to them.
     #[test]
-    fn no_apps_choose_the_same_modules_and_an_app_adds_its_own() {
+    fn no_apps_choose_the_kernels_modules_and_an_app_adds_its_own() {
         let mut state = state();
         state.launcher.repos = vec!["repo".into()];
         let mut journal = with(json!({"event": "message-sent"}));
         journal.push(json!({"event": "output-published"}));
         let seen = Seen { journal: &journal, todo: true };
         let none = select_modules_with(&[], &state, &seen);
-        assert_eq!(none, select_modules(&state, &seen));
-        assert_eq!(none.iter().copied().collect::<Vec<_>>(), ["changes", "messages", "outputs", "todo"]);
+        assert_eq!(none.iter().copied().collect::<Vec<_>>(), ["changes", "messages", "todo"]);
+        let registry = select_modules(&state, &seen);
+        assert_eq!(registry.iter().copied().collect::<Vec<_>>(), ["changes", "messages", "outputs", "todo"]);
         let stub = select_modules_with(&[&crate::app::tests::Stub], &state, &seen);
         assert!(stub.contains("stub-module") && stub.is_superset(&none), "{stub:?}");
     }

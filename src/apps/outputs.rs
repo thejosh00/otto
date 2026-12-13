@@ -37,6 +37,54 @@ use crate::error::OttoError;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+/// Outputs as an app (`crate::app`). It asks for the `outputs` harness module once the run has
+/// published something or set its stages; flags a wake that said something new and left the
+/// status as it was; and owns a gate's `--about`, keeping the answer on that version as its review.
+/// Surfaces (`otto outputs`, the web page) and `otto state publish|stages|output-state` reach the
+/// rest by `crate::apps::outputs::`.
+pub struct Outputs;
+
+impl crate::app::App for Outputs {
+    fn name(&self) -> &'static str {
+        "outputs"
+    }
+
+    fn modules(&self, _state: &crate::state::RunState, seen: &crate::wake::select::Seen) -> Vec<&'static str> {
+        let ever = seen.journal.iter().any(|v| matches!(v.get("event").and_then(serde_json::Value::as_str), Some("output-published" | "stages-set")));
+        if ever { vec!["outputs"] } else { Vec::new() }
+    }
+
+    fn wake_completed(&self, _id: &str, run_dir: &Path, state: &mut crate::state::RunState, n: u32) -> Vec<String> {
+        if n == 0 || state.status.is_terminal() {
+            return Vec::new();
+        }
+        let Some(flag) = status_not_updated(run_dir, n) else { return Vec::new() };
+        // Inside the run's transaction, as the kernel's own records are; a journal that can't be
+        // written is the kernel's to hear about when it records `wake-complete` next.
+        let _ = crate::event::record(run_dir, &flag.clone().into());
+        match flag {
+            OutputsEvent::StatusNotUpdated { said, .. } => vec![format!(
+                "status not updated — the wake said something new ({}) and left the status as it was",
+                said.join(", ")
+            )],
+            _ => Vec::new(),
+        }
+    }
+
+    fn resolve_about(&self, run_dir: &Path, about: &str) -> Option<Result<String, OttoError>> {
+        // Every `--about` is an output's: this app claims them all, so its own errors (no such
+        // key, no such version) are what a person sees, word for word as before.
+        Some(resolve_about(run_dir, about))
+    }
+
+    fn gate_answered(&self, run_dir: &Path, gate: &crate::state::Gate, answer: &str, at: Timestamp) {
+        if let Some(about) = &gate.about {
+            // Best effort: an unreadable outputs index must not stop a person answering.
+            let _ = record_review(run_dir, about, &gate.id, answer, at);
+        }
+    }
+}
+
 pub const OUTPUTS_DIR: &str = "outputs";
 pub const INDEX_FILE: &str = "outputs/index.json";
 /// A title is a line in a list.
@@ -1075,5 +1123,69 @@ mod tests {
         }
         assert!(set_state("o-status", STATUS_KEY, OutputState::Done, None, "person").is_err(), "the status has no state");
         assert_eq!(read_index(&dir).unwrap().outputs[1].versions.len(), 2, "nothing refused was kept");
+    }
+
+    /// The outputs app asks for its module once the run published something or set its stages.
+    #[test]
+    fn the_app_asks_for_outputs_once_something_was_published_or_staged() {
+        use crate::app::App;
+        let state = crate::state::test_run_state("o-app");
+        let modules = |journal: &[serde_json::Value]| Outputs.modules(&state, &crate::wake::select::Seen { journal, todo: false });
+        let woke = serde_json::json!({"event": "wake-started", "wake": 1});
+        assert_eq!(modules(&[woke.clone(), serde_json::json!({"event": "output-published", "output": "design"})]), ["outputs"]);
+        assert_eq!(modules(&[woke.clone(), serde_json::json!({"event": "stages-set"})]), ["outputs"]);
+        assert!(modules(&[woke, serde_json::json!({"event": "message-sent"})]).is_empty());
+    }
+
+    /// A wake that said something new and left the status is flagged by the app: the line the
+    /// kernel prints comes back, and the flag is in the journal.
+    #[test]
+    fn the_app_flags_a_status_a_wake_left_behind() {
+        use crate::app::App;
+        let _h = TempHome::new();
+        test_init("o-left", "a goal").unwrap();
+        publish("o-left", &doc(STATUS_KEY, "t", "Where it stands.")).unwrap();
+        let dir = crate::paths::run_dir("o-left").unwrap();
+        let mut file = std::fs::OpenOptions::new().append(true).open(dir.join("journal.jsonl")).unwrap();
+        std::io::Write::write_all(&mut file, b"{\"event\":\"wake-started\",\"wake\":2}\n").unwrap();
+        let mut state = crate::state::read_state(&dir).unwrap();
+        assert!(Outputs.wake_completed("o-left", &dir, &mut state, 2).is_empty(), "a wake that said nothing new");
+        assert!(!journal("o-left").contains("status-not-updated"));
+
+        publish("o-left", &doc("2026-11-30-report", "t", "No regression.")).unwrap();
+        assert!(Outputs.wake_completed("o-left", &dir, &mut state, 0).is_empty(), "wake 0 is never flagged");
+        assert_eq!(
+            Outputs.wake_completed("o-left", &dir, &mut state, 2),
+            ["status not updated — the wake said something new (an output) and left the status as it was"]
+        );
+        assert!(journal("o-left").contains("\"event\":\"status-not-updated\""));
+    }
+
+    /// A gate's `--about` goes through the app: it resolves every one (its own errors, word for
+    /// word), and an answer to a gate about a version is kept on it.
+    #[test]
+    fn the_app_resolves_about_and_keeps_the_answer() {
+        use crate::app::App;
+        let _h = TempHome::new();
+        test_init("o-hook", "a goal").unwrap();
+        publish("o-hook", &doc("design", "Design", "v1 text")).unwrap();
+        let dir = crate::paths::run_dir("o-hook").unwrap();
+        assert_eq!(Outputs.resolve_about(&dir, "design").unwrap().unwrap(), "design@1");
+        let err = Outputs.resolve_about(&dir, "nope").unwrap().unwrap_err().to_string();
+        assert!(err.contains("no output has that key — publish it first"), "{err}");
+        let mut gate = crate::state::Gate {
+            id: "001".into(),
+            slug: "s".into(),
+            file: "f".into(),
+            asked_at: Timestamp::now(),
+            answered_at: None,
+            expires_at: None,
+            about: None,
+        };
+        Outputs.gate_answered(&dir, &gate, "ignored", Timestamp::now());
+        assert!(read_index(&dir).unwrap().outputs[0].versions[0].reviews.is_empty(), "a gate about nothing");
+        gate.about = Some("design@1".into());
+        Outputs.gate_answered(&dir, &gate, "Looks right", Timestamp::now());
+        assert_eq!(read_index(&dir).unwrap().outputs[0].versions[0].reviews[0].answer, "Looks right");
     }
 }

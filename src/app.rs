@@ -1,18 +1,23 @@
 //! What an app gives the kernel (plan v3, Phase 4).
 //!
 //! The kernel (state, wake, poke, progress, notify, ...) knows apps only through this trait and
-//! the registry in `crate::apps`. It iterates every registered app at five places, each after its
+//! the registry in `crate::apps`. It iterates every registered app at these places, each after its
 //! own fixed behaviour, so an app whose hooks are all empty changes nothing:
 //! - which harness modules a wake is given (`wake::select::select_modules`);
 //! - what goes into a run's progress mark (`progress::mark`);
 //! - what must finish before a claim of done holds (`state::commands::set_status`);
 //! - what to notify the person about (`notify::pass`);
-//! - what to do when a wake completes (the `Complete` arm in `wake`).
+//! - what to do when a wake completes (the `Complete` arm in `wake`);
+//! - what a gate's `--about` names, and what to do when such a gate is answered
+//!   (`state::ops::resolve_about`, `state::ops::gate_answered`).
 //!
 //! Every hook has an empty default. Kernel functions that iterate the registry have a `_with`
 //! form taking the apps explicitly; tests pass `&[]` to run the kernel with no apps at all.
 
+use crate::clock::Timestamp;
+use crate::error::OttoError;
 use crate::fnv::Fnv;
+use crate::state::Gate;
 use crate::notify::Notice;
 use crate::state::RunState;
 use crate::wake::select::Seen;
@@ -43,8 +48,21 @@ pub trait App: Sync {
     }
 
     /// Called once when wake `n` of run `id` met the contract, inside the run's state transaction,
-    /// after the kernel's own work.
-    fn wake_completed(&self, _id: &str, _run_dir: &Path, _state: &mut RunState, _n: u32) {}
+    /// after the kernel's own work and before the kernel records `wake-complete`. Returns lines the
+    /// kernel prints under its "wake complete" line; the app prints nothing itself.
+    fn wake_completed(&self, _id: &str, _run_dir: &Path, _state: &mut RunState, _n: u32) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// What a gate's `--about` names, resolved to what is kept on the gate: `None` when it is not
+    /// this app's. The kernel asks each app in turn and takes the first that claims it.
+    fn resolve_about(&self, _run_dir: &Path, _about: &str) -> Option<Result<String, OttoError>> {
+        None
+    }
+
+    /// Called when `gate`, which was about something (`gate.about`), is answered with `answer` at
+    /// `at`, inside the run's state transaction. Best effort: nothing here can stop the answer.
+    fn gate_answered(&self, _run_dir: &Path, _gate: &Gate, _answer: &str, _at: Timestamp) {}
 }
 
 #[cfg(test)]
@@ -74,17 +92,24 @@ pub(crate) mod tests {
                 message: "from the stub".to_string(),
             }]
         }
-        fn wake_completed(&self, _id: &str, _run_dir: &Path, state: &mut RunState, _n: u32) {
+        fn wake_completed(&self, _id: &str, _run_dir: &Path, state: &mut RunState, _n: u32) -> Vec<String> {
             state.facts.insert(
                 "stub-saw-completion".to_string(),
                 serde_json::Value::Bool(true),
             );
+            Vec::new()
+        }
+        fn resolve_about(&self, _run_dir: &Path, about: &str) -> Option<Result<String, OttoError>> {
+            about.starts_with("stub:").then(|| Ok(format!("{about}@stub")))
+        }
+        fn gate_answered(&self, run_dir: &Path, _gate: &Gate, answer: &str, _at: Timestamp) {
+            let _ = std::fs::write(run_dir.join("stub-answer"), answer);
         }
     }
 
     #[test]
-    fn the_registry_holds_feedback() {
+    fn the_registry_holds_its_apps() {
         let names: Vec<&str> = crate::apps::APPS.iter().map(|a| a.name()).collect();
-        assert_eq!(names, ["feedback"]);
+        assert_eq!(names, ["feedback", "outputs"]);
     }
 }
