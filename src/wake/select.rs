@@ -225,7 +225,7 @@ mod tests {
 
     #[test]
     fn a_status_alone_gives_outputs() {
-        let published = json!({"event": "output-published", "output": crate::outputs::STATUS_KEY});
+        let published = json!({"event": "output-published", "output": crate::apps::outputs::STATUS_KEY});
         assert_eq!(pick(&state(), &with(published), false), vec!["outputs"]);
     }
 

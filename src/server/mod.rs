@@ -647,9 +647,9 @@ mod tests {
         let _h = TempHome::new();
         test_init("2026-09-21-work", "a goal").unwrap();
         let publish = |text| {
-            crate::outputs::publish(
+            crate::apps::outputs::publish(
                 "2026-09-21-work",
-                &crate::outputs::Publish {
+                &crate::apps::outputs::Publish {
                     key: "thread-1",
                     title: "Sam asked about rate limits",
                     text: Some((text, "md")),
@@ -698,10 +698,10 @@ mod tests {
         let _h = TempHome::new();
         test_init("2026-09-21-stat", "a goal").unwrap();
         let publish = |key, text| {
-            let p = crate::outputs::Publish { key, title: "GT2 waits on PR #179", text: Some((text, "md")), ..Default::default() };
-            crate::outputs::publish("2026-09-21-stat", &p).unwrap();
+            let p = crate::apps::outputs::Publish { key, title: "GT2 waits on PR #179", text: Some((text, "md")), ..Default::default() };
+            crate::apps::outputs::publish("2026-09-21-stat", &p).unwrap();
         };
-        publish(crate::outputs::STATUS_KEY, "Where it stands.");
+        publish(crate::apps::outputs::STATUS_KEY, "Where it stands.");
         publish("2026-11-30-report", "No regression.");
 
         let (status, run) = rt().block_on(send(get_req("/api/runs/stat")));
@@ -712,7 +712,7 @@ mod tests {
         assert_eq!(keys, vec!["2026-11-30-report"]);
 
         let dir = crate::paths::run_dir("2026-09-21-stat").unwrap();
-        let flag = crate::outputs::OutputsEvent::StatusNotUpdated { wake: 1, since: None, said: vec!["an output".into()] };
+        let flag = crate::apps::outputs::OutputsEvent::StatusNotUpdated { wake: 1, since: None, said: vec!["an output".into()] };
         crate::event::record(&dir, &flag.into()).unwrap();
         let (_, run) = rt().block_on(send(get_req("/api/runs/stat")));
         assert_eq!(run["outputs"]["statusStale"], true);

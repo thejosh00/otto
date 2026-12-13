@@ -105,7 +105,7 @@ pub struct MessageView {
     pub attached: Vec<Attachment>,
     /// What `output` points at, as it is now — its draft and whether it still waits on the person.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub output_ref: Option<crate::outputs::OutputRef>,
+    pub output_ref: Option<crate::apps::outputs::OutputRef>,
     /// Still in the person's inbox.
     pub open: bool,
 }
@@ -213,7 +213,7 @@ pub fn send(run_id: &str, out: &Outgoing) -> Result<OpenMessage, OttoError> {
     crate::state::transaction(run_id, |path, state| {
         let attachments =
             out.attachments.iter().map(|a| check_attachment(path, state, a)).collect::<Result<Vec<_>, _>>()?;
-        let output = out.output.map(|o| crate::outputs::resolve_about(path, o)).transpose()?;
+        let output = out.output.map(|o| crate::apps::outputs::resolve_about(path, o)).transpose()?;
         let dir = path.join(MESSAGES_DIR);
         std::fs::create_dir_all(&dir)?;
         let id = format!("{:03}", next_number(&dir)?);
@@ -315,7 +315,7 @@ fn view(dir: &Path, state: &crate::state::RunState, meta: MessageMeta, open: boo
                 .and_then(|bytes| String::from_utf8(bytes).ok()),
         })
         .collect();
-    let output_ref = meta.output.as_deref().and_then(|o| crate::outputs::reference(dir, o));
+    let output_ref = meta.output.as_deref().and_then(|o| crate::apps::outputs::reference(dir, o));
     MessageView { meta, text, attached, output_ref, open }
 }
 

@@ -425,7 +425,7 @@ pub struct OutputQuery {
 pub async fn output(Path((id, key)): Path<(String, String)>, Query(q): Query<OutputQuery>) -> Response {
     blocking(move || {
         let id = crate::paths::resolve_run_id(&id)?;
-        crate::outputs::read(&id, &key, q.v)
+        crate::apps::outputs::read(&id, &key, q.v)
     })
     .await
 }
@@ -433,7 +433,7 @@ pub async fn output(Path((id, key)): Path<(String, String)>, Query(q): Query<Out
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OutputStateBody {
-    state: crate::outputs::OutputState,
+    state: crate::apps::outputs::OutputState,
     #[serde(default)]
     note: Option<String>,
 }
@@ -442,7 +442,7 @@ pub struct OutputStateBody {
 pub async fn output_state(Path((id, key)): Path<(String, String)>, Json(body): Json<OutputStateBody>) -> Response {
     blocking(move || {
         let id = crate::paths::resolve_run_id(&id)?;
-        crate::outputs::set_state(&id, &key, body.state, body.note.as_deref(), "person")
+        crate::apps::outputs::set_state(&id, &key, body.state, body.note.as_deref(), "person")
     })
     .await
 }

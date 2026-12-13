@@ -555,9 +555,9 @@ fn finish_wake(
                     )?;
                 }
                 if n > 0 && !state.status.is_terminal() {
-                    if let Some(flag) = crate::outputs::status_not_updated(path, n) {
+                    if let Some(flag) = crate::apps::outputs::status_not_updated(path, n) {
                         crate::event::record(path, &flag.clone().into())?;
-                        if let crate::outputs::OutputsEvent::StatusNotUpdated { said, .. } = flag {
+                        if let crate::apps::outputs::OutputsEvent::StatusNotUpdated { said, .. } = flag {
                             status_left = Some(said.join(", "));
                         }
                     }
@@ -2013,21 +2013,21 @@ mod tests {
         let _h = TempHome::new();
         test_init("w-status", "a goal").unwrap();
         let publish = |key: &'static str, text: &'static str| {
-            let p = crate::outputs::Publish { key, title: "t", text: Some((text, "md")), ..Default::default() };
-            crate::outputs::publish("w-status", &p).unwrap();
+            let p = crate::apps::outputs::Publish { key, title: "t", text: Some((text, "md")), ..Default::default() };
+            crate::apps::outputs::publish("w-status", &p).unwrap();
         };
         let (mut exec, _) = script("w-status", move |n| match n {
-            1 => publish(crate::outputs::STATUS_KEY, "Where it stands."),
+            1 => publish(crate::apps::outputs::STATUS_KEY, "Where it stands."),
             3 => publish("2026-11-30-report", "No regression."),
             4 => {
                 publish("2026-12-01-report", "Still none.");
-                publish(crate::outputs::STATUS_KEY, "Where it stands now.");
+                publish(crate::apps::outputs::STATUS_KEY, "Where it stands now.");
             }
             _ => {}
         });
         let stale = || {
             let dir = crate::paths::run_dir("w-status").unwrap();
-            crate::outputs::view(&dir, &read_run("w-status").unwrap()).status_stale
+            crate::apps::outputs::view(&dir, &read_run("w-status").unwrap()).status_stale
         };
         let flags = || {
             std::fs::read_to_string(crate::paths::run_dir("w-status").unwrap().join("journal.jsonl"))

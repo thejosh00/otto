@@ -375,7 +375,7 @@ pub fn lately(dir: &Path, limit: usize) -> Vec<Happening> {
     let titles: std::collections::HashMap<String, String> =
         crate::messages::history(dir).into_iter().map(|m| (m.id, m.title)).collect();
     let made: std::collections::HashMap<String, String> =
-        crate::outputs::index_or_empty(dir).outputs.into_iter().map(|o| (o.key, o.title)).collect();
+        crate::apps::outputs::index_or_empty(dir).outputs.into_iter().map(|o| (o.key, o.title)).collect();
     let mut out: Vec<Happening> = Vec::new();
     for entry in all.iter().rev() {
         if out.len() > limit {
@@ -434,7 +434,7 @@ pub fn lately(dir: &Path, limit: usize) -> Vec<Happening> {
                 let about = v.get("about").and_then(|a| serde_json::from_value::<NoteAbout>(a.clone()).ok());
                 // A note from before plan v3 2.6 opens with a line naming what it is about; the
                 // person's words follow the blank line. A newer one is the person's words alone.
-                let prefixed = [crate::outputs::NOTE_ABOUT_PREFIX, crate::changes::NOTE_ABOUT_PREFIX, "In reply to message "]
+                let prefixed = [crate::apps::outputs::NOTE_ABOUT_PREFIX, crate::changes::NOTE_ABOUT_PREFIX, "In reply to message "]
                     .iter()
                     .any(|p| text.starts_with(p));
                 let words = || if prefixed { text.split_once("\n\n").map(|(_, w)| w).unwrap_or("") } else { text.as_str() };
@@ -458,7 +458,7 @@ pub fn lately(dir: &Path, limit: usize) -> Vec<Happening> {
                 // Likewise what was said about a change is told by `change-moved`.
                 } else if text.starts_with("In reply to message ") || text.starts_with(crate::changes::NOTE_ABOUT_PREFIX) {
                     None
-                } else if let Some(rest) = text.strip_prefix(crate::outputs::NOTE_ABOUT_PREFIX) {
+                } else if let Some(rest) = text.strip_prefix(crate::apps::outputs::NOTE_ABOUT_PREFIX) {
                     // "About output design@2, \"Design\":\n\n<words>"
                     let key = rest.split('@').next().unwrap_or("");
                     let title = made.get(key).cloned().unwrap_or_else(|| key.to_string());
@@ -738,8 +738,8 @@ mod tests {
         let _h = TempHome::new();
         test_init("t-about", "a goal").unwrap();
         let dir = crate::paths::run_dir("t-about").unwrap();
-        let doc = crate::outputs::Publish { key: "design", title: "Design: tiers", text: Some(("v1", "md")), ..Default::default() };
-        crate::outputs::publish("t-about", &doc).unwrap();
+        let doc = crate::apps::outputs::Publish { key: "design", title: "Design: tiers", text: Some(("v1", "md")), ..Default::default() };
+        crate::apps::outputs::publish("t-about", &doc).unwrap();
         std::fs::create_dir_all(dir.join("notes")).unwrap();
         let told = |text: &str, fields: Value| {
             std::fs::write(dir.join("notes/001.md"), format!("{text}\n")).unwrap();
@@ -795,13 +795,13 @@ mod tests {
         let _h = TempHome::new();
         test_init("t-made", "a goal").unwrap();
         let dir = crate::paths::run_dir("t-made").unwrap();
-        let doc = |text| crate::outputs::Publish { key: "design", title: "Design: tiers", text: Some((text, "md")), ..Default::default() };
-        crate::outputs::publish("t-made", &doc("v1")).unwrap();
-        crate::outputs::publish("t-made", &doc("v2")).unwrap();
-        let link = crate::outputs::Publish { key: "proj-1", title: "Add rate_tier", link: Some("https://x.example/PROJ-1"), ..Default::default() };
-        crate::outputs::publish("t-made", &link).unwrap();
-        crate::outputs::set_stages("t-made", &["Design".into(), "Build".into()]).unwrap();
-        crate::outputs::set_state("t-made", "proj-1", crate::outputs::OutputState::Done, None, "person").unwrap();
+        let doc = |text| crate::apps::outputs::Publish { key: "design", title: "Design: tiers", text: Some((text, "md")), ..Default::default() };
+        crate::apps::outputs::publish("t-made", &doc("v1")).unwrap();
+        crate::apps::outputs::publish("t-made", &doc("v2")).unwrap();
+        let link = crate::apps::outputs::Publish { key: "proj-1", title: "Add rate_tier", link: Some("https://x.example/PROJ-1"), ..Default::default() };
+        crate::apps::outputs::publish("t-made", &link).unwrap();
+        crate::apps::outputs::set_stages("t-made", &["Design".into(), "Build".into()]).unwrap();
+        crate::apps::outputs::set_state("t-made", "proj-1", crate::apps::outputs::OutputState::Done, None, "person").unwrap();
         let (text, origin) = crate::core::note_about_origin("t-made", Some("design"), "shorter").unwrap();
         crate::notes::add_from("t-made", &text, false, origin).unwrap();
 

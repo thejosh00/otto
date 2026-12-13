@@ -31,7 +31,6 @@ mod messages;
 mod logs;
 mod notes;
 mod notify;
-mod outputs;
 mod paths;
 mod plain;
 mod poke;

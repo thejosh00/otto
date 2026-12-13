@@ -1412,7 +1412,7 @@ pub struct PublishArgs {
     pub summary_file: Option<String>,
     /// Whether it waits on the person; an output with a draft waits until they deal with it
     #[arg(long, value_enum)]
-    pub state: Option<crate::outputs::OutputState>,
+    pub state: Option<crate::apps::outputs::OutputState>,
 }
 
 /// A wake keeps something it made where the person can find it again: the run's page lists it
@@ -1459,10 +1459,10 @@ pub fn publish(args: PublishArgs) -> Result<(), OttoError> {
         (None, None) => None,
     };
     let summary = args.summary_file.as_deref().map(read_text).transpose()?;
-    let out = crate::outputs::publish(
+    let out = crate::apps::outputs::publish(
         &id,
-        &crate::outputs::Publish {
-            key: if args.status { crate::outputs::STATUS_KEY } else { args.key.as_deref().unwrap_or_default() },
+        &crate::apps::outputs::Publish {
+            key: if args.status { crate::apps::outputs::STATUS_KEY } else { args.key.as_deref().unwrap_or_default() },
             title: &args.title,
             text: text.as_ref().map(|(t, e)| (t.as_str(), e.as_str())),
             link: args.link.as_deref(),
@@ -1482,7 +1482,7 @@ pub fn publish(args: PublishArgs) -> Result<(), OttoError> {
         println!("{}@{}", out.key, out.version);
     }
     match (out.words, &out.summary) {
-        (Some(words), None) if words > crate::outputs::PAGE_WORDS => println!(
+        (Some(words), None) if words > crate::apps::outputs::PAGE_WORDS => println!(
             "It is {words} words, over a page, and has no summary: write one a person can read in a minute, and publish \
              the same file again with --summary-file. The page opens on the summary."
         ),
@@ -1503,7 +1503,7 @@ pub struct StagesArgs {
 /// Declare the stages a run's work moves through; its page shows them as a track.
 pub fn stages(args: StagesArgs) -> Result<(), OttoError> {
     let id = crate::paths::resolve_run_id(&args.id)?;
-    let stages = crate::outputs::set_stages(&id, &args.stages)?;
+    let stages = crate::apps::outputs::set_stages(&id, &args.stages)?;
     println!("{}", stages.join(" → "));
     Ok(())
 }
@@ -1516,7 +1516,7 @@ pub struct OutputStateArgs {
     pub key: String,
     /// waiting, done, or dropped (not needed any more)
     #[arg(value_enum)]
-    pub state: crate::outputs::OutputState,
+    pub state: crate::apps::outputs::OutputState,
     /// Why, in a few words: "Sam answered it in the thread"
     #[arg(long)]
     pub note: Option<String>,
@@ -1526,7 +1526,7 @@ pub struct OutputStateArgs {
 /// draft was for — or waits again.
 pub fn output_state(args: OutputStateArgs) -> Result<(), OttoError> {
     let id = crate::paths::resolve_run_id(&args.id)?;
-    let out = crate::outputs::set_state(&id, &args.key, args.state, args.note.as_deref(), "wake")?;
+    let out = crate::apps::outputs::set_state(&id, &args.key, args.state, args.note.as_deref(), "wake")?;
     println!("{} {}", out.key, args.state.as_str());
     Ok(())
 }

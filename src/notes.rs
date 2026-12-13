@@ -454,8 +454,8 @@ mod tests {
     fn a_note_about_an_output_names_it() {
         let _h = TempHome::new();
         test_init("n-out", "a goal").unwrap();
-        let p = crate::outputs::Publish { key: "PROJ-4412", title: "Add rate_tier", link: Some("https://jira.example/browse/PROJ-4412"), ..Default::default() };
-        crate::outputs::publish("n-out", &p).unwrap();
+        let p = crate::apps::outputs::Publish { key: "PROJ-4412", title: "Add rate_tier", link: Some("https://jira.example/browse/PROJ-4412"), ..Default::default() };
+        crate::apps::outputs::publish("n-out", &p).unwrap();
         let (text, origin) = crate::core::note_about_origin("n-out", Some("proj-4412"), "  wrong component  ").unwrap();
         assert_eq!(text, "wrong component", "plan v3 2.6: the person's words, with no \"About output\" opener");
         crate::core::add_note("n-out", &text, false, origin).unwrap();

@@ -111,7 +111,7 @@ fn open(
         if by_wake {
             refuse_over_unheard(state)?;
         }
-        let about = about.map(|a| crate::outputs::resolve_about(path, a)).transpose()?;
+        let about = about.map(|a| crate::apps::outputs::resolve_about(path, a)).transpose()?;
         let gates_dir = path.join("gates");
         std::fs::create_dir_all(&gates_dir)?;
         let used = next_gate_number(&gates_dir)?;
@@ -219,7 +219,7 @@ fn close(id: &str, answer: Option<&str>, status: Status, by_person: bool) -> Res
         if let (Some(about), false) = (&gate.about, expired) {
             // Best effort: the answer is in the gate file and the journal whatever happens here, and
             // an unreadable outputs index must not stop a person answering.
-            let _ = crate::outputs::record_review(path, about, &gate.id, &answer_text, answered);
+            let _ = crate::apps::outputs::record_review(path, about, &gate.id, &answer_text, answered);
         }
         crate::event::record(
             path,

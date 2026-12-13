@@ -848,7 +848,7 @@ pub enum OutputsEvent {
     /// An output was marked waiting, done or dropped — by the `person` ("I sent it") or a `wake`.
     OutputState {
         output: String,
-        state: crate::outputs::OutputState,
+        state: crate::apps::outputs::OutputState,
         by: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         note: Option<String>,

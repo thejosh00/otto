@@ -206,7 +206,7 @@ fn one_of_each_event() -> Vec<crate::event::Event> {
     use crate::chat::ChatEvent::*;
     use crate::event::Event::*;
     use crate::messages::MessagesEvent::*;
-    use crate::outputs::OutputsEvent::*;
+    use crate::apps::outputs::OutputsEvent::*;
     use crate::state::CheckResult;
     // A fixed moment, so every sample serializes to the same bytes each run (see the golden file).
     let at = crate::clock::Timestamp::parse(GOLDEN_AT).unwrap();
@@ -285,7 +285,7 @@ fn one_of_each_event() -> Vec<crate::event::Event> {
         StartFailed { reason: s(), consecutive: 1 },
         HandoffRefused { reason: s() },
         OutputPublished { output: s(), version: 1, title: s(), stage: some(), file: some(), link: some() }.into(),
-        OutputState { output: s(), state: crate::outputs::OutputState::Done, by: s(), note: some() }.into(),
+        OutputState { output: s(), state: crate::apps::outputs::OutputState::Done, by: s(), note: some() }.into(),
         StagesSet { stages: vec![s()] }.into(),
         ChatStarted { session: s(), launcher: s(), edits: vec!["~/workspace/threads/srx".to_string()], chat: Some(1) }.into(),
         ChatEnded {

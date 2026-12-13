@@ -1367,7 +1367,7 @@ pub struct OutputsArgs {
     pub full: bool,
     /// Mark it done (you sent its draft, you acted on it), waiting again, or dropped
     #[arg(long, value_enum, requires = "key", conflicts_with = "version")]
-    pub mark: Option<crate::outputs::OutputState>,
+    pub mark: Option<crate::apps::outputs::OutputState>,
     /// Print as JSON
     #[arg(long)]
     pub json: bool,
@@ -1378,13 +1378,13 @@ pub fn outputs(args: OutputsArgs) -> Result<(), OttoError> {
     let id = crate::paths::resolve_run_id(&args.id)?;
     let state = read_run(&id)?;
     if let (Some(key), Some(mark)) = (&args.key, args.mark) {
-        let out = crate::outputs::set_state(&id, key, mark, None, "person")?;
+        let out = crate::apps::outputs::set_state(&id, key, mark, None, "person")?;
         println!("{} — {}", out.title, mark.as_str());
         return Ok(());
     }
     let dir = crate::paths::run_dir(&id)?;
     if let Some(key) = &args.key {
-        let v = crate::outputs::read(&id, key, args.version)?;
+        let v = crate::apps::outputs::read(&id, key, args.version)?;
         if args.json {
             println!("{}", serde_json::to_string_pretty(&v)?);
             return Ok(());
@@ -1427,7 +1427,7 @@ pub fn outputs(args: OutputsArgs) -> Result<(), OttoError> {
         }
         return Ok(());
     }
-    let view = crate::outputs::view(&dir, &state);
+    let view = crate::apps::outputs::view(&dir, &state);
     if args.json {
         println!("{}", serde_json::to_string_pretty(&view)?);
         return Ok(());

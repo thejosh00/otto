@@ -7,6 +7,7 @@
 use crate::app::App;
 
 pub mod feedback;
+pub mod outputs;
 
 pub static APPS: &[&dyn App] = &[&feedback::Feedback];
 
@@ -17,7 +18,7 @@ pub static APPS: &[&dyn App] = &[&feedback::Feedback];
 #[serde(untagged)]
 pub enum AppEvent {
     Feedback(feedback::FeedbackEvent),
-    Outputs(crate::outputs::OutputsEvent),
+    Outputs(outputs::OutputsEvent),
     Messages(crate::messages::MessagesEvent),
     Changes(crate::changes::ChangesEvent),
     Chat(crate::chat::ChatEvent),
@@ -28,7 +29,7 @@ impl AppEvent {
     pub fn names() -> impl Iterator<Item = &'static str> {
         [
             feedback::FeedbackEvent::NAMES,
-            crate::outputs::OutputsEvent::NAMES,
+            outputs::OutputsEvent::NAMES,
             crate::messages::MessagesEvent::NAMES,
             crate::changes::ChangesEvent::NAMES,
             crate::chat::ChatEvent::NAMES,
@@ -51,7 +52,7 @@ macro_rules! into_event {
 
 into_event! {
     Feedback(feedback::FeedbackEvent),
-    Outputs(crate::outputs::OutputsEvent),
+    Outputs(outputs::OutputsEvent),
     Messages(crate::messages::MessagesEvent),
     Changes(crate::changes::ChangesEvent),
     Chat(crate::chat::ChatEvent),

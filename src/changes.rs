@@ -963,10 +963,10 @@ pub fn submit(run_id: &str, s: &Submit) -> Result<Submitted, OttoError> {
     }
     let file = s.file.map(str::trim_end);
     if let Some(text) = file {
-        if text.len() > crate::outputs::FILE_MAX_BYTES {
-            return Err(OttoError::usage(format!("--file is at most {} bytes — a document a person reads", crate::outputs::FILE_MAX_BYTES)));
+        if text.len() > crate::apps::outputs::FILE_MAX_BYTES {
+            return Err(OttoError::usage(format!("--file is at most {} bytes — a document a person reads", crate::apps::outputs::FILE_MAX_BYTES)));
         }
-        crate::outputs::check_summary(summary, crate::outputs::words(text))?;
+        crate::apps::outputs::check_summary(summary, crate::apps::outputs::words(text))?;
     }
     let pr = s.pr.map(str::trim).filter(|t| !t.is_empty());
     if s.pr.is_some() && pr.is_none() {
@@ -1034,7 +1034,7 @@ pub fn submit(run_id: &str, s: &Submit) -> Result<Submitted, OttoError> {
         }
     }
     let key = match s.key {
-        Some(k) => crate::outputs::normalise_key(k)?,
+        Some(k) => crate::apps::outputs::normalise_key(k)?,
         None => crate::clock::slugify(&branch, "change"),
     };
     let snap = snapshot(&repo, &base_ref(&repo, &base), &sha)?;
@@ -1202,14 +1202,14 @@ pub fn submit(run_id: &str, s: &Submit) -> Result<Submitted, OttoError> {
             ));
         }
         // Refused rather than advised: once there is a version, a person can approve it, and then it can't be added to.
-        let said = crate::outputs::words(summary);
-        if file.is_none() && said > crate::outputs::PAGE_WORDS {
+        let said = crate::apps::outputs::words(summary);
+        if file.is_none() && said > crate::apps::outputs::PAGE_WORDS {
             return Err(OttoError::usage(format!(
                 "this says {said} words, over a page ({}), so a new commit needs a summary of it. Write one a person can read in a \
                  minute, and submit again with:\n  \
                  --file <what you gave as --summary-file>  the whole of it, a click away\n  \
                  --summary-file <the short one>            what the page opens on",
-                crate::outputs::PAGE_WORDS
+                crate::apps::outputs::PAGE_WORDS
             )));
         }
         let (n, k) = match existing {
@@ -1369,7 +1369,7 @@ fn write_pr(run_dir: &Path, dir: &str, k: u32, text: &str) -> Result<String, Ott
 fn write_whole(run_dir: &Path, dir: &str, k: u32, text: &str) -> Result<(String, u32), OttoError> {
     let rel = format!("{dir}/v{k}.md");
     crate::state::write_atomic(&run_dir.join(&rel), &format!("{text}\n"))?;
-    Ok((rel, crate::outputs::words(text)))
+    Ok((rel, crate::apps::outputs::words(text)))
 }
 
 /// Its author no longer wants it — overtaken, or the wrong approach. The lander cleans up after it.
@@ -3723,8 +3723,8 @@ pub(crate) mod tests {
         let _h = TempHome::new();
         test_init("c-long", "a goal").unwrap();
         let repo = repo();
-        let a_page = "word ".repeat(crate::outputs::PAGE_WORDS as usize);
-        let over = "word ".repeat(crate::outputs::PAGE_WORDS as usize + 1);
+        let a_page = "word ".repeat(crate::apps::outputs::PAGE_WORDS as usize);
+        let over = "word ".repeat(crate::apps::outputs::PAGE_WORDS as usize + 1);
         let alone = |summary| Submit { summary, ..submit_fix(&repo, "t") };
 
         // Over a page and alone: refused, saying the way through, with no version for anyone to approve.
@@ -3793,11 +3793,11 @@ pub(crate) mod tests {
         // The same rules as an output's.
         let short = Submit { summary: "Longer than what it is a summary of.", file: Some("Short."), ..submit_fix(&repo, "t") };
         assert!(submit("c-sum", &short).unwrap_err().message.contains("shorter"));
-        let a_page = "word ".repeat(crate::outputs::PAGE_WORDS as usize + 1);
+        let a_page = "word ".repeat(crate::apps::outputs::PAGE_WORDS as usize + 1);
         let longer = "word ".repeat(2000);
         let over = Submit { summary: &a_page, file: Some(&longer), ..submit_fix(&repo, "t") };
         assert!(submit("c-sum", &over).unwrap_err().message.contains("at most a page"));
-        let huge = "word ".repeat(crate::outputs::FILE_MAX_BYTES / 5 + 1);
+        let huge = "word ".repeat(crate::apps::outputs::FILE_MAX_BYTES / 5 + 1);
         assert!(submit("c-sum", &Submit { summary: "s", file: Some(&huge), ..submit_fix(&repo, "t") }).unwrap_err().message.contains("--file"));
     }
 

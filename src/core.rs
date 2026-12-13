@@ -731,7 +731,7 @@ pub struct RunDetail {
     /// What it has sent, newest first, open or done.
     pub messages: Vec<MessageLine>,
     /// What it has made, kept: its stages and its outputs, newest change first (`outputs::view`).
-    pub outputs: crate::outputs::OutputsView,
+    pub outputs: crate::apps::outputs::OutputsView,
     /// Code it has handed back, newest first (`changes`).
     pub changes: Vec<crate::changes::Line>,
     /// Its last week, for a picture.
@@ -844,7 +844,7 @@ pub fn run_detail(id: Option<&str>) -> Result<RunDetail, OttoError> {
         messages,
         timeline: crate::story::timeline(&dir, &state),
         lately: crate::story::lately(&dir, LATELY_SHOWN),
-        outputs: crate::outputs::view(&dir, &state),
+        outputs: crate::apps::outputs::view(&dir, &state),
         changes: crate::changes::of_run(&state),
         todo_left_open: todo_left_open(&state, todo.as_ref().map(|t| &t.counts)),
         todo,
@@ -1781,7 +1781,7 @@ pub fn note_about_origin(id: &str, about: Option<&str>, text: &str) -> Result<(S
     match about.map(str::trim).filter(|a| !a.is_empty()) {
         Some(about) => {
             let id = crate::paths::resolve_run_id(id)?;
-            let (text, about) = crate::outputs::note_text_about(&crate::paths::run_dir(&id)?, about, text)?;
+            let (text, about) = crate::apps::outputs::note_text_about(&crate::paths::run_dir(&id)?, about, text)?;
             Ok((text, crate::notes::Origin { from: Some(crate::state::NoteFrom::Person), about: Some(about) }))
         }
         None => Ok((text.to_string(), crate::notes::Origin::default())),
