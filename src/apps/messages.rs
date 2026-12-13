@@ -173,6 +173,34 @@ fn readable(run_dir: &Path, state: &crate::state::RunState, rel: &Path) -> bool 
     crate::state::links::in_reach(run_dir, state, &run_dir.join(rel))
 }
 
+/// Messages as an app (`crate::app`). It asks for the `messages` harness module once the run has
+/// sent a message, and notifies the person of each open one (`RunState::messages`), terminal runs
+/// included. Surfaces (`otto inbox`, the web inbox) and `otto state message` reach the rest by
+/// `crate::apps::messages::`.
+pub struct Messages;
+
+impl crate::app::App for Messages {
+    fn name(&self) -> &'static str {
+        "messages"
+    }
+
+    fn modules(&self, _state: &crate::state::RunState, seen: &crate::wake::select::Seen) -> Vec<&'static str> {
+        let ever = seen.journal.iter().any(|v| v.get("event").and_then(serde_json::Value::as_str) == Some("message-sent"));
+        if ever { vec!["messages"] } else { Vec::new() }
+    }
+
+    fn notices(&self, _run_dir: &Path, state: &crate::state::RunState) -> Vec<crate::notify::Notice> {
+        state
+            .messages
+            .iter()
+            .map(|message| crate::notify::Notice {
+                key: format!("message:{}", message.id),
+                message: format!("{}: {}. otto inbox", message.kind.label(), crate::exec::truncate(&message.title, crate::notify::DETAIL_MAX_CHARS)),
+            })
+            .collect()
+    }
+}
+
 /// A message the run has sent a person and that is still waiting for them (see `messages`). The
 /// message itself — its body, any draft, what it attached — lives in `messages/NNN-<slug>.*`; this
 /// is the index the inbox reads, so listing what needs a person never scans a run's history. A
@@ -444,6 +472,47 @@ mod tests {
     use crate::paths::test_support::TempHome;
     use crate::state::commands::test_init;
     use crate::state::read_run;
+
+    fn open(id: &str, kind: MessageKind, title: &str) -> OpenMessage {
+        OpenMessage { id: id.to_string(), kind, title: title.to_string(), file: format!("messages/{id}.json"), sent_at: Timestamp::now() }
+    }
+
+    /// The messages app asks for its module once the run has sent a message, and not before.
+    #[test]
+    fn the_app_asks_for_messages_once_a_message_was_sent() {
+        use crate::app::App;
+        let state = crate::state::test_run_state("m-app");
+        let modules = |journal: &[serde_json::Value]| Messages.modules(&state, &crate::wake::select::Seen { journal, todo: false });
+        let woke = serde_json::json!({"event": "wake-started", "wake": 1});
+        assert_eq!(modules(&[woke.clone(), serde_json::json!({"event": "message-sent", "message": "001"})]), ["messages"]);
+        assert!(modules(&[woke.clone()]).is_empty());
+        assert!(modules(&[woke, serde_json::json!({"event": "output-published"})]).is_empty());
+    }
+
+    /// One notice per open message, keyed and worded as the kernel's `notify::due` had them, the
+    /// title cut at notify's limit; a finished run's are still said; none when nothing is open.
+    #[test]
+    fn the_app_notices_each_open_message() {
+        use crate::app::App;
+        let dir = Path::new("/nonexistent");
+        let mut state = crate::state::test_run_state("m-app");
+        assert!(Messages.notices(dir, &state).is_empty());
+        let long = "x".repeat(200);
+        state.messages = vec![open("001", MessageKind::Report, "Why eval 7 fails"), open("002", MessageKind::Draft, &long), open("003", MessageKind::Update, "Moved")];
+        state.status = crate::state::Status::Done;
+        let notices = Messages.notices(dir, &state);
+        let pairs: Vec<(&str, &str)> = notices.iter().map(|n| (n.key.as_str(), n.message.as_str())).collect();
+        let cut = crate::exec::truncate(&long, 120);
+        assert_eq!(
+            pairs,
+            [
+                ("message:001", "Report: Why eval 7 fails. otto inbox"),
+                ("message:002", format!("Draft to send: {cut}. otto inbox").as_str()),
+                ("message:003", "Update: Moved. otto inbox"),
+            ]
+        );
+        assert!(cut.chars().count() <= 120 && cut.len() < long.len(), "{cut}");
+    }
 
     fn report(title: &str) -> Outgoing<'_> {
         Outgoing { kind: MessageKind::Report, title, body: "It isn't the model.\n\n## Why\n\nStale index.", draft: None, attachments: &[], output: None }

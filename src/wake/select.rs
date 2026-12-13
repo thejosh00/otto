@@ -32,10 +32,10 @@ pub fn all_modules() -> BTreeSet<&'static str> {
 /// - `launcher.repos` non-empty, or ever `change-submitted` / `lock-acquired`: `changes`;
 /// - a check now (`run.json` `check`), or ever `check-set` — which `arm-timer --check` journals
 ///   too (by `wake`), so it also covers "armed a timer with one": `check-scripts`;
-/// - ever `message-sent`: `messages`;
 /// - `artifacts/todo.md` exists: `todo`;
 /// - any module whose `guide-read` events name two or more distinct wakes;
-/// - whatever each registered app asks for (`App::modules`), e.g. the outputs app's `outputs`.
+/// - whatever each registered app asks for (`App::modules`), e.g. the outputs app's `outputs` and
+///   the messages app's `messages`.
 pub fn select_modules(state: &RunState, seen: &Seen) -> BTreeSet<&'static str> {
     select_modules_with(crate::apps::APPS, state, seen)
 }
@@ -58,9 +58,6 @@ pub fn select_modules_with(apps: &[&dyn crate::app::App], state: &RunState, seen
     }
     if state.check.is_some() || ever(&["check-set"]) {
         out.insert("check-scripts");
-    }
-    if ever(&["message-sent"]) {
-        out.insert("messages");
     }
     if seen.todo {
         out.insert("todo");
@@ -154,7 +151,8 @@ mod tests {
     }
 
     /// With no apps registered, a run with history gets the kernel's own modules; the registry's
-    /// apps (the outputs app's `outputs`) and any other app's modules are added to them.
+    /// apps (the outputs app's `outputs`, the messages app's `messages`) and any other app's
+    /// modules are added to them.
     #[test]
     fn no_apps_choose_the_kernels_modules_and_an_app_adds_its_own() {
         let mut state = state();
@@ -163,7 +161,7 @@ mod tests {
         journal.push(json!({"event": "output-published"}));
         let seen = Seen { journal: &journal, todo: true };
         let none = select_modules_with(&[], &state, &seen);
-        assert_eq!(none.iter().copied().collect::<Vec<_>>(), ["changes", "messages", "todo"]);
+        assert_eq!(none.iter().copied().collect::<Vec<_>>(), ["changes", "todo"]);
         let registry = select_modules(&state, &seen);
         assert_eq!(registry.iter().copied().collect::<Vec<_>>(), ["changes", "messages", "outputs", "todo"]);
         let stub = select_modules_with(&[&crate::app::tests::Stub], &state, &seen);
@@ -236,6 +234,15 @@ mod tests {
     #[test]
     fn a_message_sent_gives_messages() {
         assert_eq!(pick(&state(), &with(json!({"event": "message-sent"})), false), vec!["messages"]);
+    }
+
+    /// `messages` is the messages app's to ask for: the kernel alone never picks it.
+    #[test]
+    fn the_kernel_alone_never_picks_messages() {
+        let journal = with(json!({"event": "message-sent"}));
+        let seen = Seen { journal: &journal, todo: false };
+        assert!(select_modules_with(&[], &state(), &seen).is_empty());
+        assert_eq!(select_modules_with(&[&crate::apps::messages::Messages], &state(), &seen).into_iter().collect::<Vec<_>>(), ["messages"]);
     }
 
     #[test]

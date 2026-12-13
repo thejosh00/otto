@@ -11,7 +11,7 @@ pub mod inbox;
 pub mod messages;
 pub mod outputs;
 
-pub static APPS: &[&dyn App] = &[&feedback::Feedback, &outputs::Outputs];
+pub static APPS: &[&dyn App] = &[&feedback::Feedback, &outputs::Outputs, &messages::Messages];
 
 /// Every event an app writes to a run's journal. Each app owns its enum, beside its code; the
 /// kernel's `event::Event` carries this as its last, untagged variant, so an app's lines keep
@@ -21,7 +21,7 @@ pub static APPS: &[&dyn App] = &[&feedback::Feedback, &outputs::Outputs];
 pub enum AppEvent {
     Feedback(feedback::FeedbackEvent),
     Outputs(outputs::OutputsEvent),
-    Messages(crate::apps::messages::MessagesEvent),
+    Messages(messages::MessagesEvent),
     Changes(crate::changes::ChangesEvent),
     Chat(crate::chat::ChatEvent),
 }
@@ -32,7 +32,7 @@ impl AppEvent {
         [
             feedback::FeedbackEvent::NAMES,
             outputs::OutputsEvent::NAMES,
-            crate::apps::messages::MessagesEvent::NAMES,
+            messages::MessagesEvent::NAMES,
             crate::changes::ChangesEvent::NAMES,
             crate::chat::ChatEvent::NAMES,
         ]
@@ -55,7 +55,7 @@ macro_rules! into_event {
 into_event! {
     Feedback(feedback::FeedbackEvent),
     Outputs(outputs::OutputsEvent),
-    Messages(crate::apps::messages::MessagesEvent),
+    Messages(messages::MessagesEvent),
     Changes(crate::changes::ChangesEvent),
     Chat(crate::chat::ChatEvent),
 }

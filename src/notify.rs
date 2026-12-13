@@ -27,7 +27,7 @@ use time::{Duration, OffsetDateTime};
 // Enough for `osascript` to hand the notice over; it does not wait for it to be seen.
 const SEND_TIMEOUT_SECONDS: u64 = 10;
 // A notification banner shows a line or two; the rest is in `otto show`.
-const DETAIL_MAX_CHARS: usize = 120;
+pub(crate) const DETAIL_MAX_CHARS: usize = 120;
 const BUDGET_WARN_FRACTION: f64 = 0.8;
 /// Set to `off`, no notice is sent; see the module's note.
 pub const SWITCH_ENV: &str = "OTTO_NOTIFY";
@@ -44,13 +44,8 @@ pub struct Notice {
 /// without a run directory; `pass` decides which of these are new.
 pub fn due(state: &RunState, now: OffsetDateTime, elapsed_hours: f64, short: &str) -> Vec<Notice> {
     let mut notices = Vec::new();
-    // Before the terminal check: a run's last act is often a report, sent just before it is done.
-    for message in &state.messages {
-        notices.push(Notice {
-            key: format!("message:{}", message.id),
-            message: format!("{}: {}. otto inbox", message.kind.label(), crate::exec::truncate(&message.title, DETAIL_MAX_CHARS)),
-        });
-    }
+    // A run's open messages are the messages app's notices (`App::notices`), gathered for terminal
+    // runs too: a run's last act is often a report, sent just before it is done.
     if state.status.is_terminal() {
         return notices;
     }
@@ -475,6 +470,35 @@ mod tests {
         let lines = pass_with(&[&crate::app::tests::Stub], &runs, now(), &mut exec, true, true);
         assert_eq!(lines.len(), 1);
         assert!(lines[0].contains("from the stub"), "{}", lines[0]);
+    }
+
+    /// An open message is notified through the registry (the messages app), a finished run's too,
+    /// and not by the kernel alone.
+    #[test]
+    fn an_open_message_is_notified_through_the_registry_even_when_the_run_is_done() {
+        let _home = TempHome::new();
+        crate::state::commands::test_init("n-msg", "a goal").unwrap();
+        crate::state::transaction("n-msg", |_p, s| {
+            s.status = Status::Done;
+            s.messages.push(crate::apps::messages::OpenMessage {
+                id: "001".to_string(),
+                kind: crate::apps::messages::MessageKind::Report,
+                title: "Why eval 7 fails".to_string(),
+                file: "messages/001-why.json".to_string(),
+                sent_at: Timestamp::at(now()),
+            });
+            Ok(())
+        })
+        .unwrap();
+        let runs = crate::state::read_all_runs().unwrap();
+        let mut exec = FakeExec::new();
+        assert!(keys(&crate::state::read_run("n-msg").unwrap()).is_empty(), "the kernel's own rules say nothing of messages");
+        assert!(pass_with(&[], &runs, now(), &mut exec, true, true).is_empty());
+        let lines = pass_with(crate::apps::APPS, &runs, now(), &mut exec, true, true);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].ends_with("Report: Why eval 7 fails. otto inbox"), "{}", lines[0]);
+        pass_with(crate::apps::APPS, &runs, now(), &mut exec, false, true);
+        assert!(crate::state::read_run("n-msg").unwrap().notified.contains_key("message:001"));
     }
 
     #[test]

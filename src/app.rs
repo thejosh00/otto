@@ -110,6 +110,6 @@ pub(crate) mod tests {
     #[test]
     fn the_registry_holds_its_apps() {
         let names: Vec<&str> = crate::apps::APPS.iter().map(|a| a.name()).collect();
-        assert_eq!(names, ["feedback", "outputs"]);
+        assert_eq!(names, ["feedback", "outputs", "messages"]);
     }
 }
