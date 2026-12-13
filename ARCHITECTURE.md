@@ -1,6 +1,6 @@
 # otto — architecture
 
-Last checked against: `34b905a` on 2026-12-07
+Last checked against: `6bdeda4` on 2026-12-13
 
 ## Purpose and boundaries
 
@@ -43,7 +43,7 @@ flowchart LR
 | Wake | `src/wake/mod.rs`, `src/wake/launcher.rs`, `src/wake/contract.rs` | one wake, then validates the stopping-point contract; `otto state handoff` refuses an empty handoff, or one missing a section, and keeps the last one (`src/state/commands.rs`) |
 | Poke | `src/poke.rs`, `src/launchd.rs` | spawns due wakes, reaps, kills past deadline; runs check scripts; backstop for the landing step |
 | Sandbox | `src/sandbox.rs`, `src/sandbox_switch.rs`, `src/sandbox_report.rs` | Seatbelt wrapper and generated profile a wake can't take off, also used for a run's check script; `otto sandbox observe/enforce/off` set a run's sandbox record and `report` reads what a sandbox refused; opens the working directory's `.claude/settings.json` and `settings.local.json` for reading only, and seeds each run's `.claude.json` with its folders and `$OTTO_HOME` trusted |
-| Changes | `src/changes.rs`, `src/state/change.rs` | versions, approving, what the lander may claim and say |
+| Changes | `src/changes.rs`, `src/state/change.rs` | versions, approving, what the lander may claim and say; `submit --commit` commits a change's worktree for a wake whose own commit is refused |
 | Approvals | `src/approvals.rs` | the person's approval, one record per change, kept outside the run; the authority for what lands, where and how |
 | Landing step | `src/landing.rs`, `src/landing/install.rs` | otto, with no model: judges the lander's request against the approval on record, then pushes and records the landing; after a landing on the otto repository only, clones the landed commit and runs its `install.sh`, which, over an existing install, first rehearses the new build on a copy of the otto home (`scripts/rehearse.sh`) and stops before replacing anything if it refuses; the replaced binary and config are kept for a manual `./install.sh --rollback` (nothing rolls back automatically) |
 | Authorization and repo locks | `src/state/authorize.rs`, `src/state/locks.rs` | gates that authorize outward actions; one owner per repo |
@@ -51,6 +51,8 @@ flowchart LR
 | Web UI | `src/server/mod.rs`, `src/server/handlers.rs` | review/approve page; Host and Origin checks |
 | Chat panel | `src/server/chats.rs`, `src/server/pty.rs`, `web/vendor/` | one live `otto chat` per run on a pseudo-terminal, over a websocket to xterm.js in the page |
 | Live tests | `src/live_tests.rs` | a wake asks (`otto state live-tests`); poke starts `otto live-tests run` detached, which clones the commit and runs its `test/live.sh` under the run's profile with the person's token; [sandboxing guide](docs/guides/sandboxing.md#live-tests-from-inside-a-sandboxed-run) |
+| App interface and registry | `src/app.rs`, `src/apps/mod.rs`, `src/apps/feedback.rs`, `src/apps/outputs.rs` | `trait App`: hooks, each empty by default, that the kernel calls after its own work at its app places (a wake's modules, the progress mark, `set_status`, `notify::pass`, a completed wake, a gate's `--about` and its answer); `apps::APPS` registers two apps, feedback and outputs |
+| Journal events | `src/event.rs`, `src/apps/mod.rs`, `src/testdata/events.golden.jsonl` | the kernel's `event::Event` carries `apps::AppEvent` (the feedback, outputs, messages, changes and chat events) untagged in its `App` variant; the golden file holds every event's exact bytes (I30) |
 | Paths and config | `src/paths.rs`, `src/config.rs` | `$OTTO_HOME` layout, run ids, `config.json` |
 | Wake and chat instructions | `harness/wake/*.md` (compiled in by `src/wake/prompt.rs`), `harness/chat.md` (`src/chat.rs`), `skills/` | what a wake, or a chat, is told |
 
@@ -78,8 +80,8 @@ wake can't write `approvals/`, `landings/` or `sandbox/` beyond its own caches a
 | Actor | Gets in by | Can | Can't |
 |---|---|---|---|
 | You | terminal (`otto …`), web page on 127.0.0.1 | answer gates, approve a change version, edit config, turn a run's sandbox on or off (`otto sandbox observe/enforce/off`) | — |
-| A wake | spawned by poke; `claude` with a state token on a descriptor, sandboxed when its launcher goes through the wrapper | write its own run via `otto state`, work in granted repos, submit changes; when sandboxed, read (not write) its working directory's `.claude/settings.json` and `settings.local.json`, and start with its folders and `$OTTO_HOME` trusted in its own seeded `.claude.json` | when sandboxed: write other runs, config, approvals, landings, sandbox records, git hooks, the person's ~/.claude, credentials; nor, sandboxed or not, run `otto sandbox observe/enforce/off` (refused from any wake or chat) |
-| The lander | a system run named in `config.json` | ask for an approved version to be landed (`request-land`); open, update and merge pull requests; clean up | push to a base branch through otto, or record a direct landing: `landed` is refused; get pull-request changes when it is sandboxed (they need `gh`) |
+| A wake | spawned by poke; `claude` with a state token on a descriptor, sandboxed when its launcher goes through the wrapper | write its own run via `otto state`, work in granted repos, submit changes (with `--commit`, otto runs `git add --all` and `git commit` in the change's worktree for it); say its own change's pull request merged (`otto state change merged`), which otto takes when the change has a pull request on record and the sha is on its base (see Unverified); when sandboxed, read (not write) its working directory's `.claude/settings.json` and `settings.local.json`, and start with its folders and `$OTTO_HOME` trusted in its own seeded `.claude.json` | when sandboxed: write other runs, config, approvals, landings, sandbox records, git hooks, the person's ~/.claude, credentials; nor, sandboxed or not, run `otto sandbox observe/enforce/off` (refused from any wake or chat) |
+| The lander | a system run named in `config.json` | ask for an approved version to be landed (`request-land`); open, update and merge pull requests, and record one merged (`merged`, as the babysitter and a change's own run also may); send an approved change back to its author (`bounce`), as `workflows/land-flow.md` says to when its own permission check denies a lease push; clean up | push to a base branch through otto, or record a direct landing: `landed` is refused; get pull-request changes when it is sandboxed (they need `gh`) |
 | The landing step | otto itself, after the lander's wake and from poke; not sandboxed | push the approved commit, or a clean rebase of it, to the base the approval names; start `install.sh` after a landing on the otto repository | follow the request's or the index's repository, base or remote; run the repository's hooks, ssh command or credential helper |
 | `install.sh` | started by the landing step from a clone of the landed commit | run as you, unsandboxed, detached in its own session (`start` in `src/landing/install.rs` spawns `/bin/sh`, not `sandbox-exec`) | run after a merged pull request, or for a repository that isn't the linked otto checkout |
 | The live-tests runner | started by poke for any `request.json` in a run's `live-tests/`, which the run's wake writes | run `test/live.sh` at the head of a change version the run submitted, from one of the run's own repos, under the run's profile plus its own checkout, with the person's token in `CLAUDE_CODE_OAUTH_TOKEN` | run another repo, a commit no submitted version has as its head, or under a record in report (observe) mode; check out inside the run directory; run the tests in `ELSEWHERE`; leave the token in its files (scrubbed) |
@@ -128,6 +130,7 @@ can't renew `claude`'s sign-in, so otto first checks it will last the wake (`src
 | I27 | What a chat changed is on record, and the next wake is told before it can start | `src/chat_snapshot.rs`: `a_chat_ending_writes_down_what_it_changed`, `the_run_is_told_what_a_chat_changed_and_what_was_put_back`; `tests/web_chat.rs`: `what_a_chat_changed_is_on_record_and_can_be_put_back`; `tests/live_chat_edits.rs` (live) |
 | I28 | Undo puts back only what the chat changed, never over later work, and only for the person | `src/chat_snapshot.rs`: `undo_puts_back_what_the_chat_changed_and_only_that`, `undo_is_refused_once_a_file_has_moved_on`; `tests/web_chat.rs`: `what_a_chat_changed_is_on_record_and_can_be_put_back` |
 | I29 | Live tests run only a submitted version's head from the run's own repo, under the run's enforced profile, checked out where no wake can read; the token is in none of their files | `tests/live_tests_outside.rs`: `a_run_under_the_record_says_each_test_and_scrubs_the_token`, `no_record_means_couldnt_run`, `a_commit_that_isnt_a_submitted_versions_head_is_refused`, `a_ref_in_the_request_is_resolved_and_refused_unless_submitted`, `a_repo_that_isnt_the_runs_is_refused`, `a_report_mode_record_is_refused`, `the_checkout_is_outside_the_run_directory_and_removed_after`; `src/sandbox.rs`: `live_test_checkouts_are_closed_to_a_wake_and_open_only_to_their_own_live_run` |
+| I30 | Every typed journal event (`event::Event`, one of each variant) serializes to exactly the bytes in `src/testdata/events.golden.jsonl`, and every line there reads back and writes out unchanged, so an event's bytes change only with the golden file | `src/doc_examples.rs`: `every_event_serializes_to_its_golden_bytes`, `every_golden_line_round_trips` |
 | I22 | Only a landing on the otto repository installs | `tests/landing.rs`: `a_landing_on_another_repository_installs_nothing_and_wakes_the_lander_to_clean_up`, `a_repository_that_only_looks_like_ottos_installs_nothing` |
 
 ## Decisions
@@ -173,3 +176,9 @@ test/live.sh   # live tests: real claude, slow, costs tokens
 - Live tests: "submitted" is read from the run's `changes/index.json`, which its own wake can
   write, so a wake could fake a version and have any commit of its own repo run (not another repo's).
   Closing it needs a submission record wakes can't write.
+- That a change marked merged was merged, or approved. Its own run may say so (`merged` in
+  `src/changes.rs`): otto needs the change's run named as the caller, a pull request on record
+  (`c.pr`) and the sha an ancestor of the base. `c.pr` is in the same run-writable
+  `changes/index.json`, and the sha isn't bound to the change's version or its pull request's head,
+  so any commit already on the base passes. The caller is whichever run is named on the command
+  line (as for the lander, `require_lander`); nothing ties it to the process calling.
