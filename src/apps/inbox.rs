@@ -121,7 +121,7 @@ pub fn inbox(finished: Finished) -> Result<Inbox, OttoError> {
         if finished == Finished::None {
             continue;
         }
-        for message in crate::messages::history(&dir).into_iter().filter(|m| m.done_at.is_some_and(|at| finished.keeps(at))).take(DONE_PER_RUN) {
+        for message in crate::apps::messages::history(&dir).into_iter().filter(|m| m.done_at.is_some_and(|at| finished.keeps(at))).take(DONE_PER_RUN) {
             items.push(Item {
                 open: false,
                 done_at: message.done_at,
@@ -184,7 +184,7 @@ fn answered_questions(dir: &std::path::Path) -> Vec<Answered> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::messages::{send, MessageKind, Outgoing};
+    use crate::apps::messages::{send, MessageKind, Outgoing};
     use crate::paths::test_support::TempHome;
     use crate::state::commands::test_init;
 
@@ -208,7 +208,7 @@ mod tests {
         assert_eq!((message.run.as_str(), message.title.as_str()), ("2", "PR #482 merged"));
 
         crate::state::ops::close_gate("1", Some("Approve"), crate::state::Status::Running).unwrap();
-        crate::messages::done("2", None, None).unwrap();
+        crate::apps::messages::done("2", None, None).unwrap();
         assert_eq!(super::inbox(Finished::None).unwrap().open, 0);
         let history = super::inbox(Finished::All).unwrap();
         assert_eq!(history.items.len(), 2, "answered and done, kept for --all");

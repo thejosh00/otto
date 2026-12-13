@@ -7,6 +7,8 @@
 use crate::app::App;
 
 pub mod feedback;
+pub mod inbox;
+pub mod messages;
 pub mod outputs;
 
 pub static APPS: &[&dyn App] = &[&feedback::Feedback, &outputs::Outputs];
@@ -19,7 +21,7 @@ pub static APPS: &[&dyn App] = &[&feedback::Feedback, &outputs::Outputs];
 pub enum AppEvent {
     Feedback(feedback::FeedbackEvent),
     Outputs(outputs::OutputsEvent),
-    Messages(crate::messages::MessagesEvent),
+    Messages(crate::apps::messages::MessagesEvent),
     Changes(crate::changes::ChangesEvent),
     Chat(crate::chat::ChatEvent),
 }
@@ -30,7 +32,7 @@ impl AppEvent {
         [
             feedback::FeedbackEvent::NAMES,
             outputs::OutputsEvent::NAMES,
-            crate::messages::MessagesEvent::NAMES,
+            crate::apps::messages::MessagesEvent::NAMES,
             crate::changes::ChangesEvent::NAMES,
             crate::chat::ChatEvent::NAMES,
         ]
@@ -53,7 +55,7 @@ macro_rules! into_event {
 into_event! {
     Feedback(feedback::FeedbackEvent),
     Outputs(outputs::OutputsEvent),
-    Messages(crate::messages::MessagesEvent),
+    Messages(crate::apps::messages::MessagesEvent),
     Changes(crate::changes::ChangesEvent),
     Chat(crate::chat::ChatEvent),
 }

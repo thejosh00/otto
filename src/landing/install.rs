@@ -311,10 +311,10 @@ pub(super) fn settle(lander: &str, result: LandResult) -> String {
             r.display(),
             work_dir(&result).join("log").display()
         );
-        let _ = crate::messages::send(
+        let _ = crate::apps::messages::send(
             lander,
-            &crate::messages::Outgoing {
-                kind: crate::messages::MessageKind::Update,
+            &crate::apps::messages::Outgoing {
+                kind: crate::apps::messages::MessageKind::Update,
                 title: "Installing otto after a landing failed",
                 body: &body,
                 draft: None,

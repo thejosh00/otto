@@ -18,7 +18,7 @@
 
 use crate::clock::Timestamp;
 use crate::error::OttoError;
-use crate::state::{Note, OpenMessage};
+use crate::state::Note;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -171,6 +171,21 @@ fn check_attachment(run_dir: &Path, state: &crate::state::RunState, path: &str) 
 /// be re-pointed after it was sent.
 fn readable(run_dir: &Path, state: &crate::state::RunState, rel: &Path) -> bool {
     crate::state::links::in_reach(run_dir, state, &run_dir.join(rel))
+}
+
+/// A message the run has sent a person and that is still waiting for them (see `messages`). The
+/// message itself — its body, any draft, what it attached — lives in `messages/NNN-<slug>.*`; this
+/// is the index the inbox reads, so listing what needs a person never scans a run's history. A
+/// message leaves this list when the person marks it done, and its files stay.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OpenMessage {
+    pub id: String,
+    pub kind: MessageKind,
+    pub title: String,
+    /// The message's metadata file, relative to the run directory (`messages/004-report.json`).
+    pub file: String,
+    #[serde(rename = "sentAt")]
+    pub sent_at: crate::clock::Timestamp,
 }
 
 /// Send a message: write it, add it to the run's inbox index, and journal it. Poke notifies the
@@ -403,7 +418,7 @@ pub enum MessagesEvent {
     /// A wake sent the person a message (`otto state message`): a report, a draft, an update.
     MessageSent {
         message: String,
-        kind: crate::messages::MessageKind,
+        kind: crate::apps::messages::MessageKind,
         title: String,
         file: String,
     },

@@ -389,7 +389,7 @@ pub struct InboxQuery {
 }
 
 pub async fn inbox(Query(q): Query<InboxQuery>) -> Response {
-    blocking(move || crate::inbox::inbox(if q.all { crate::inbox::Finished::this_week() } else { crate::inbox::Finished::None })).await
+    blocking(move || crate::apps::inbox::inbox(if q.all { crate::apps::inbox::Finished::this_week() } else { crate::apps::inbox::Finished::None })).await
 }
 
 pub async fn health() -> Response {
@@ -399,7 +399,7 @@ pub async fn health() -> Response {
 pub async fn message(Path((id, message)): Path<(String, String)>) -> Response {
     blocking(move || {
         let id = crate::paths::resolve_run_id(&id)?;
-        crate::messages::read(&id, Some(&message))
+        crate::apps::messages::read(&id, Some(&message))
     })
     .await
 }

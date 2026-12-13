@@ -608,10 +608,10 @@ mod tests {
     fn a_message_is_read_and_answered_from_the_page() {
         let _h = TempHome::new();
         test_init("2026-09-21-msg", "a goal").unwrap();
-        crate::messages::send(
+        crate::apps::messages::send(
             "2026-09-21-msg",
-            &crate::messages::Outgoing {
-                kind: crate::messages::MessageKind::Draft,
+            &crate::apps::messages::Outgoing {
+                kind: crate::apps::messages::MessageKind::Draft,
                 title: "Sam asked about rate limits",
                 body: "Their key is on the default tier.",
                 draft: Some("Hi Sam!"),

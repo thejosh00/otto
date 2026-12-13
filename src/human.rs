@@ -1301,7 +1301,7 @@ pub fn inbox(args: InboxArgs) -> Result<(), OttoError> {
         Some(InboxCommand::Done(done)) => return inbox_done(done),
         None => {}
     }
-    let inbox = crate::inbox::inbox(if args.all { crate::inbox::Finished::All } else { crate::inbox::Finished::None })?;
+    let inbox = crate::apps::inbox::inbox(if args.all { crate::apps::inbox::Finished::All } else { crate::apps::inbox::Finished::None })?;
     if args.json {
         println!("{}", serde_json::to_string_pretty(&inbox)?);
         return Ok(());
@@ -1324,7 +1324,7 @@ pub fn inbox(args: InboxArgs) -> Result<(), OttoError> {
     let from_width = inbox.items.iter().map(|i| crate::paths::label(&i.short, &i.name).len()).max().unwrap_or(4);
     let title_width = terminal_width().saturating_sub(from_width + 30).clamp(30, 80);
     for (open, heading) in [(true, format!("waiting for you ({})", inbox.open)), (false, "answered and read".to_string())] {
-        let items: Vec<&crate::inbox::Item> = inbox.items.iter().filter(|i| i.open == open).collect();
+        let items: Vec<&crate::apps::inbox::Item> = inbox.items.iter().filter(|i| i.open == open).collect();
         if items.is_empty() {
             continue;
         }
@@ -1486,7 +1486,7 @@ fn inbox_read(args: InboxReadArgs) -> Result<(), OttoError> {
     let id = crate::paths::resolve_run_id(&args.id)?;
     let state = read_run(&id)?;
     let short = crate::paths::short_id(&id);
-    let message = crate::messages::read(&id, args.message.as_deref())?;
+    let message = crate::apps::messages::read(&id, args.message.as_deref())?;
     let meta = &message.meta;
     println!(
         "{} · {} · {} · message {}",

@@ -1316,7 +1316,7 @@ pub struct MessageArgs {
     pub id: String,
     /// What it is: a report to read, a draft for the person to send on, or an update worth knowing
     #[arg(long, value_enum, required = true)]
-    pub kind: crate::messages::MessageKind,
+    pub kind: crate::apps::messages::MessageKind,
     /// What it is in a few words, for a list: "Why refund-policy-qa fails"
     #[arg(long, required = true)]
     pub title: String,
@@ -1355,9 +1355,9 @@ pub fn message(args: MessageArgs) -> Result<(), OttoError> {
         (None, None) => None,
     };
     let id = crate::paths::resolve_run_id(&args.id)?;
-    let open = crate::messages::send(
+    let open = crate::apps::messages::send(
         &id,
-        &crate::messages::Outgoing {
+        &crate::apps::messages::Outgoing {
             kind: args.kind,
             title: &args.title,
             body: &body,

@@ -205,7 +205,7 @@ fn one_of_each_event() -> Vec<crate::event::Event> {
     use crate::changes::ChangesEvent::*;
     use crate::chat::ChatEvent::*;
     use crate::event::Event::*;
-    use crate::messages::MessagesEvent::*;
+    use crate::apps::messages::MessagesEvent::*;
     use crate::apps::outputs::OutputsEvent::*;
     use crate::state::CheckResult;
     // A fixed moment, so every sample serializes to the same bytes each run (see the golden file).
@@ -278,7 +278,7 @@ fn one_of_each_event() -> Vec<crate::event::Event> {
         Renumbered { from: s() },
         CheckCleared { script: s(), by: s() },
         Notified { key: s(), title: s(), message: s() },
-        MessageSent { message: s(), kind: crate::messages::MessageKind::Report, title: s(), file: s() }.into(),
+        MessageSent { message: s(), kind: crate::apps::messages::MessageKind::Report, title: s(), file: s() }.into(),
         MessageDone { message: s(), reply: some(), note: some() }.into(),
         Paused { until: Some(at), reason: some() },
         Unpaused { by: s() },

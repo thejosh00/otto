@@ -745,7 +745,7 @@ pub struct RunDetail {
 #[serde(rename_all = "camelCase")]
 pub struct MessageLine {
     #[serde(flatten)]
-    pub meta: crate::messages::MessageMeta,
+    pub meta: crate::apps::messages::MessageMeta,
     pub open: bool,
 }
 
@@ -833,7 +833,7 @@ pub fn run_detail(id: Option<&str>) -> Result<RunDetail, OttoError> {
     if let Some(since) = chat_open {
         chat_holds(&state, &mut glance, &mut waiting_on, since);
     }
-    let messages = crate::messages::history(&dir)
+    let messages = crate::apps::messages::history(&dir)
         .into_iter()
         .take(MESSAGES_SHOWN)
         .map(|meta| MessageLine { open: state.messages.iter().any(|m| m.id == meta.id), meta })
@@ -2147,7 +2147,7 @@ pub fn unpause_run(id: &str) -> Result<ResumeOutcome, OttoError> {
 #[serde(rename_all = "camelCase")]
 pub struct MessageDoneOutcome {
     pub id: String,
-    pub done: crate::messages::Done,
+    pub done: crate::apps::messages::Done,
     /// When the run will read the reply, in words — only with a reply.
     pub delivery: Option<String>,
     pub delivery_plain: Option<String>,
@@ -2158,7 +2158,7 @@ pub struct MessageDoneOutcome {
 /// Mark a message done, and with a reply, pass it to the run — and, with `now`, wake it to read it.
 pub fn message_done(id: &str, which: Option<&str>, reply: Option<&str>, now: bool) -> Result<MessageDoneOutcome, OttoError> {
     let id = crate::paths::resolve_run_id(id)?;
-    let done = crate::messages::done(&id, which, reply)?;
+    let done = crate::apps::messages::done(&id, which, reply)?;
     let state = read_run(&id)?;
     let running = LockLiveness.probe(&id).is_busy();
     let mut outcome = MessageDoneOutcome {

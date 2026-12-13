@@ -373,7 +373,7 @@ fn gate_title(dir: &Path, gate: &str, slug: &str) -> String {
 pub fn lately(dir: &Path, limit: usize) -> Vec<Happening> {
     let all = entries(dir);
     let titles: std::collections::HashMap<String, String> =
-        crate::messages::history(dir).into_iter().map(|m| (m.id, m.title)).collect();
+        crate::apps::messages::history(dir).into_iter().map(|m| (m.id, m.title)).collect();
     let made: std::collections::HashMap<String, String> =
         crate::apps::outputs::index_or_empty(dir).outputs.into_iter().map(|o| (o.key, o.title)).collect();
     let mut out: Vec<Happening> = Vec::new();
@@ -684,10 +684,10 @@ mod tests {
         let _h = TempHome::new();
         test_init("t-lately", "a goal").unwrap();
         let dir = crate::paths::run_dir("t-lately").unwrap();
-        crate::messages::send(
+        crate::apps::messages::send(
             "t-lately",
-            &crate::messages::Outgoing {
-                kind: crate::messages::MessageKind::Report,
+            &crate::apps::messages::Outgoing {
+                kind: crate::apps::messages::MessageKind::Report,
                 title: "Why it fails",
                 body: "Stale index.",
                 draft: None,
@@ -696,7 +696,7 @@ mod tests {
             },
         )
         .unwrap();
-        crate::messages::done("t-lately", Some("1"), Some("dig into the grader")).unwrap();
+        crate::apps::messages::done("t-lately", Some("1"), Some("dig into the grader")).unwrap();
         let story: Vec<String> = lately(&dir, 10).into_iter().map(|h| h.text).collect();
         assert_eq!(
             story,

@@ -477,21 +477,6 @@ impl RunState {
     }
 }
 
-/// A message the run has sent a person and that is still waiting for them (see `messages`). The
-/// message itself — its body, any draft, what it attached — lives in `messages/NNN-<slug>.*`; this
-/// is the index the inbox reads, so listing what needs a person never scans a run's history. A
-/// message leaves this list when the person marks it done, and its files stay.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct OpenMessage {
-    pub id: String,
-    pub kind: crate::messages::MessageKind,
-    pub title: String,
-    /// The message's metadata file, relative to the run directory (`messages/004-report.json`).
-    pub file: String,
-    #[serde(rename = "sentAt")]
-    pub sent_at: crate::clock::Timestamp,
-}
-
 /// What the run is waiting on, when a wake said so with a limit (`arm-timer --waiting-for`): CI on
 /// a commit, a review, a deploy. The stall guard bounds a run that has stopped moving at all; this
 /// bounds one wait, the way paperclip's scheduled checks carry a timeout ("wait for CI up to 2h,
@@ -1008,7 +993,7 @@ pub struct RunState {
     pub wake_again: Option<Look>,
     /// Messages the run has sent that the person has not yet marked done.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub messages: Vec<OpenMessage>,
+    pub messages: Vec<crate::apps::messages::OpenMessage>,
     /// Set while a person has paused the run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paused: Option<Pause>,
