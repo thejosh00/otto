@@ -1514,8 +1514,8 @@ pub fn tail(args: TailArgs) -> Result<(), OttoError> {
 /// Creates a run with a known, explicit id — so tests never have to capture stdout to
 /// learn what `init` picked. Every field but `id` and `goal` is `InitArgs::default()`; a test
 /// that needs something else builds its own `InitArgs { ..Default::default() }` instead.
-#[cfg(test)]
-pub(crate) fn test_init(id: &str, goal: &str) -> Result<(), OttoError> {
+#[cfg(any(test, feature = "test-support"))]
+pub fn test_init(id: &str, goal: &str) -> Result<(), OttoError> {
     init(InitArgs {
         goal: goal.to_string(),
         id: Some(id.to_string()),

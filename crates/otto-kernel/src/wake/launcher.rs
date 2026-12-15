@@ -139,7 +139,7 @@ const UNINHERITED: &[&str] = &[
 
 /// `env -u …` for each of `UNINHERITED`. `env` execs what follows, so it adds no process: the
 /// deadline's kill still reaches claude.
-pub(crate) fn env_guard() -> Vec<String> {
+pub fn env_guard() -> Vec<String> {
     let mut words = vec!["env".to_string()];
     for var in UNINHERITED {
         words.push("-u".to_string());
@@ -176,7 +176,7 @@ fn wake_env(state: &RunState, session_id: &str) -> Vec<String> {
 /// `OTTO_SESSION_ID`, the session claude is about to be given with `--session-id`. The sandbox wrapper
 /// writes a profile for each session, as a wake and a chat of a run can start together, and it reads
 /// nothing past its `--`, so it's told here, a wake's and a chat's alike.
-pub(crate) fn session_env(session_id: &str) -> String {
+pub fn session_env(session_id: &str) -> String {
     format!("{}={session_id}", crate::sandbox::SESSION_ENV)
 }
 
@@ -188,7 +188,7 @@ fn app_grants(apps: &[&dyn crate::app::App], state: &RunState) -> Vec<String> {
 /// Everything up to claude's own flags, a wake's and a chat's alike: the env guard, then `env`
 /// (`NAME=value`, set after the guard has cleared), the launcher with its grants, the prompt, and
 /// the directories claude is told about.
-pub(crate) fn launch(state: &RunState, launcher: &LauncherDef, env: &[String], prompt: &str) -> Vec<String> {
+pub fn launch(state: &RunState, launcher: &LauncherDef, env: &[String], prompt: &str) -> Vec<String> {
     // The run directory is not optional. `$OTTO_HOME` is normally outside the working directory,
     // so without this the wake cannot read its own `run.json` or write its handoff — and nobody
     // is attached to widen the grant, so the wake burns its whole deadline achieving nothing.
@@ -230,8 +230,11 @@ pub(crate) fn launch(state: &RunState, launcher: &LauncherDef, env: &[String], p
     argv
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
+#[cfg(any(test, feature = "test-support"))]
+// The otto binary's kernel_with_apps_tests reach these helpers; outside this crate's own tests the
+// tests themselves are compiled out, which leaves some imports and helpers unused.
+#[cfg_attr(not(test), allow(unused_imports, dead_code))]
+pub mod tests {
     use super::*;
 
     /// A registered app's grants are added; with no apps, none are.
@@ -243,17 +246,17 @@ pub(crate) mod tests {
     }
 
     /// With its working directory recorded, so nothing here reads the real config's default.
-    pub(crate) fn state() -> RunState {
+    pub fn state() -> RunState {
         let mut state = crate::state::test_run_state("r1");
         state.launcher.workdir = Some("/w/work".into());
         state
     }
 
-    pub(crate) fn claude() -> LauncherDef {
+    pub fn claude() -> LauncherDef {
         LauncherDef { name: "claude".into(), command: "claude".into(), grant_flag: None }
     }
 
-    pub(crate) fn nono() -> LauncherDef {
+    pub fn nono() -> LauncherDef {
         LauncherDef {
             name: "nono (sandbox)".into(),
             command: "nono run --profile nolabs-ai/claude -- claude".into(),
@@ -266,11 +269,11 @@ pub(crate) mod tests {
         LauncherDef { name: "wrapper".into(), command: "wrap".into(), grant_flag: Some("--repo".into()) }
     }
 
-    pub(crate) fn all() -> [LauncherDef; 3] {
+    pub fn all() -> [LauncherDef; 3] {
         [claude(), nono(), wrapper()]
     }
 
-    pub(crate) fn joined(argv: &[String]) -> String {
+    pub fn joined(argv: &[String]) -> String {
         argv.join(" ")
     }
 
@@ -290,9 +293,9 @@ pub(crate) mod tests {
     }
 
     /// A stand-in for the id the wake will be measured by.
-    pub(crate) const SID: &str = "0f9a1c2b-3d4e-4f56-8789-abcdef012345";
+    pub const SID: &str = "0f9a1c2b-3d4e-4f56-8789-abcdef012345";
 
-    pub(crate) fn system_prompt(argv: &[String]) -> String {
+    pub fn system_prompt(argv: &[String]) -> String {
         let i = argv.iter().position(|a| a == "--append-system-prompt").expect("a harness is passed");
         argv[i + 1].clone()
     }

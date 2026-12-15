@@ -232,8 +232,8 @@ pub fn pid_alive(pid: u32) -> bool {
     there || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
-#[cfg(test)]
-pub(crate) mod fake {
+#[cfg(any(test, feature = "test-support"))]
+pub mod fake {
     use super::*;
     use std::collections::HashSet;
 

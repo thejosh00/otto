@@ -1119,12 +1119,12 @@ pub fn write_atomic(path: &Path, text: &str) -> Result<(), OttoError> {
 ///
 /// So nothing that holds a repo flock ever takes a run lock, and nothing holding a leaf takes
 /// anything at all.
-pub(crate) struct Flock {
+pub struct Flock {
     file: std::fs::File,
 }
 
 impl Flock {
-    pub(crate) fn acquire(path: &Path) -> Result<Self, OttoError> {
+    pub fn acquire(path: &Path) -> Result<Self, OttoError> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
@@ -1157,7 +1157,7 @@ impl RunLock {
     }
 }
 
-pub(crate) fn read_state(path: &Path) -> Result<RunState, OttoError> {
+pub fn read_state(path: &Path) -> Result<RunState, OttoError> {
     let run_json = path.join("run.json");
     links::refuse_links(&run_json)?;
     let text = match std::fs::read_to_string(&run_json) {
@@ -1337,7 +1337,7 @@ pub fn read_run(run_id: &str) -> Result<RunState, OttoError> {
 /// Appends one already-built JSON line to `journal.jsonl`. Shared by the untyped `journal()`
 /// below and by `event::record`, so the file I/O — and the fsync a durable audit trail needs —
 /// lives in exactly one place.
-pub(crate) fn append_journal_line(path: &Path, value: &Value) -> Result<(), OttoError> {
+pub fn append_journal_line(path: &Path, value: &Value) -> Result<(), OttoError> {
     let line = serde_json::to_string(value)? + "\n";
     links::append(&path.join("journal.jsonl"), line.as_bytes())
 }
@@ -1471,8 +1471,8 @@ pub struct OpenMessage {
     pub sent_at: crate::clock::Timestamp,
 }
 
-#[cfg(test)]
-pub(crate) fn test_run_state(id: &str) -> RunState {
+#[cfg(any(test, feature = "test-support"))]
+pub fn test_run_state(id: &str) -> RunState {
     let now = crate::clock::Timestamp::now();
     RunState {
         schema_version: SCHEMA_VERSION,

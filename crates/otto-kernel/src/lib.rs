@@ -1,0 +1,25 @@
+//! otto's kernel: state, events, wake and the rest. It names no app; the otto binary links it.
+pub mod state;
+pub mod event;
+pub mod clock;
+pub mod paths;
+pub mod exec;
+pub mod error;
+pub mod liveness;
+pub mod spawner;
+pub mod detach;
+pub mod wake;
+pub mod poke;
+pub mod progress;
+pub mod gate;
+pub mod notes;
+pub mod todo;
+pub mod config;
+pub mod app;
+pub mod handoff;
+pub mod fnv;
+pub mod plain;
+pub mod logs;
+pub mod check_history;
+pub mod notify;
+pub mod sandbox;

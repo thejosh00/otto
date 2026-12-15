@@ -124,24 +124,27 @@ pub fn harness_for(state: &RunState) -> String {
     }
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
+#[cfg(any(test, feature = "test-support"))]
+// The otto binary's kernel_with_apps_tests reach these helpers; outside this crate's own tests the
+// tests themselves are compiled out, which leaves some imports and helpers unused.
+#[cfg_attr(not(test), allow(unused_imports, dead_code))]
+pub mod tests {
     use super::*;
     use serde_json::json;
 
-    pub(crate) fn state() -> RunState {
+    pub fn state() -> RunState {
         crate::state::test_run_state("sel")
     }
 
-    pub(crate) fn pick(state: &RunState, journal: &[Value], todo: bool) -> Vec<&'static str> {
+    pub fn pick(state: &RunState, journal: &[Value], todo: bool) -> Vec<&'static str> {
         select_modules(state, &Seen { journal, todo }).into_iter().collect()
     }
 
-    pub(crate) fn woke() -> Vec<Value> {
+    pub fn woke() -> Vec<Value> {
         vec![json!({"event": "wake-started", "wake": 1})]
     }
 
-    pub(crate) fn with(event: Value) -> Vec<Value> {
+    pub fn with(event: Value) -> Vec<Value> {
         let mut j = woke();
         j.push(event);
         j

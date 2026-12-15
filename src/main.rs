@@ -1,43 +1,21 @@
-mod app;
+pub use otto_kernel::{state, event, clock, paths, exec, error, liveness, spawner, detach, wake, poke, progress, gate, notes, todo, config, app, handoff, fnv, plain, logs, check_history, notify, sandbox};
 mod apps;
 mod chat;
 mod chat_edits;
 mod chat_snapshot;
-mod check_history;
 mod cli;
-mod clock;
-mod config;
 mod core;
 #[cfg(test)]
 mod kernel_with_apps_tests;
-mod detach;
 #[cfg(test)]
 mod doc_examples;
-mod error;
-mod event;
-mod exec;
-mod fnv;
-mod gate;
-mod handoff;
 mod human;
 mod install;
 mod launchd;
 mod live_tests;
-mod liveness;
-mod logs;
-mod notes;
-mod notify;
-mod paths;
-mod plain;
-mod poke;
-mod progress;
-mod sandbox;
+mod sandbox_report;
 mod server;
-mod spawner;
-mod state;
 mod story;
-mod todo;
-mod wake;
 mod why;
 
 use cli::{AgentCommand, Cli, Command, ConfigCommand, SandboxCommand, ServiceCommand, StateCommand};
@@ -126,7 +104,7 @@ fn run(command: Command) -> Result<(), OttoError> {
             SandboxCommand::Observe(args) => sandbox::switch::on(sandbox::Mode::Report, args),
             SandboxCommand::Enforce(args) => sandbox::switch::on(sandbox::Mode::Enforce, args),
             SandboxCommand::Off(args) => sandbox::switch::off(args),
-            SandboxCommand::Report(args) => sandbox::report::run(args),
+            SandboxCommand::Report(args) => sandbox_report::run(args),
         },
         Command::LiveTests { command } => match command {
             cli::LiveTestsCommand::Run { id, n } => live_tests::run(&id, n),

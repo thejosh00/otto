@@ -4,11 +4,16 @@ version = "0.1.0"
 edition = "2021"
 default-run = "otto"
 
+[workspace]
+members = [".", "crates/otto-kernel"]
+default-members = [".", "crates/otto-kernel"]
+
 [[bin]]
 name = "otto"
 path = "src/main.rs"
 
 [dependencies]
+otto-kernel = { path = "crates/otto-kernel" }
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
@@ -21,6 +26,7 @@ axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "process", "signal"] }
 
 [dev-dependencies]
+otto-kernel = { path = "crates/otto-kernel", features = ["test-support"] }
 tempfile = "3"
 tower = { version = "0.5", features = ["util"] }
 tokio-tungstenite = "0.29"

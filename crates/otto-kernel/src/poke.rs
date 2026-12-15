@@ -843,8 +843,11 @@ pub fn poke_run(args: PokeArgs) -> i32 {
     report.code
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
+#[cfg(any(test, feature = "test-support"))]
+// The otto binary's kernel_with_apps_tests reach these helpers; outside this crate's own tests the
+// tests themselves are compiled out, which leaves some imports and helpers unused.
+#[cfg_attr(not(test), allow(unused_imports, dead_code))]
+pub mod tests {
     use super::*;
     use crate::exec::fake::FakeExec;
     use crate::exec::Output;
@@ -885,7 +888,7 @@ pub(crate) mod tests {
         Wake { n, started_at: deadline, deadline_at: deadline, launcher: "claude".into(), pid: Some(pid), session: None, outcome: None }
     }
 
-    pub(crate) fn a_check(wake_after: u32) -> Check {
+    pub fn a_check(wake_after: u32) -> Check {
         Check {
             script: "artifacts/check.sh".to_string(),
             retry_seconds: None,
@@ -914,7 +917,7 @@ pub(crate) mod tests {
     /// check armed — a `RunEntry` built only in memory, as `base_state` gives every other test
     /// here, would let `record_check` see `check: None` on disk and no-op. This persists it,
     /// then hands back the same `RunEntry` poke would get from `read_all_runs()`.
-    pub(crate) fn init_with_check(id: &str, check: Check) -> RunEntry {
+    pub fn init_with_check(id: &str, check: Check) -> RunEntry {
         crate::state::commands::test_init(id, "a goal").unwrap();
         crate::state::transaction(id, |_path, state| {
             state.status = Status::Sleeping;

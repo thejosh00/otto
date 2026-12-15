@@ -27,7 +27,7 @@ use time::{Duration, OffsetDateTime};
 // Enough for `osascript` to hand the notice over; it does not wait for it to be seen.
 const SEND_TIMEOUT_SECONDS: u64 = 10;
 // A notification banner shows a line or two; the rest is in `otto show`.
-pub(crate) const DETAIL_MAX_CHARS: usize = 120;
+pub const DETAIL_MAX_CHARS: usize = 120;
 const BUDGET_WARN_FRACTION: f64 = 0.8;
 /// Set to `off`, no notice is sent; see the module's note.
 pub const SWITCH_ENV: &str = "OTTO_NOTIFY";
@@ -119,7 +119,7 @@ pub fn due(state: &RunState, now: OffsetDateTime, elapsed_hours: f64, short: &st
 }
 
 /// Notices about changes (the changes app's `notices`) start with this, so a pass can say several as one.
-pub(crate) const CHANGE_KEY: &str = "change:";
+pub const CHANGE_KEY: &str = "change:";
 
 /// Which of `due` are new, and what `notified` should become: the keys still due, plus the new
 /// ones stamped `now`. `None` when nothing changes, so a quiet pass writes nothing.
@@ -156,7 +156,7 @@ fn app_notices(apps: &[&dyn crate::app::App], run_dir: &std::path::Path, state: 
 
 /// `pass`, with the apps whose notices are added given rather than the registry's, and `off`
 /// deciding whether anything is sent rather than the environment.
-pub(crate) fn pass_with(apps: &[&dyn crate::app::App], runs: &[RunEntry], now: OffsetDateTime, exec: &mut dyn Exec, dry_run: bool, off: bool) -> Vec<String> {
+pub fn pass_with(apps: &[&dyn crate::app::App], runs: &[RunEntry], now: OffsetDateTime, exec: &mut dyn Exec, dry_run: bool, off: bool) -> Vec<String> {
     let ids: Vec<String> = runs.iter().map(|r| r.id().to_string()).collect();
     let mut lines = Vec::new();
     // A run handing back a lot of code would be a banner a change: new ones across every run are
@@ -288,15 +288,18 @@ pub fn claude_says(said: Option<&str>) -> String {
     }
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
+#[cfg(any(test, feature = "test-support"))]
+// The otto binary's kernel_with_apps_tests reach these helpers; outside this crate's own tests the
+// tests themselves are compiled out, which leaves some imports and helpers unused.
+#[cfg_attr(not(test), allow(unused_imports, dead_code))]
+pub mod tests {
     use super::*;
     use crate::exec::fake::FakeExec;
     use crate::paths::test_support::TempHome;
     use crate::state::{test_run_state, Blocked, BlockedCause, Gate};
     use time::macros::datetime;
 
-    pub(crate) fn now() -> OffsetDateTime {
+    pub fn now() -> OffsetDateTime {
         datetime!(2026-09-12 12:00:00 UTC)
     }
 
@@ -312,7 +315,7 @@ pub(crate) mod tests {
         }
     }
 
-    pub(crate) fn keys(state: &RunState) -> Vec<String> {
+    pub fn keys(state: &RunState) -> Vec<String> {
         due(state, now(), 0.0, "r").into_iter().map(|n| n.key).collect()
     }
 

@@ -241,8 +241,8 @@ fn spawn_with_deadline(mut cmd: std::process::Command, timeout: Duration, own_gr
     }
 }
 
-#[cfg(test)]
-pub(crate) mod fake {
+#[cfg(any(test, feature = "test-support"))]
+pub mod fake {
     use super::*;
     use std::cell::RefCell;
 

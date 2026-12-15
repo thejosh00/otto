@@ -147,7 +147,7 @@ fn record(first: &str) -> Option<(String, Verdict, String, String)> {
 /// the record, and must be the whole of that line: run 7's report takes nothing of run 77's, and one otto
 /// home's nothing of another's.
 pub fn hits(log: &str, run_id: &str, otto_home: &Path) -> (Vec<Hit>, usize, usize) {
-    let message = super::tag(run_id, otto_home);
+    let message = crate::sandbox::tag(run_id, otto_home);
     let older_message = format!("otto-run-{run_id}");
     let (mut found, mut unread, mut older) = (Vec::new(), 0, 0);
     for (at, text) in messages(log) {
@@ -362,7 +362,7 @@ pub fn run(args: ReportArgs) -> Result<(), OttoError> {
     let (label, short) = (crate::paths::label_of(&id), crate::paths::short_id(&id));
     let offset = crate::clock::local_offset();
     let until = args.until.as_deref().map(|text| crate::core::parse_since(text, offset).map_err(|e| OttoError::usage(e.message.replace("--since", "--until")))).transpose()?;
-    let record = super::record_path(&id);
+    let record = crate::sandbox::record_path(&id);
     let mut notes = Vec::new();
     let (since, from) = match &args.since {
         Some(text) => (crate::core::parse_since(text, offset)?, "as --since said".to_string()),
@@ -372,9 +372,9 @@ pub fn run(args: ReportArgs) -> Result<(), OttoError> {
             (None, Err(_)) => (crate::clock::now() - time::Duration::hours(24), "the last 24 hours, for want of anything better".to_string()),
         },
     };
-    match super::read_record(&id) {
-        Ok(record) => notes.push(format!("the record's mode is now {}", if record.mode == super::Mode::Report { "report: nothing is blocked, and what it doesn't allow is logged" } else { "enforce: what it doesn't allow is blocked" })),
-        Err(_) if !super::has_record(&id) => notes.push(format!("{label} has no sandbox record, so it isn't sandboxed now and its wakes log nothing. `otto sandbox observe {short}` puts it under observation; --since <when> looks further back")),
+    match crate::sandbox::read_record(&id) {
+        Ok(record) => notes.push(format!("the record's mode is now {}", if record.mode == crate::sandbox::Mode::Report { "report: nothing is blocked, and what it doesn't allow is logged" } else { "enforce: what it doesn't allow is blocked" })),
+        Err(_) if !crate::sandbox::has_record(&id) => notes.push(format!("{label} has no sandbox record, so it isn't sandboxed now and its wakes log nothing. `otto sandbox observe {short}` puts it under observation; --since <when> looks further back")),
         Err(e) => notes.push(format!("its sandbox record can't be used ({e})")),
     }
     if let Some(until) = until {

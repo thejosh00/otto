@@ -93,7 +93,7 @@ pub fn all_run_ids() -> Vec<String> {
 
 /// The slug half of an id shaped `YYYY-MM-DD-<slug>` (what `init_run` generates by default), or
 /// the whole id if it isn't shaped that way (an explicit `--id` can be anything).
-pub(crate) fn slug_of(id: &str) -> &str {
+pub fn slug_of(id: &str) -> &str {
     let parts: Vec<&str> = id.splitn(4, '-').collect();
     let is_date = parts.len() == 4
         && parts[0].len() == 4
@@ -435,7 +435,7 @@ pub const DEFAULT_PORT: u16 = 7878;
 
 /// `~/.claude/skills`, overridable via `$OTTO_CLAUDE_SKILLS_DIR` — used only by tests, so
 /// they never touch the real user's skill directory.
-pub(crate) fn skills_dir() -> PathBuf {
+pub fn skills_dir() -> PathBuf {
     if let Ok(dir) = std::env::var("OTTO_CLAUDE_SKILLS_DIR") {
         if !dir.is_empty() {
             return PathBuf::from(dir);
@@ -448,7 +448,7 @@ pub(crate) fn skills_dir() -> PathBuf {
 /// skills, then the working directory's, then a command of that name in either. Empty for a
 /// plugin's skill (`plugin:skill`), which lives wherever its plugin was installed — not otto's to
 /// look for, so not otto's to refuse.
-pub(crate) fn skill_places(name: &str, workdir: Option<&Path>) -> Vec<PathBuf> {
+pub fn skill_places(name: &str, workdir: Option<&Path>) -> Vec<PathBuf> {
     if name.contains(':') {
         return Vec::new();
     }
@@ -509,8 +509,8 @@ fn running_serve_ports(dir: &std::path::Path) -> Vec<u16> {
 /// this process-global env var serializes on the *same* mutex — `cargo test` runs on
 /// multiple threads by default, and two tests racing on `OTTO_HOME` through separate
 /// mutexes would still corrupt each other.
-#[cfg(test)]
-pub(crate) mod test_support {
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support {
     use std::ffi::OsString;
     use std::sync::{Mutex, MutexGuard};
 

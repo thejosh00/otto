@@ -110,8 +110,9 @@ pub fn registered() -> &'static [&'static dyn App] {
     REGISTRY.get().copied().unwrap_or(&[])
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
+#[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(not(test), allow(unused_imports, dead_code))]
+pub mod tests {
     use super::*;
 
     /// An app with one effect per hook, so a test can tell whether a call site iterates the

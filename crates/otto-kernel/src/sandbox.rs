@@ -24,8 +24,6 @@ use serde::{Deserialize, Serialize};
 /// `otto sandbox observe`, `enforce` and `off`: the person's commands that write a record and switch a launcher.
 #[path = "sandbox_switch.rs"]
 pub mod switch;
-#[path = "sandbox_report.rs"]
-pub mod report;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -666,7 +664,7 @@ fn run_from_env() -> Option<String> {
     std::env::var("OTTO_RUN_ID").ok().or_else(|| std::env::var(crate::wake::launcher::CHAT_ENV).ok()).filter(|id| !id.is_empty())
 }
 
-fn record_path(run_id: &str) -> PathBuf {
+pub fn record_path(run_id: &str) -> PathBuf {
     dir().join("runs").join(format!("{run_id}.json"))
 }
 
@@ -710,7 +708,7 @@ fn read_token(deadline: Option<time::OffsetDateTime>) -> Result<String, String> 
 /// The token for something otto starts from outside any sandbox (`live_tests`), lasting to `deadline`.
 /// `OTTO_TEST_KEYCHAIN_JSON_FILE` is test-only: a file standing in for claude's Keychain item, so the
 /// automated tests never touch the real Keychain. It goes through the same `lasting_token` check.
-pub(crate) fn token_lasting_to(deadline: time::OffsetDateTime) -> Result<String, String> {
+pub fn token_lasting_to(deadline: time::OffsetDateTime) -> Result<String, String> {
     if let Some(file) = std::env::var_os("OTTO_TEST_KEYCHAIN_JSON_FILE") {
         let json = std::fs::read(&file).map_err(|e| format!("couldn't read the stand-in Keychain item: {e}"))?;
         return lasting_token(&json, crate::clock::now(), Some(deadline));
@@ -922,7 +920,7 @@ fn refuse_sign_in(id: &str, why: &str) -> OttoError {
 }
 
 /// What the sandboxed command's environment loses.
-pub(crate) fn cleared(name: &str) -> bool {
+pub fn cleared(name: &str) -> bool {
     CLEARED.contains(&name) || CLEARED_SUFFIXES.iter().any(|s| name.ends_with(s)) || CLEARED_PREFIXES.iter().any(|p| name.starts_with(p))
 }
 
@@ -965,7 +963,7 @@ fn hand_in(token: &str) -> Result<(), String> {
 
 /// Whether a profile compiles and can be entered, before anything's handed in. What `sandbox-exec` says
 /// is kept for the refusal: 71 is a different profile tried inside a sandbox.
-pub(crate) fn try_profile(path: &Path) -> Result<(), String> {
+pub fn try_profile(path: &Path) -> Result<(), String> {
     let out = std::process::Command::new("/usr/bin/sandbox-exec")
         .arg("-f")
         .arg(path)
@@ -983,7 +981,7 @@ pub(crate) fn try_profile(path: &Path) -> Result<(), String> {
 
 /// One per session, as a wake and a chat of the same run can start together and each has its own. `sandbox-exec`
 /// reads it once, as it starts, so the run's older ones are cleared away.
-pub(crate) fn write_profile(run_id: &str, session: &str, text: &str) -> Result<PathBuf, String> {
+pub fn write_profile(run_id: &str, session: &str, text: &str) -> Result<PathBuf, String> {
     let dir = dir().join("profiles");
     let failed = |e: std::io::Error| format!("couldn't write a profile in {}: {e}", dir.display());
     std::fs::create_dir_all(&dir).map_err(failed)?;
@@ -1087,7 +1085,7 @@ fn differences(id: &str, state: &RunState, launcher: Result<&LauncherDef, &OttoE
 }
 
 /// Whether this run has a sandbox record at all, readable or not.
-pub(crate) fn has_record(run_id: &str) -> bool {
+pub fn has_record(run_id: &str) -> bool {
     // `symlink_metadata`: a dangling link is a record that can't be read, not the absence of one.
     !record_path(run_id).symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
 }
@@ -1285,7 +1283,7 @@ fn prepare(id: &str, session: &str, args: &[String]) -> Result<Prepared, String>
 
 /// The run's own caches (`CACHE_ENV`) and Claude folder (`lay_out_claude`), made if missing, from outside:
 /// inside, only what's below these is writable. The wrapper's, and the live-tests runner's (`live_tests`).
-pub(crate) fn run_folders(id: &str, record: &Record, home: &Path) -> Result<(PathBuf, PathBuf), String> {
+pub fn run_folders(id: &str, record: &Record, home: &Path) -> Result<(PathBuf, PathBuf), String> {
     let caches = caches_of(&crate::paths::otto_home(), id);
     for (_, sub) in CACHE_ENV {
         std::fs::create_dir_all(caches.join(sub)).map_err(|e| format!("couldn't make the run's caches in {}: {e}", caches.display()))?;
@@ -1295,7 +1293,7 @@ pub(crate) fn run_folders(id: &str, record: &Record, home: &Path) -> Result<(Pat
 }
 
 /// What the wrapper sets for what it starts beyond clearing: the run's Claude folder and its caches.
-pub(crate) fn run_env(command: &mut std::process::Command, caches: &Path, claude: &Path) {
+pub fn run_env(command: &mut std::process::Command, caches: &Path, claude: &Path) {
     command.env("CLAUDE_CONFIG_DIR", claude);
     for (name, sub) in CACHE_ENV {
         command.env(name, caches.join(sub));

@@ -47,7 +47,7 @@ pub struct Origin {
 }
 
 /// Record a note verbatim and add it to the run.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub fn add(run_id: &str, text: &str, standing: bool) -> Result<Note, OttoError> {
     add_from(run_id, text, standing, Origin::default())
 }
@@ -69,7 +69,7 @@ pub fn add_from(run_id: &str, text: &str, standing: bool, origin: Origin) -> Res
 
 /// `add`, for a caller that already holds the run's lock — a change moving on, which tells its
 /// author in the same write.
-pub(crate) fn add_in(path: &Path, state: &mut RunState, text: &str, standing: bool, origin: Origin) -> Result<Note, OttoError> {
+pub fn add_in(path: &Path, state: &mut RunState, text: &str, standing: bool, origin: Origin) -> Result<Note, OttoError> {
     let text = text.trim_end();
     if text.len() > NOTE_MAX_BYTES {
         return Err(OttoError::usage(format!("a note is at most {NOTE_MAX_BYTES} bytes (this one is {})", text.len())));

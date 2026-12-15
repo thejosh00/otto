@@ -550,6 +550,7 @@ dependencies = [
  "fs4",
  "futures-util",
  "libc",
+ "otto-kernel",
  "serde",
  "serde_json",
  "tempfile",
@@ -557,6 +558,19 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "tower",
+]
+
+[[package]]
+name = "otto-kernel"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "fs4",
+ "libc",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "time",
 ]
 
 [[package]]

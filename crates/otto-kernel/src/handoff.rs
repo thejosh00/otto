@@ -48,7 +48,7 @@ pub fn replace_handoff_section(handoff: &str, name: &str, body: &str) -> Option<
 
 /// The lines of one handoff section, `## <name>` up to the next heading, trimmed and with blank
 /// ones dropped. `None` when the section is missing or empty.
-pub(crate) fn handoff_section<'a>(handoff: &'a str, name: &str) -> Option<Vec<&'a str>> {
+pub fn handoff_section<'a>(handoff: &'a str, name: &str) -> Option<Vec<&'a str>> {
     // A markdown heading is `#`s then a space; `#123 merged` at the start of a line is not one.
     fn heading(line: &str) -> Option<&str> {
         let line = line.trim_start();

@@ -1,0 +1,20 @@
+[package]
+name = "otto-kernel"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+# The kernel's test helpers (TempHome, lock_env, test_init, ...) for the otto binary's own tests.
+test-support = []
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+time = { version = "0.3", features = ["formatting", "parsing", "macros", "local-offset"] }
+fs4 = { version = "0.9", features = ["sync"] }
+libc = "0.2"
+tempfile = "3"
+
+[dev-dependencies]
+tempfile = "3"

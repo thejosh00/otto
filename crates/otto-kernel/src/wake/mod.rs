@@ -94,7 +94,7 @@ impl WakeResult {
 /// Hours since the run was created, for the wall-clock budget dimension. `created_at` is a
 /// `Timestamp`, validated when `run.json` was deserialized — so unlike the `String` it used to
 /// be, there is no parse failure left to silently read as `0.0` and disable the hours budget.
-pub(crate) fn elapsed_hours(state: &RunState) -> f64 {
+pub fn elapsed_hours(state: &RunState) -> f64 {
     (crate::clock::now() - state.created_at.dt()).as_seconds_f64() / 3600.0
 }
 
@@ -203,7 +203,7 @@ pub fn run_wake_with(apps: &[&dyn crate::app::App], args: &WakeArgs, exec: &mut 
 /// answered its gate while it was still running (a wake given the answer is next — it never saw
 /// it). Not when anything else holds the run — a gate, a pause, a block. Which of them it is, is that
 /// wake's cause, and poke's too when this process died before starting it.
-pub(crate) fn follows_on(state: &RunState) -> Option<crate::event::WakeCause> {
+pub fn follows_on(state: &RunState) -> Option<crate::event::WakeCause> {
     use crate::event::WakeCause;
     let wake = state.wake.as_ref()?;
     if wake.outcome != Some(WakeOutcome::Complete) || state.gate.is_some() || state.is_paused() {
@@ -900,8 +900,11 @@ fn block_on_budget(id: &str, why: &str) -> Result<(), OttoError> {
     Err(OttoError::conflict(format!("{id}: {why}")))
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
+#[cfg(any(test, feature = "test-support"))]
+// The otto binary's kernel_with_apps_tests reach these helpers; outside this crate's own tests the
+// tests themselves are compiled out, which leaves some imports and helpers unused.
+#[cfg_attr(not(test), allow(unused_imports, dead_code))]
+pub mod tests {
     use super::*;
     use crate::exec::fake::FakeExec;
     use crate::paths::test_support::TempHome;
@@ -914,7 +917,7 @@ pub(crate) mod tests {
     /// The session id is read back out of `run.json` rather than hardcoded, because that is the
     /// real mechanism: otto records the id before spawning and finds the transcript by it
     /// afterwards. A test that invented its own id would exercise neither half.
-    pub(crate) fn leave_transcript(id: &str, turns: u64, input: u64, output: u64, tool_errors: u64) {
+    pub fn leave_transcript(id: &str, turns: u64, input: u64, output: u64, tool_errors: u64) {
         let state = read_run(id).unwrap();
         let session = state
             .wake
@@ -947,7 +950,7 @@ pub(crate) mod tests {
     /// state and a fresh handoff. Wired through `FakeExec::on_exec` so it happens *during* the
     /// spawn, as it would for real — the executor clears a fired timer at wake start, so a
     /// test that wrote this beforehand would have it overwritten and misread the result.
-    pub(crate) fn behave_well(id: &str) {
+    pub fn behave_well(id: &str) {
         let path = crate::paths::run_dir(id).unwrap();
         std::fs::write(path.join(HANDOFF_FILE), "# handoff\n## Next wake must\nCarry on.\n").unwrap();
         transaction(id, |_p, state| {
@@ -958,7 +961,7 @@ pub(crate) mod tests {
         .unwrap();
     }
 
-    pub(crate) fn args(id: &str) -> WakeArgs {
+    pub fn args(id: &str) -> WakeArgs {
         WakeArgs {
             id: id.to_string(),
             answer: None,
@@ -1078,7 +1081,7 @@ pub(crate) mod tests {
 
     /// What claude leaves when the account's usage limit stops a wake: one assistant turn of real
     /// work, then the refusal, with the reset as epoch seconds.
-    pub(crate) fn leave_limit_transcript(id: &str, resets_at: Timestamp) {
+    pub fn leave_limit_transcript(id: &str, resets_at: Timestamp) {
         let state = read_run(id).unwrap();
         let session = state.wake.as_ref().and_then(|w| w.session.clone()).expect("session recorded before the spawn");
         let dir = crate::paths::claude_projects_dir().join("-w-test");
@@ -1095,7 +1098,7 @@ pub(crate) mod tests {
         std::fs::write(dir.join(format!("{session}.jsonl")), lines.join("\n")).unwrap();
     }
 
-    pub(crate) fn limited_exit() -> Output {
+    pub fn limited_exit() -> Output {
         Output { code: 1, stdout: "You've hit your session limit · resets 6:40pm".into(), stderr: String::new(), timed_out: false }
     }
 
@@ -1150,24 +1153,24 @@ pub(crate) mod tests {
     /// `init` writes a handoff moments before a test's wake starts, which the freshness
     /// tolerance would count as this wake's. Backdate it so a wake that writes nothing is seen
     /// to have written nothing.
-    pub(crate) fn age_handoff(id: &str) {
+    pub fn age_handoff(id: &str) {
         let path = crate::paths::run_dir(id).unwrap().join(HANDOFF_FILE);
         let file = std::fs::File::options().write(true).open(path).unwrap();
         file.set_modified(std::time::SystemTime::now() - Duration::from_secs(3600)).unwrap();
     }
 
-    pub(crate) fn write_handoff_only(id: &str) {
+    pub fn write_handoff_only(id: &str) {
         let path = crate::paths::run_dir(id).unwrap();
         std::fs::write(path.join(HANDOFF_FILE), "# handoff\n## Next wake must\nCarry on.\n").unwrap();
     }
 
-    pub(crate) fn minutes_until(at: Timestamp) -> i64 {
+    pub fn minutes_until(at: Timestamp) -> i64 {
         (at.dt() - crate::clock::now()).whole_minutes()
     }
 
     /// What two live runs' wakes did five times in a row each while the login had lapsed: one turn,
     /// no tokens, exit 1, and one line on stdout.
-    pub(crate) fn couldnt_authenticate(id: &'static str, exec: &mut FakeExec) {
+    pub fn couldnt_authenticate(id: &'static str, exec: &mut FakeExec) {
         exec.queue(Output {
             code: 1,
             stdout: "Failed to authenticate: OAuth session expired and could not be refreshed\n".into(),
@@ -1406,7 +1409,7 @@ pub(crate) mod tests {
     }
 
     /// A record for this run that agrees with what `test_init` gave it, so that a test can disagree on purpose.
-    pub(crate) fn place_record(id: &str) {
+    pub fn place_record(id: &str) {
         let dir = crate::sandbox::dir().join("runs");
         std::fs::create_dir_all(&dir).unwrap();
         let state = read_run(id).unwrap();
@@ -1414,7 +1417,7 @@ pub(crate) mod tests {
         std::fs::write(dir.join(format!("{id}.json")), record.to_string()).unwrap();
     }
 
-    pub(crate) fn sandbox_refusals(id: &str) -> usize {
+    pub fn sandbox_refusals(id: &str) -> usize {
         let journal = std::fs::read_to_string(crate::paths::run_dir(id).unwrap().join("journal.jsonl")).unwrap();
         journal.matches("sandbox-refused").count()
     }
@@ -1583,7 +1586,7 @@ pub(crate) mod tests {
         assert!(call.contains("Before anything else: the wait for \"CI on 3f2a1c0\" has run out"), "{call}");
     }
 
-    pub(crate) fn budget_warnings(id: &str) -> usize {
+    pub fn budget_warnings(id: &str) -> usize {
         let journal = std::fs::read_to_string(crate::paths::run_dir(id).unwrap().join("journal.jsonl")).unwrap();
         journal.matches("\"event\":\"budget-warning\"").count()
     }
@@ -1864,7 +1867,7 @@ pub(crate) mod tests {
     }
 
     /// `otto state open-gate`, as a wake runs it.
-    pub(crate) fn ask(id: &str, slug: &str) -> Result<(), OttoError> {
+    pub fn ask(id: &str, slug: &str) -> Result<(), OttoError> {
         crate::state::commands::open_gate(crate::state::commands::OpenGateArgs {
             id: id.to_string(),
             slug: slug.to_string(),
@@ -1879,7 +1882,7 @@ pub(crate) mod tests {
 
     /// A scripted run of wakes: the `n`th spawn writes a handoff and then does `step(n)`. Comes with
     /// a count of the wakes that ran.
-    pub(crate) fn script(id: &'static str, step: impl Fn(u32) + 'static) -> (FakeExec, std::rc::Rc<std::cell::Cell<u32>>) {
+    pub fn script(id: &'static str, step: impl Fn(u32) + 'static) -> (FakeExec, std::rc::Rc<std::cell::Cell<u32>>) {
         let count = std::rc::Rc::new(std::cell::Cell::new(0u32));
         let seen = count.clone();
         let mut exec = FakeExec::new();
@@ -1893,7 +1896,7 @@ pub(crate) mod tests {
     }
 
     /// The causes on this run's `wake-started` lines, in order. `None` for a line with none.
-    pub(crate) fn causes(id: &str) -> Vec<Option<String>> {
+    pub fn causes(id: &str) -> Vec<Option<String>> {
         std::fs::read_to_string(crate::paths::run_dir(id).unwrap().join("journal.jsonl"))
             .unwrap()
             .lines()
@@ -1953,7 +1956,7 @@ pub(crate) mod tests {
         assert_eq!(said, ["period", "follow-on-claim", "follow-on-reopen"]);
     }
 
-    pub(crate) fn claim_done(id: &str) {
+    pub fn claim_done(id: &str) {
         crate::state::commands::set_status(crate::state::commands::SetStatusArgs {
             id: id.into(),
             status: Status::Done,
@@ -1963,7 +1966,7 @@ pub(crate) mod tests {
         .unwrap();
     }
 
-    pub(crate) fn verdict(id: &str, confirm: bool, reason: &str) {
+    pub fn verdict(id: &str, confirm: bool, reason: &str) {
         crate::state::commands::verify(crate::state::commands::VerifyArgs {
             id: id.into(),
             confirm,
@@ -2273,7 +2276,7 @@ pub(crate) mod tests {
     }
 
     /// A run whose wakes go through the sandbox wrapper: a launcher naming it, and a record that agrees.
-    pub(crate) fn sandboxed(id: &str) {
+    pub fn sandboxed(id: &str) {
         test_init(id, "a goal").unwrap();
         let wrapper = crate::sandbox::dir().join(crate::sandbox::WRAPPER);
         let config = json!({"launchers": [{"name": "sandbox", "command": format!("{} -- claude", wrapper.display()), "grantFlag": "--allow"}]});
@@ -2287,7 +2290,7 @@ pub(crate) mod tests {
     }
 
     /// What `security` prints for a sign-in running out in `minutes`, as a fake `Exec` hands it back.
-    pub(crate) fn keychain_says(expires_in_minutes: i64, refresh_in_days: i64) -> Output {
+    pub fn keychain_says(expires_in_minutes: i64, refresh_in_days: i64) -> Output {
         let ms = |at: time::OffsetDateTime| at.unix_timestamp_nanos() / 1_000_000;
         let now = crate::clock::now();
         let item = json!({"claudeAiOauth": {
@@ -2298,11 +2301,11 @@ pub(crate) mod tests {
         Output { code: 0, stdout: item.to_string(), stderr: String::new(), timed_out: false }
     }
 
-    pub(crate) fn is_keychain_read(call: &[String]) -> bool {
+    pub fn is_keychain_read(call: &[String]) -> bool {
         call.first().is_some_and(|c| c == "/usr/bin/security")
     }
 
-    pub(crate) fn journal_of(id: &str) -> String {
+    pub fn journal_of(id: &str) -> String {
         std::fs::read_to_string(crate::paths::run_dir(id).unwrap().join("journal.jsonl")).unwrap()
     }
 

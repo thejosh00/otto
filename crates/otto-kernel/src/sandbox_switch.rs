@@ -39,7 +39,7 @@ pub struct OffArgs {
 
 /// Refused from a wake or a chat, before anything is read or written.
 fn person_only(what: &str) -> Result<(), OttoError> {
-    if std::env::var_os("OTTO_RUN_ID").is_some() || std::env::var_os(crate::chat::CHAT_ENV).is_some() {
+    if std::env::var_os("OTTO_RUN_ID").is_some() || std::env::var_os(crate::wake::launcher::CHAT_ENV).is_some() {
         return Err(OttoError::usage(format!(
             "`otto sandbox {what}` is the person's to run: turning a run's sandbox on or off is refused from a wake or a chat, and nothing was changed. Ask them to run it"
         )));

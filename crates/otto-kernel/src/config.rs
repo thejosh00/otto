@@ -313,7 +313,7 @@ pub fn save_workdir(text: &str) -> Result<PathBuf, OttoError> {
 /// the result still loads. The whole read-modify-write holds `config.json.lock`, so two edits at
 /// once (the web UI saving a process while the lander is saved) both land. A leaf lock in the
 /// order documented on `state::Flock`: `change` must not take another lock.
-pub(crate) fn edit(change: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>) -> Result<(), OttoError>) -> Result<Config, OttoError> {
+pub fn edit(change: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>) -> Result<(), OttoError>) -> Result<Config, OttoError> {
     let path = config_path();
     let _flock = crate::state::Flock::acquire(&path.with_extension("json.lock"))?;
     let mut value = match std::fs::read_to_string(&path) {

@@ -34,19 +34,19 @@
 
 /// The core of the operating procedure. A line `<!-- harness: <file> -->` marks where a module's
 /// text goes.
-const CORE: &str = include_str!("../../harness/wake/core.md");
+const CORE: &str = include_str!("../../../../harness/wake/core.md");
 
 /// The harness's modules: (module, file stem, text). A module may be more than one file when its
 /// text sits in more than one place in the core (`changes` and its repo locks).
 pub const MODULES: &[(&str, &str, &str)] = &[
-    ("checking-done", "checking-done", include_str!("../../harness/wake/checking-done.md")),
-    ("todo", "todo", include_str!("../../harness/wake/todo.md")),
-    ("skill-files", "skill-files", include_str!("../../harness/wake/skill-files.md")),
-    ("outputs", "outputs", include_str!("../../harness/wake/outputs.md")),
-    ("messages", "messages", include_str!("../../harness/wake/messages.md")),
-    ("changes", "changes", include_str!("../../harness/wake/changes.md")),
-    ("check-scripts", "check-scripts", include_str!("../../harness/wake/check-scripts.md")),
-    ("changes", "changes-repo-locks", include_str!("../../harness/wake/changes-repo-locks.md")),
+    ("checking-done", "checking-done", include_str!("../../../../harness/wake/checking-done.md")),
+    ("todo", "todo", include_str!("../../../../harness/wake/todo.md")),
+    ("skill-files", "skill-files", include_str!("../../../../harness/wake/skill-files.md")),
+    ("outputs", "outputs", include_str!("../../../../harness/wake/outputs.md")),
+    ("messages", "messages", include_str!("../../../../harness/wake/messages.md")),
+    ("changes", "changes", include_str!("../../../../harness/wake/changes.md")),
+    ("check-scripts", "check-scripts", include_str!("../../../../harness/wake/check-scripts.md")),
+    ("changes", "changes-repo-locks", include_str!("../../../../harness/wake/changes-repo-locks.md")),
 ];
 
 /// The topics a wake can read again with `otto state guide <topic>`: one per module, in harness
@@ -259,7 +259,7 @@ pub fn with_overdue_wait(prompt: &str, wait: &crate::state::Wait) -> String {
 
 /// What an enforced-sandbox wake is told up front: credentials are closed for good while it is
 /// sandboxed, so a step needing one (a push, `gh`) is left to the person, not retried.
-pub const SANDBOXED: &str = include_str!("../../harness/sandboxed.md");
+pub const SANDBOXED: &str = include_str!("../../../../harness/sandboxed.md");
 
 /// A wake's prompt when its run's sandbox is enforced (`sandbox::enforced`). Before the notes, which stay last.
 pub fn with_sandboxed(prompt: &str) -> String {
@@ -333,10 +333,10 @@ mod tests {
     /// A topic is its module's text exactly, its files in harness order; nothing else is one.
     #[test]
     fn a_guide_is_its_modules_text() {
-        assert_eq!(guide("outputs").unwrap(), include_str!("../../harness/wake/outputs.md"));
+        assert_eq!(guide("outputs").unwrap(), include_str!("../../../../harness/wake/outputs.md"));
         assert_eq!(
             guide("changes").unwrap(),
-            [include_str!("../../harness/wake/changes.md"), include_str!("../../harness/wake/changes-repo-locks.md")].concat()
+            [include_str!("../../../../harness/wake/changes.md"), include_str!("../../../../harness/wake/changes-repo-locks.md")].concat()
         );
         assert_eq!(guide("index"), None);
         assert_eq!(guide("nope"), None);
@@ -359,7 +359,7 @@ mod tests {
     /// edit apart from them.
     #[test]
     fn the_modules_are_the_only_copy_of_the_harness() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("harness/wake");
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness/wake");
         let mut on_disk: Vec<String> = std::fs::read_dir(&dir)
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
@@ -369,7 +369,7 @@ mod tests {
         compiled.push("core.md".into());
         compiled.sort();
         assert_eq!(on_disk, compiled);
-        assert!(!Path::new(env!("CARGO_MANIFEST_DIR")).join("harness/wake.md").exists());
+        assert!(!Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness/wake.md").exists());
     }
 
     /// Hygiene, not economy — see the module note. Kept because a harness that varied per run
