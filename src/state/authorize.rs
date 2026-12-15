@@ -133,7 +133,7 @@ pub fn authorize(args: AuthorizeArgs) -> Result<(), OttoError> {
 }
 
 /// Whether this run is the one `config.json` names to land approved changes, as
-/// `crate::apps::changes::require_lander` decides it. A config that can't be read says no.
+/// the changes app's lander check decides it. A config that can't be read says no.
 fn is_lander(run_id: &str) -> bool {
     matches!(crate::config::lander(), Ok(Some(lander)) if lander == run_id)
 }

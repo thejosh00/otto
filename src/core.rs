@@ -252,7 +252,7 @@ pub fn status_label(state: &RunState) -> String {
     }
 }
 
-pub use crate::handoff::{missing_handoff_sections, replace_handoff_section, where_this_is, HANDOFF_SECTIONS};
+pub use crate::handoff::where_this_is;
 use crate::handoff::handoff_section;
 
 /// The handoff's `## Needs`: what the run says it needs from someone — the open question, the

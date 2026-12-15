@@ -999,7 +999,7 @@ pub struct RunState {
     /// What a wake said the run is waiting on, with a limit (`Wait`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wait: Option<Wait>,
-    /// The part it plays when it is one of otto's system agents (`crate::apps::changes::agents`): `lander`,
+    /// The part it plays when it is one of otto's system agents (the ones the changes app makes): `lander`,
     /// `babysitter`. otto made it, and it is listed apart from the person's own runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,

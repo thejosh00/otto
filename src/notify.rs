@@ -470,9 +470,9 @@ mod tests {
         crate::state::commands::test_init("n-msg", "a goal").unwrap();
         crate::state::transaction("n-msg", |_p, s| {
             s.status = Status::Done;
-            s.messages.push(crate::apps::messages::OpenMessage {
+            s.messages.push(crate::state::OpenMessage {
                 id: "001".to_string(),
-                kind: crate::apps::messages::MessageKind::Report,
+                kind: crate::state::MessageKind::Report,
                 title: "Why eval 7 fails".to_string(),
                 file: "messages/001-why.json".to_string(),
                 sent_at: Timestamp::at(now()),

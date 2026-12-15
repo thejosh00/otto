@@ -72,7 +72,7 @@ pub struct Config {
     pub workdir: Option<String>,
     #[serde(default)]
     pub launchers: Vec<LauncherDef>,
-    /// The run that lands approved changes — the only one that pushes them (`crate::apps::changes`).
+    /// The run that lands approved changes — the only one that pushes them (the changes app).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lander: Option<String>,
     /// Ways a change goes from started to landed, besides the built-in `standard`.

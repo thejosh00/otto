@@ -1,7 +1,7 @@
 //! What an app gives the kernel (plan v3, Phase 4).
 //!
 //! The kernel (state, wake, poke, progress, notify, ...) knows apps only through this trait and
-//! the registry in `crate::apps`. It iterates every registered app at these places, each after its
+//! the app registry. It iterates every registered app at these places, each after its
 //! own fixed behaviour, so an app whose hooks are all empty changes nothing:
 //! - which harness modules a wake is given (`wake::select::select_modules`);
 //! - what goes into a run's progress mark (`progress::mark`);

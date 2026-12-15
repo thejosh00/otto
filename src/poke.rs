@@ -325,7 +325,7 @@ pub fn check_env(run_id: &str, state: &RunState) -> Vec<(&'static str, String)> 
         .iter()
         .filter_map(|key| std::env::var(key).ok().map(|value| (*key, value)))
         .collect();
-    env.push(("PATH", crate::launchd::path_env()));
+    env.push(("PATH", crate::paths::path_env()));
     env.push(("OTTO_HOME", crate::paths::otto_home().display().to_string()));
     env.push(("OTTO_RUN_ID", run_id.to_string()));
     if let Some(workdir) = crate::config::workdir_for(state) {
@@ -1952,7 +1952,7 @@ mod tests {
         let seen: std::collections::HashMap<&str, &str> =
             seen.lines().filter_map(|line| line.split_once('=')).collect();
         assert!(!seen.contains_key("CARGO_MANIFEST_DIR"), "the caller's environment leaked in: {seen:?}");
-        assert_eq!(seen.get("PATH").copied(), Some(crate::launchd::path_env().as_str()), "launchd's PATH, always");
+        assert_eq!(seen.get("PATH").copied(), Some(crate::paths::path_env().as_str()), "launchd's PATH, always");
         assert_eq!(seen.get("OTTO_RUN_ID").copied(), Some("7"));
         assert_eq!(seen.get("OTTO_REPO").copied(), Some("/work/acme"));
         assert_eq!(seen.get("OTTO_WORKDIR").copied(), Some(workdir.as_str()));

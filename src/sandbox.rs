@@ -663,7 +663,7 @@ pub fn ensure_wrapper(otto: &Path) -> Result<PathBuf, OttoError> {
 
 /// The run a wrapper was started for: a wake says `OTTO_RUN_ID`, a chat `OTTO_CHAT`.
 fn run_from_env() -> Option<String> {
-    std::env::var("OTTO_RUN_ID").ok().or_else(|| std::env::var(crate::chat::CHAT_ENV).ok()).filter(|id| !id.is_empty())
+    std::env::var("OTTO_RUN_ID").ok().or_else(|| std::env::var(crate::wake::launcher::CHAT_ENV).ok()).filter(|id| !id.is_empty())
 }
 
 fn record_path(run_id: &str) -> PathBuf {

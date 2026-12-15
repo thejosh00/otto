@@ -208,13 +208,13 @@ pub fn for_wake(run_id: &str, run_dir: &std::path::Path, state: &crate::state::R
 /// wake does, and when it fails the wake is left to hunt for the skill's SKILL.md by itself — one
 /// did, the first wake of a run whose skill had never been installed. Looked for every wake, since
 /// a skill can be uninstalled under a run that was created with it. Nothing for a plugin's skill,
-/// which otto doesn't look for (`install::skill_places`).
+/// which otto doesn't look for (`paths::skill_places`).
 fn with_skill(prompt: String, state: &crate::state::RunState) -> String {
     let (crate::state::WrapKind::Skill, Some(name)) = (state.wraps.kind, &state.wraps.reference) else {
         return prompt;
     };
     let workdir = crate::config::workdir_for(state);
-    let places = crate::install::skill_places(name, workdir.as_deref());
+    let places = crate::paths::skill_places(name, workdir.as_deref());
     if places.is_empty() {
         return prompt;
     }

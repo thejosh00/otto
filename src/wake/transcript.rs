@@ -67,7 +67,7 @@ pub fn session_id(run_id: &str, wake_n: u32, started_iso: &str) -> String {
     uuid_from(&format!("{run_id}:{wake_n}:{started_iso}"))
 }
 
-/// The session id for one chat (`crate::chat`) about a run. Its own seed, so no chat can land on
+/// The session id for one chat about a run. Its own seed, so no chat can land on
 /// a wake's session — a chat is not a wake, and the run's wake numbers are not its to take.
 pub fn chat_session_id(run_id: &str, started_iso: &str) -> String {
     uuid_from(&format!("{run_id}:chat:{started_iso}"))

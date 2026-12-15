@@ -81,7 +81,7 @@ fn ensure_symlink(link: &Path, target: &Path) -> Result<LinkOutcome, OttoError> 
     }
 }
 
-pub(crate) use crate::paths::{skill_places, skills_dir};
+pub(crate) use crate::paths::skills_dir;
 
 pub fn install(args: InstallArgs) -> Result<(), OttoError> {
     let repo = resolve_repo(args.repo.as_deref())?;

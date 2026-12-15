@@ -119,11 +119,11 @@ pub const CHAT_ENV: &str = "OTTO_CHAT";
 ///   too low". A launcher that does want API billing can set it again; it runs after this.
 /// - **What a Claude Code session hands its children** — its id, its IDE port, its messaging
 ///   socket and token. They describe that session, and a wake is not part of it: it outlives it.
-/// - **`OTTO_CHAT`**, which marks a chat (`crate::chat`) and refuses its `otto state` writes. A
+/// - **`OTTO_CHAT`**, which marks a chat (a conversation about a run) and refuses its `otto state` writes. A
 ///   wake started from inside one — `otto note --now`, `otto answer` — must not carry it, or every
 ///   write that wake made would be refused.
 const UNINHERITED: &[&str] = &[
-    crate::chat::CHAT_ENV,
+    CHAT_ENV,
     "ANTHROPIC_API_KEY",
     "CLAUDECODE",
     "CLAUDE_CODE_ENTRYPOINT",
@@ -180,7 +180,7 @@ fn session_env(session_id: &str) -> String {
     format!("{}={session_id}", crate::sandbox::SESSION_ENV)
 }
 
-/// The command line for a chat about a run (`crate::chat`): the run's own launcher, sandbox and
+/// The command line for a chat about a run: the run's own launcher, sandbox and
 /// grants, so a chat sees exactly what its wakes see — and a tail of its own, because a chat is
 /// not a wake. A person is there, so there is no `caffeinate`, and permission prompts are theirs
 /// to answer — all but otto's own reads (`chat::READS`), and with no terminal (`attended` false),
@@ -194,7 +194,7 @@ fn session_env(session_id: &str) -> String {
 /// claude's own check stands, and in `manual` mode that asks the person — or, with nobody there,
 /// refuses.
 pub fn chat_argv(state: &RunState, launcher: &LauncherDef, prompt: &str, session_id: &str, attended: bool, edits: &[std::path::PathBuf]) -> Vec<String> {
-    let mut argv = launch(state, launcher, &[format!("{}={}", crate::chat::CHAT_ENV, state.id), session_env(session_id)], prompt);
+    let mut argv = launch(state, launcher, &[format!("{}={}", CHAT_ENV, state.id), session_env(session_id)], prompt);
     for dir in edits {
         let dir = dir.display().to_string();
         // Often the run's working directory already, which `launch` has told claude about.

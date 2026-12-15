@@ -474,14 +474,14 @@ pub fn plan_run(args: &InitArgs) -> Result<PlannedRun, OttoError> {
     // start by failing to load it, and then hunt for its SKILL.md on its own. Checked here, once
     // the working directory is settled, because the project's own skills count.
     if let (WrapKind::Skill, Some(name)) = (state.wraps.kind, &state.wraps.reference) {
-        let places = crate::install::skill_places(name, state.launcher.workdir.as_deref().map(std::path::Path::new));
+        let places = crate::paths::skill_places(name, state.launcher.workdir.as_deref().map(std::path::Path::new));
         if !places.is_empty() && !places.iter().any(|p| p.is_file()) {
             let looked: Vec<String> = places.iter().map(|p| p.display().to_string()).collect();
             return Err(OttoError::usage(format!(
                 "--skill {name} isn't installed where claude would find it — none of {} exists. \
                  Link its directory into {} first, or pass its SKILL.md as --instructions",
                 looked.join(", "),
-                crate::install::skills_dir().display(),
+                crate::paths::skills_dir().display(),
             )));
         }
     }
@@ -1306,7 +1306,7 @@ pub struct MessageArgs {
     pub id: String,
     /// What it is: a report to read, a draft for the person to send on, or an update worth knowing
     #[arg(long, value_enum, required = true)]
-    pub kind: crate::apps::messages::MessageKind,
+    pub kind: crate::state::MessageKind,
     /// What it is in a few words, for a list: "Why refund-policy-qa fails"
     #[arg(long, required = true)]
     pub title: String,
@@ -1685,11 +1685,11 @@ pub fn handoff(args: HandoffArgs) -> Result<(), OttoError> {
                 }
             }
             let current = std::fs::read_to_string(&file).unwrap_or_default();
-            crate::core::replace_handoff_section(&current, name, &text).ok_or_else(|| {
+            crate::handoff::replace_handoff_section(&current, name, &text).ok_or_else(|| {
                 OttoError::usage(format!(
                     "handoff refused: handoff.md has no `## {name}` section to replace. A handoff has these \
                      sections: {}",
-                    crate::core::HANDOFF_SECTIONS.join(", ")
+                    crate::handoff::HANDOFF_SECTIONS.join(", ")
                 ))
             })?
         }
@@ -1697,7 +1697,7 @@ pub fn handoff(args: HandoffArgs) -> Result<(), OttoError> {
     let text = if text.ends_with('\n') { text } else { format!("{text}\n") };
     // An empty handoff is nearly always a pipe whose writer failed upstream: accepting it would
     // replace the last good handoff with nothing, silently, and send the next wake in blind.
-    let missing = crate::core::missing_handoff_sections(&text);
+    let missing = crate::handoff::missing_handoff_sections(&text);
     let refusal = if text.trim().is_empty() {
         Some(
             "handoff refused: it is empty, so handoff.md was left as it was. If you piped it in, \
@@ -1709,7 +1709,7 @@ pub fn handoff(args: HandoffArgs) -> Result<(), OttoError> {
             "handoff refused: it has no {} section, so handoff.md was left as it was. A handoff has \
              these sections, each a `## ` heading: {}",
             missing.iter().map(|name| format!("`## {name}`")).collect::<Vec<_>>().join(", "),
-            crate::core::HANDOFF_SECTIONS.join(", ")
+            crate::handoff::HANDOFF_SECTIONS.join(", ")
         ))
     } else if cap > 0 && text.len() > cap {
         Some(format!(

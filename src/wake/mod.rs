@@ -116,8 +116,8 @@ fn budget_exceeded(state: &RunState) -> Option<String> {
     if budget.tokens > 0 && budget.spent_tokens >= budget.tokens {
         return Some(format!(
             "token budget spent: {} of {}",
-            crate::core::humanise(budget.spent_tokens),
-            crate::core::humanise(budget.tokens)
+            crate::clock::humanise(budget.spent_tokens),
+            crate::clock::humanise(budget.tokens)
         ));
     }
     None
@@ -836,7 +836,7 @@ fn open_stuck_gate(id: &str, why: &str, consecutive: u32) -> Result<(), OttoErro
 /// whether to keep looking.
 fn open_stall_gate(id: &str, run_dir: &std::path::Path, wakes: u32) -> Result<(), OttoError> {
     let handoff = crate::state::links::read_to_string(run_dir.join(crate::state::commands::HANDOFF_FILE)).unwrap_or_default();
-    let stands = crate::core::where_this_is(&handoff)
+    let stands = crate::handoff::where_this_is(&handoff)
         .map(|said| format!("\n\nWhere it stands, as I last put it: {said}"))
         .unwrap_or_default();
     let question = format!(
