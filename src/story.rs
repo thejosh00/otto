@@ -199,7 +199,7 @@ fn str_of<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
 
 /// Whether a wake's own lines say it did something a person would count.
 fn did_something(lines: &[&Entry]) -> Option<Option<String>> {
-    let own = lines.iter().rev().find(|e| !crate::event::OTTO_EVENTS.contains(&e.event.as_str()));
+    let own = lines.iter().rev().find(|e| !crate::apps::OTTO_EVENTS.contains(&e.event.as_str()));
     if let Some(own) = own {
         return Some(str_of(&own.value, "message").map(str::to_string).or_else(|| Some(own.event.clone())));
     }
@@ -371,7 +371,7 @@ pub fn lately(dir: &Path, limit: usize) -> Vec<Happening> {
             Some(Happening { at, kind, text, message: None, output: Some(key.to_string()), times: 1 })
         };
         let item = match entry.event.as_str() {
-            e if !crate::event::OTTO_EVENTS.contains(&e) => {
+            e if !crate::apps::OTTO_EVENTS.contains(&e) => {
                 let text = str_of(v, "message").map(|m| first_line(m, 240)).unwrap_or_else(|| e.to_string());
                 happening(if e == "error" { "trouble" } else { "did" }, text)
             }

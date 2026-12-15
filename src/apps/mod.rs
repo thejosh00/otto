@@ -2,7 +2,8 @@
 //! `crate::app`, and names no app itself.
 //!
 //! The journal events the apps write are here too, as `AppEvent`: one enum per app, kept beside
-//! its code, that the kernel's `event::Event` carries untagged in its `App` variant.
+//! its code, that the kernel's `event::Event` carries untagged in its `App` variant as the object
+//! it serializes to (`event::AppLine`).
 
 use crate::app::App;
 
@@ -27,6 +28,15 @@ pub static APPS: &[&dyn App] = &[
 pub fn register_for_tests() {
     crate::app::register(APPS);
 }
+
+/// The name of every event otto writes, as the journal has it. Anything else in a journal, a wake
+/// wrote with `otto state log`, and that is what a run's activity feed shows (`core::activity`).
+/// By name rather than by type, because otto also writes some of these untyped (the lock events).
+/// The kernel's own names (`event::KERNEL_EVENTS`), then each app's (`AppEvent::names`). A test in
+/// `doc_examples` keeps this in step with the events, so a variant added without its name fails
+/// rather than putting otto's bookkeeping in the feed.
+pub static OTTO_EVENTS: std::sync::LazyLock<Vec<&'static str>> =
+    std::sync::LazyLock::new(|| crate::event::KERNEL_EVENTS.iter().copied().chain(AppEvent::names()).collect());
 
 /// Every event an app writes to a run's journal. Each app owns its enum, beside its code; the
 /// kernel's `event::Event` carries this as its last, untagged variant, so an app's lines keep
@@ -61,7 +71,7 @@ macro_rules! into_event {
     ($($variant:ident($ty:ty)),* $(,)?) => {$(
         impl From<$ty> for crate::event::Event {
             fn from(event: $ty) -> Self {
-                crate::event::Event::App(AppEvent::$variant(event))
+                crate::event::Event::App(crate::event::AppLine::of(&AppEvent::$variant(event)))
             }
         }
     )*};

@@ -320,7 +320,9 @@ fn one_of_each_event() -> Vec<crate::event::Event> {
             | Notified { .. } | Paused { .. } | Unpaused { .. }
             | StartFailed { .. } | HandoffRefused { .. }
             | LiveTestsRequested { .. } | LiveTestsFinished { .. } | GuideRead { .. } => {}
-            App(app) => match app {
+            App(line) => match &serde_json::from_value::<crate::apps::AppEvent>(serde_json::Value::Object(line.0.clone()))
+                .unwrap_or_else(|e| panic!("an app sample does not read back as an app event: {e}"))
+            {
                 crate::apps::AppEvent::Feedback(event) => match event {
                     FeedbackSent { .. } | FeedbackAssigned { .. } => {}
                 },
@@ -378,7 +380,25 @@ fn every_golden_line_round_trips() {
     }
 }
 
-/// `event::OTTO_EVENTS` is how the activity feed tells otto's lines from a wake's: a name missing
+/// Every golden line the kernel does not name reads back as an app's event and writes out again
+/// byte for byte: the kernel carries app lines as plain objects, so this is the apps' round trip.
+#[test]
+fn every_app_golden_line_reads_back_as_an_app_event() {
+    let mut apps = 0;
+    for line in golden_lines() {
+        let value: serde_json::Value = serde_json::from_str(&line).unwrap();
+        if crate::event::KERNEL_EVENTS.contains(&value["event"].as_str().unwrap()) {
+            continue;
+        }
+        apps += 1;
+        let event: crate::apps::AppEvent =
+            serde_json::from_str(&line).unwrap_or_else(|e| panic!("`{line}` does not read back as an app event: {e}"));
+        assert_eq!(serde_json::to_string(&event).unwrap(), line, "an app golden line changed on its round trip");
+    }
+    assert!(apps > 0, "the golden file holds no app event");
+}
+
+/// `apps::OTTO_EVENTS` is how the activity feed tells otto's lines from a wake's: a name missing
 /// from it puts otto's bookkeeping in the feed, and a stale one hides a wake's line.
 #[test]
 fn every_event_otto_writes_is_named_as_otto_s() {
@@ -387,9 +407,9 @@ fn every_event_otto_writes_is_named_as_otto_s() {
         .map(|event| serde_json::to_value(event).unwrap()["event"].as_str().unwrap().to_string())
         .collect();
     for name in &names {
-        assert!(crate::event::OTTO_EVENTS.contains(&name.as_str()), "`{name}` is missing from event::OTTO_EVENTS");
+        assert!(crate::apps::OTTO_EVENTS.contains(&name.as_str()), "`{name}` is missing from apps::OTTO_EVENTS");
     }
-    assert_eq!(names.len(), crate::event::OTTO_EVENTS.len(), "event::OTTO_EVENTS names an event otto no longer writes");
+    assert_eq!(names.len(), crate::apps::OTTO_EVENTS.len(), "apps::OTTO_EVENTS names an event otto no longer writes");
 }
 
 /// `journal.md` lists every event otto writes and every field it carries — in the table row that

@@ -321,7 +321,7 @@ fn last_wake(dir: &std::path::Path) -> Option<LastRun> {
     let wake = &lines[start..=end];
     let at = crate::clock::Timestamp::parse(lines[end].get("ts")?.as_str()?).ok()?;
     let has = |name: &str| wake.iter().any(|v| event(v) == name);
-    let said = wake.iter().rev().find(|v| !crate::event::OTTO_EVENTS.contains(&event(v).as_str()));
+    let said = wake.iter().rev().find(|v| !crate::apps::OTTO_EVENTS.contains(&event(v).as_str()));
     let outcome = if has("usage-limited") {
         "stopped by the usage limit".to_string()
     } else if has("wake-incomplete") || has("wake-killed") {
@@ -347,7 +347,7 @@ fn last_wake(dir: &std::path::Path) -> Option<LastRun> {
 pub const ACTIVITY_SHOWN: usize = 20;
 
 /// What a run's wakes have said they did, newest first, at most `limit` lines: every journal
-/// entry otto did not write itself (`event::OTTO_EVENTS`), which is to say everything a wake
+/// entry otto did not write itself (`apps::OTTO_EVENTS`), which is to say everything a wake
 /// recorded with `otto state log`. A run that watches or repeats has no todo to tick off, and this
 /// is its progress instead (the wake harness (`harness/wake/`), "Activity").
 pub fn activity(dir: &std::path::Path, limit: usize) -> Vec<ActivityLine> {
@@ -357,7 +357,7 @@ pub fn activity(dir: &std::path::Path, limit: usize) -> Vec<ActivityLine> {
         .filter_map(|line| {
             let Value::Object(mut fields) = serde_json::from_str::<Value>(line).ok()? else { return None };
             let event = fields.remove("event")?.as_str()?.to_string();
-            if crate::event::OTTO_EVENTS.contains(&event.as_str()) {
+            if crate::apps::OTTO_EVENTS.contains(&event.as_str()) {
                 return None;
             }
             let at = crate::clock::Timestamp::parse(fields.remove("ts")?.as_str()?).ok()?;

@@ -14,23 +14,14 @@
 //! skill (DESIGN.md §1) would mean pre-declaring its vocabulary. That path still goes through
 //! the untyped `state::journal`.
 //!
-//! The kernel's own events are the variants here. Each app's events live with the app (its enum,
-//! e.g. the outputs app's `OutputsEvent`, gathered in `apps::AppEvent`), and `Event::App` carries them,
-//! untagged, so every line reads and writes exactly as before (`doc_examples`' golden file).
+//! The kernel's own events are the variants here. Each app's events live with the app, as its own
+//! enum, and `Event::App` carries one as the JSON object it serializes to (`AppLine`), untagged, so
+//! every line reads and writes exactly as before (`doc_examples`' golden file).
 
 use crate::clock::Timestamp;
 use crate::state::{Budget, CheckResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-
-/// The name of every event otto writes, as the journal has it. Anything else in a journal, a wake
-/// wrote with `otto state log`, and that is what a run's activity feed shows (`core::activity`).
-/// By name rather than by type, because otto also writes some of these untyped (the lock events).
-/// The kernel's own names, then each app's (`apps::AppEvent::names`). A test in `doc_examples`
-/// keeps this in step with `Event`, so a variant added without its name fails rather than putting
-/// otto's bookkeeping in the feed.
-pub static OTTO_EVENTS: std::sync::LazyLock<Vec<&'static str>> =
-    std::sync::LazyLock::new(|| KERNEL_EVENTS.iter().copied().chain(crate::apps::AppEvent::names()).collect());
 
 /// The names of the events the kernel writes itself: every variant of `Event` but `App`.
 pub const KERNEL_EVENTS: &[&str] = &[
@@ -550,11 +541,28 @@ pub enum Event {
     HandoffRefused {
         reason: String,
     },
-    /// An event one of the apps writes (`apps::AppEvent`). Untagged, and last: an app's enum
-    /// carries its own `"event"` tag, so its lines read and write byte for byte as they did when
-    /// they were variants here, and a kernel name is always tried first.
+    /// An event one of the apps writes, as the object its own enum serializes to. Untagged, and
+    /// last: an app's enum carries its own `"event"` tag, so its lines read and write byte for byte
+    /// as they did when they were variants here, and a kernel name is always tried first.
     #[serde(untagged)]
-    App(crate::apps::AppEvent),
+    App(AppLine),
+}
+
+/// One app event as a journal line holds it: the JSON object the app's own event enum serializes
+/// to, `"event"` tag and all. The kernel writes it as it is and never looks inside.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct AppLine(pub Map<String, Value>);
+
+impl AppLine {
+    /// The line an app event serializes to. An event that does not serialize to an object (none
+    /// does: every app's enum is tagged) is kept as an empty object rather than panicking.
+    pub fn of<T: Serialize>(event: &T) -> Self {
+        match serde_json::to_value(event) {
+            Ok(Value::Object(map)) => AppLine(map),
+            _ => AppLine(Map::new()),
+        }
+    }
 }
 
 /// Write one typed event to `path`'s journal, stamped with the current time. The caller must

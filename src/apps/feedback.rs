@@ -669,7 +669,7 @@ pub fn mark_handled(ids: &[u32]) -> Result<Vec<u32>, OttoError> {
 }
 
 
-/// The journal events the feedback app writes. They are otto's own (`event::OTTO_EVENTS` names them)
+/// The journal events the feedback app writes. They are otto's own (`apps::OTTO_EVENTS` names them)
 /// and read and write exactly as they did as variants of the kernel's `event::Event`, which
 /// carries them untagged through `apps::AppEvent`: the tag is still `"event"`, the names the same.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
