@@ -483,6 +483,178 @@ fn changes_show(a: ChangesShowArgs) -> Result<(), OttoError> {
 }
 
 // ---------------------------------------------------------------------------
+// otto config lander, process, project
+// ---------------------------------------------------------------------------
+
+pub fn config_lander(run: Option<String>, off: bool) -> Result<(), OttoError> {
+    if off {
+        crate::config::save_lander(None)?;
+        println!("no lander: approving a change is refused until there is one");
+        return Ok(());
+    }
+    match run {
+        Some(run) => {
+            let id = crate::config::save_lander(Some(&run))?.expect("a run was named");
+            println!("lander: {} — it alone lands approved changes, and approving one wakes it", crate::paths::label_of(&id));
+        }
+        None => match crate::apps::changes::lander_ref() {
+            Some(l) if l.alive => println!("{}", crate::paths::label(&l.short, &l.name)),
+            Some(l) => println!("{} — it is stopped or done, so nothing lands; resume it or name another", crate::paths::label(&l.short, &l.name)),
+            None => println!("not set — otto makes a lander on its next pass (`otto poke`); `otto config lander <run>` names another"),
+        },
+    }
+    Ok(())
+}
+
+#[derive(clap::Args, Debug)]
+pub struct ConfigProcessArgs {
+    /// The process to show, make or change. Omit to list every process and who follows it
+    pub name: Option<String>,
+    /// What approving a change does: push it to its base, or open a pull request. Needed to make one
+    #[arg(long, value_enum)]
+    pub mode: Option<crate::apps::changes::LandMode>,
+    /// With --mode pr: merge it once it is approved and passing, without asking again (or `false`)
+    #[arg(long, value_name = "BOOL", num_args = 0..=1, default_missing_value = "true")]
+    pub merge_when_ready: Option<bool>,
+    /// How a change begins, in words, for the run that makes it: a branch or a worktree, a ticket first
+    #[arg(long)]
+    pub start: Option<String>,
+    /// How an approved change lands, in words, for the lander: a merge method, what to test first
+    #[arg(long)]
+    pub land: Option<String>,
+    /// With --mode pr: what the babysitter may change on a pull request without you, in words it judges by —
+    /// "trivial", "small", "anything but security" — or "none"
+    #[arg(long, value_name = "WORDS")]
+    pub allow_changes: Option<String>,
+    /// Remove it. One a repository follows is refused
+    #[arg(long, conflicts_with_all = ["mode", "merge_when_ready", "start", "land", "allow_changes"])]
+    pub delete: bool,
+    /// Print it as JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(clap::Args, Debug)]
+pub struct ConfigProjectArgs {
+    /// The repository: any checkout of it, or a directory inside one. Omit to list the repositories
+    /// given a process
+    pub repo: Option<String>,
+    /// Have it follow this process; `standard` is the one every repository follows until told otherwise
+    #[arg(long, requires = "repo")]
+    pub process: Option<String>,
+    /// Print it as JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+fn print_process(p: &crate::config::Process, followers: &[String]) {
+    println!("{} — approving a change: {}", p.name, p.mode_words());
+    if let Some(start) = &p.start {
+        println!("  starting one: {start}");
+    }
+    if let Some(land) = &p.land {
+        println!("  landing one:  {land}");
+    }
+    if p.mode == crate::apps::changes::LandMode::Pr {
+        println!("  on its pull request, changed without you: {}", p.allow_changes.as_deref().unwrap_or("nothing"));
+    }
+    if !followers.is_empty() {
+        println!("  followed by:  {}", followers.iter().map(|r| crate::apps::changes::home_relative(r)).collect::<Vec<_>>().join(", "));
+    }
+}
+
+pub fn config_process(a: ConfigProcessArgs) -> Result<(), OttoError> {
+    let config = crate::config::load()?;
+    let Some(name) = a.name else {
+        let all = config.processes();
+        if a.json {
+            println!("{}", serde_json::to_string_pretty(&all)?);
+            return Ok(());
+        }
+        for (i, p) in all.iter().enumerate() {
+            if i > 0 {
+                println!();
+            }
+            let followers = if p.name.eq_ignore_ascii_case(crate::config::STANDARD_PROCESS) { vec!["every repository not given another".to_string()] } else { config.projects_of(&p.name) };
+            print_process(p, &followers);
+        }
+        return Ok(());
+    };
+    if a.delete {
+        crate::config::delete_process(&name)?;
+        println!("removed process \"{}\"", name.trim());
+        return Ok(());
+    }
+    let changing = a.mode.is_some() || a.merge_when_ready.is_some() || a.start.is_some() || a.land.is_some() || a.allow_changes.is_some();
+    if !changing {
+        let p = config.process(&name)?;
+        if a.json {
+            println!("{}", serde_json::to_string_pretty(&p)?);
+        } else {
+            print_process(&p, &config.projects_of(&p.name));
+        }
+        return Ok(());
+    }
+    let existing = config.process(&name).ok();
+    let mode = a.mode.or(existing.as_ref().map(|p| p.mode)).ok_or_else(|| {
+        OttoError::usage(format!("there is no process \"{}\" yet: say what approving does with --mode push or --mode pr", name.trim()))
+    })?;
+    // A process switched to push stops merging when ready, rather than refusing to save.
+    let merge_when_ready = match (a.merge_when_ready, mode) {
+        (Some(m), _) => m,
+        (None, crate::apps::changes::LandMode::Push) => false,
+        (None, crate::apps::changes::LandMode::Pr) => existing.as_ref().is_some_and(|p| p.merge_when_ready),
+    };
+    let saved = crate::config::save_process(crate::config::Process {
+        name: existing.as_ref().map(|p| p.name.clone()).unwrap_or(name),
+        mode,
+        merge_when_ready,
+        start: a.start.or(existing.as_ref().and_then(|p| p.start.clone())),
+        land: a.land.or(existing.as_ref().and_then(|p| p.land.clone())),
+        allow_changes: a.allow_changes.or(existing.as_ref().and_then(|p| p.allow_changes.clone())),
+    })?;
+    println!("{} process \"{}\"", if existing.is_some() { "changed" } else { "made" }, saved.name);
+    print_process(&saved, &crate::config::load()?.projects_of(&saved.name));
+    Ok(())
+}
+
+pub fn config_project(a: ConfigProjectArgs) -> Result<(), OttoError> {
+    let Some(repo) = a.repo else {
+        let config = crate::config::load()?;
+        if a.json {
+            println!("{}", serde_json::to_string_pretty(&config.projects)?);
+        } else if config.projects.is_empty() {
+            println!("every repository follows \"standard\" — `otto config project <repo> --process <name>` gives one another");
+        } else {
+            for (repo, process) in &config.projects {
+                println!("{}  {process}", crate::apps::changes::home_relative(repo));
+            }
+            println!("every other repository follows \"standard\"");
+        }
+        return Ok(());
+    };
+    let (repo, process) = match &a.process {
+        Some(name) => crate::config::save_project(&repo, Some(name))?,
+        None => {
+            let repo = crate::config::resolve_project(&repo)?;
+            let process = crate::config::process_for(std::path::Path::new(&repo));
+            (repo, process)
+        }
+    };
+    if a.json {
+        println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "repo": repo, "process": process }))?);
+        return Ok(());
+    }
+    if a.process.is_some() {
+        println!("{} follows \"{}\" now: changes already approved land as they were approved", crate::apps::changes::home_relative(&repo), process.name);
+    } else {
+        println!("{}", crate::apps::changes::home_relative(&repo));
+    }
+    print_process(&process, &[]);
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
 // otto cleanup
 // ---------------------------------------------------------------------------
 
