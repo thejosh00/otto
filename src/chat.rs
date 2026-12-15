@@ -39,10 +39,7 @@ use std::path::{Path, PathBuf};
 /// What a chat session is told it is. Embedded, like the wake's harness (`wake::prompt`).
 pub const HARNESS: &str = include_str!("../harness/chat.md");
 
-/// Set, to the run's id, in a chat's environment and nowhere else: what makes `otto state` refuse
-/// a chat's writes. The env guard clears it for a wake (`launcher::UNINHERITED`), so a wake started
-/// from inside a chat — `otto note --now` — writes as any wake does.
-pub const CHAT_ENV: &str = "OTTO_CHAT";
+pub use crate::wake::launcher::CHAT_ENV;
 
 /// Tools a chat is refused whatever its permission mode: the ones that change files. The work is
 /// the wakes' to do.

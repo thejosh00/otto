@@ -16,6 +16,7 @@ mod event;
 mod exec;
 mod fnv;
 mod gate;
+mod handoff;
 mod human;
 mod install;
 mod launchd;

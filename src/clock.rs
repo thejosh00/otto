@@ -551,6 +551,14 @@ pub fn slugify(text: &str, fallback: &str) -> String {
     }
 }
 
+pub fn humanise(n: u64) -> String {
+    match n {
+        n if n < 10_000 => n.to_string(),
+        n if n < 1_000_000 => format!("{}k", (n as f64 / 1_000.0).round() as u64),
+        n => format!("{:.1}M", n as f64 / 1_000_000.0),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     /// Hours read as a person writes them, and only a window that ends after it starts.

@@ -103,6 +103,11 @@ fn sleep_guard() -> Vec<String> {
     }
 }
 
+/// Set, to the run's id, in a chat's environment and nowhere else: what makes `otto state` refuse
+/// a chat's writes. The env guard clears it for a wake (`launcher::UNINHERITED`), so a wake started
+/// from inside a chat — `otto note --now` — writes as any wake does.
+pub const CHAT_ENV: &str = "OTTO_CHAT";
+
 /// What a wake does not inherit from the process that started it, cleared with `env -u` ahead of
 /// every launcher. A wake is started by whoever happens to be there — a terminal, the web page,
 /// poke, a Claude Code session — and should be the same wake whichever it was.

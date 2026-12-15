@@ -46,7 +46,7 @@ pub fn runs_dir() -> PathBuf {
 /// document on stdout (see `wake::transcript`), so the path is part of how a wake is measured.
 ///
 /// Overridable via `$OTTO_CLAUDE_PROJECTS_DIR`, used only by tests, so they never read or write
-/// the real user's transcripts. Same shape as `install::skills_dir`'s override.
+/// the real user's transcripts. Same shape as `skills_dir`'s override.
 pub fn claude_projects_dir() -> PathBuf {
     if let Ok(dir) = std::env::var("OTTO_CLAUDE_PROJECTS_DIR") {
         if !dir.is_empty() {
@@ -417,6 +417,48 @@ pub fn current_exe() -> Result<PathBuf, OttoError> {
         .map_err(|e| OttoError::usage(format!("cannot find the running otto binary: {e}")))?;
     exe.canonicalize()
         .map_err(|e| OttoError::usage(format!("cannot resolve {}: {e}", exe.display())))
+}
+
+/// `$OTTO_HOME/serve`: a `<pid>.port` for each `otto serve` while it runs, written once it listens.
+pub fn serve_ports_dir() -> std::path::PathBuf {
+    otto_home().join("serve")
+}
+
+/// The `PATH` every launchd job of otto's runs under — and so poke, and every check script poke
+/// runs, whoever started the pass.
+pub fn path_env() -> String {
+    let local_bin = home_dir().join(".local").join("bin");
+    format!("/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:{}", local_bin.display())
+}
+
+pub const DEFAULT_PORT: u16 = 7878;
+
+/// `~/.claude/skills`, overridable via `$OTTO_CLAUDE_SKILLS_DIR` — used only by tests, so
+/// they never touch the real user's skill directory.
+pub(crate) fn skills_dir() -> PathBuf {
+    if let Ok(dir) = std::env::var("OTTO_CLAUDE_SKILLS_DIR") {
+        if !dir.is_empty() {
+            return PathBuf::from(dir);
+        }
+    }
+    home_dir().join(".claude").join("skills")
+}
+
+/// Every file a skill invoked by name could be, in the order claude finds them: the user's own
+/// skills, then the working directory's, then a command of that name in either. Empty for a
+/// plugin's skill (`plugin:skill`), which lives wherever its plugin was installed — not otto's to
+/// look for, so not otto's to refuse.
+pub(crate) fn skill_places(name: &str, workdir: Option<&Path>) -> Vec<PathBuf> {
+    if name.contains(':') {
+        return Vec::new();
+    }
+    let user_skills = skills_dir();
+    let user = user_skills.parent().map(Path::to_path_buf).unwrap_or_else(|| user_skills.clone());
+    let project = workdir.map(|w| w.join(".claude"));
+    let mut places = vec![user_skills.join(name).join("SKILL.md")];
+    places.extend(project.iter().map(|p| p.join("skills").join(name).join("SKILL.md")));
+    places.extend(std::iter::once(&user).chain(project.iter()).map(|c| c.join("commands").join(format!("{name}.md"))));
+    places
 }
 
 /// Test-only helpers for pointing `OTTO_HOME` at a scratch directory. Centralized here

@@ -27,7 +27,7 @@ use axum::{Json, Router};
 use serde::Serialize;
 use std::sync::Arc;
 
-pub const DEFAULT_PORT: u16 = 7878;
+pub use crate::paths::DEFAULT_PORT;
 
 #[derive(clap::Args, Debug)]
 pub struct ServeArgs {

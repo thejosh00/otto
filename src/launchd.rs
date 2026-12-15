@@ -35,12 +35,7 @@ fn plist_path() -> PathBuf {
     plist_path_for(LABEL)
 }
 
-/// The `PATH` every launchd job of otto's runs under — and so poke, and every check script poke
-/// runs, whoever started the pass.
-pub fn path_env() -> String {
-    let local_bin = crate::paths::home_dir().join(".local").join("bin");
-    format!("/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:{}", local_bin.display())
-}
+pub use crate::paths::path_env;
 
 /// How launchd should run a job: on a timer, or kept alive for as long as the user is logged in.
 enum Schedule {
@@ -371,10 +366,7 @@ pub fn web_ports() -> Vec<u16> {
     ports
 }
 
-/// `$OTTO_HOME/serve`: a `<pid>.port` for each `otto serve` while it runs, written once it listens.
-pub fn serve_ports_dir() -> std::path::PathBuf {
-    crate::paths::otto_home().join("serve")
-}
+pub use crate::paths::serve_ports_dir;
 
 /// The ports recorded there by a serve still alive. A file whose process is gone is removed.
 fn running_serve_ports(dir: &std::path::Path) -> Vec<u16> {
