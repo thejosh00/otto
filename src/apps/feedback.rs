@@ -494,7 +494,7 @@ fn settle_parent(reports: &mut [Report], parent: Option<u32>) {
 }
 
 /// A wake reports friction with otto itself. Refused when it is empty, long, or one too many for
-/// the wake — `state::commands::feedback` turns every refusal into a notice, never a failure.
+/// the wake — `feedback` (`otto state feedback`, below) turns every refusal into a notice, never a failure.
 pub fn send(run: &str, text: &str) -> Result<Report, OttoError> {
     let text = text.trim();
     if text.is_empty() {
@@ -694,6 +694,54 @@ pub enum FeedbackEvent {
 impl FeedbackEvent {
     /// Every event name this enum writes; a test in `doc_examples` keeps it in step.
     pub const NAMES: &[&str] = &["feedback-sent", "feedback-assigned"];
+}
+
+// `otto state feedback, assign`: the wake's side of this app, moved out of the kernel's `state::commands`.
+
+#[derive(clap::Args, Debug)]
+pub struct FeedbackArgs {
+    /// The run: its number or name (a unique prefix of the name will do)
+    pub id: String,
+    /// In your own words: what got in the way, what you did about it, and what would have helped
+    #[arg(long)]
+    pub body: Option<String>,
+    /// Read it from this file
+    #[arg(long = "body-file")]
+    pub body_file: Option<String>,
+    /// Read it from stdin
+    #[arg(long)]
+    pub stdin: bool,
+}
+
+/// A wake tells otto's maker what got in its way (`send`). Never fails: whatever happens
+/// it says so and exits 0, so a report can never cost the work.
+pub fn feedback(args: FeedbackArgs) -> Result<(), crate::error::OttoError> {
+    let sent = crate::state::read_text_arg(args.body.as_deref(), args.body_file.as_deref(), args.stdin, "body")
+        .and_then(|text| send(&args.id, &text));
+    match sent {
+        Ok(report) => println!("otto: kept as feedback {} — thank you. Nothing to wait for; carry on with the work", report.id),
+        Err(e) => eprintln!("otto: not kept: {} — carry on with the work", e.message),
+    }
+    Ok(())
+}
+
+#[derive(clap::Args, Debug)]
+pub struct AssignArgs {
+    /// The run: its number or name (a unique prefix of the name will do)
+    pub id: String,
+    /// The file saying what to build: what should change, and how you'd know it had
+    #[arg(long)]
+    pub file: String,
+}
+
+/// The run a person named as the driver files work for the run building otto (`assign`, above).
+/// Unlike `feedback`, every refusal is a real failure: this is the run's work, not a side channel.
+pub fn assign_command(args: AssignArgs) -> Result<(), crate::error::OttoError> {
+    let text = crate::state::read_text_arg(None, Some(&args.file), false, "file")?;
+    let caller = std::env::var("OTTO_RUN_ID").ok();
+    let report = assign(&args.id, caller.as_deref(), &text)?;
+    println!("filed as report {}, marked as from {}", report.id, crate::paths::label_of(&report.run));
+    Ok(())
 }
 
 #[cfg(test)]

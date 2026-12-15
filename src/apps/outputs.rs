@@ -920,6 +920,169 @@ impl OutputsEvent {
     pub const NAMES: &[&str] = &["output-published", "output-state", "stages-set", "status-not-updated"];
 }
 
+// `otto state publish, stages, output-state`: the wake's side of this app, moved out of the kernel's `state::commands`.
+
+#[derive(clap::Args, Debug)]
+pub struct PublishArgs {
+    /// The run: its number or name (a unique prefix of the name will do)
+    pub id: String,
+    /// What it is, for good: a new key is a new output (a report a day: `2026-10-16-refund-policy-qa`);
+    /// the same key again is the next version of it (`design`)
+    #[arg(long, required_unless_present = "status")]
+    pub key: Option<String>,
+    /// It is the run's status: where the work stands, for the person, pinned to the run's page. The
+    /// same as `--key status`; every publish is its next version
+    #[arg(long, conflicts_with_all = ["key", "link", "stage", "about", "draft", "draft_file", "state"])]
+    pub status: bool,
+    /// What it is in a few words, for a list: "refund-policy-qa: a stale index, not the model"
+    #[arg(long, required = true)]
+    pub title: String,
+    /// The text of this version — a path, or one relative to the run directory (artifacts/design.md)
+    #[arg(long, value_name = "PATH")]
+    pub file: Option<String>,
+    /// Read the text from stdin
+    #[arg(long)]
+    pub stdin: bool,
+    /// Or where the work lives, for work kept elsewhere: a ticket, a PR, a page
+    #[arg(long, value_name = "URL")]
+    pub link: Option<String>,
+    /// Which of the run's declared stages it belongs to (`otto state stages`)
+    #[arg(long)]
+    pub stage: Option<String>,
+    /// What it responds to, usually a link: the thread a question was asked in, the ticket
+    #[arg(long)]
+    pub about: Option<String>,
+    /// Text for the person to send on, verbatim — a reply to the question it is about
+    #[arg(long, conflicts_with = "draft_file")]
+    pub draft: Option<String>,
+    /// Read the draft from this file
+    #[arg(long = "draft-file", value_name = "PATH")]
+    pub draft_file: Option<String>,
+    /// A summary of the file, for a document over a page (500 words): the page opens on it, with
+    /// the whole a click away. The same file again with a summary adds it to that version
+    #[arg(long = "summary-file", value_name = "PATH")]
+    pub summary_file: Option<String>,
+    /// Whether it waits on the person; an output with a draft waits until they deal with it
+    #[arg(long, value_enum)]
+    pub state: Option<OutputState>,
+}
+
+/// A wake keeps something it made where the person can find it again: the run's page lists it
+/// under "Its work", every version of it.
+pub fn publish_command(args: PublishArgs) -> Result<(), crate::error::OttoError> {
+    let id = crate::paths::resolve_run_id(&args.id)?;
+    // A wake runs in its working directory, and its artifacts are in the run directory: either is
+    // where a relative path can mean.
+    let read_text = |file: &str| -> Result<String, crate::error::OttoError> {
+        let given = std::path::Path::new(file);
+        let run_dir = crate::paths::run_dir(&id)?;
+        let found = if given.is_file() { given.to_path_buf() } else { run_dir.join(given) };
+        // Shown to the person, so a link is followed, and only to somewhere the run already has.
+        let linked = found.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink())
+            || crate::state::links::link_in_run_dir(&found).is_some();
+        if linked && !crate::state::links::in_reach(&run_dir, &crate::state::read_state(&run_dir)?, &found) {
+            return Err(crate::error::OttoError::usage(format!(
+                "cannot publish {file}: it is a link that leads outside the run directory, the run's workdir and the \
+                 repos it may write — copy the file in instead"
+            )));
+        }
+        let bytes = std::fs::read(&found).map_err(|e| crate::error::OttoError::usage(format!("cannot read {file}: {e}")))?;
+        String::from_utf8(bytes)
+            .map_err(|_| crate::error::OttoError::usage(format!("{file} is not text — publish text a person reads, or --link to where the file lives")))
+    };
+    let text = match (&args.file, args.stdin) {
+        (Some(_), true) => return Err(crate::error::OttoError::usage("give --file or --stdin, not both")),
+        (Some(file), false) => {
+            let ext = std::path::Path::new(file).extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+            Some((read_text(file)?, ext))
+        }
+        (None, true) => {
+            let mut buf = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut buf)?;
+            Some((buf, "md".to_string()))
+        }
+        (None, false) => None,
+    };
+    let draft = match (&args.draft, &args.draft_file) {
+        (Some(text), _) => Some(text.clone()),
+        (None, Some(path)) => {
+            Some(std::fs::read_to_string(path).map_err(|e| crate::error::OttoError::usage(format!("cannot read {path}: {e}")))?)
+        }
+        (None, None) => None,
+    };
+    let summary = args.summary_file.as_deref().map(read_text).transpose()?;
+    let out = publish(
+        &id,
+        &Publish {
+            key: if args.status { STATUS_KEY } else { args.key.as_deref().unwrap_or_default() },
+            title: &args.title,
+            text: text.as_ref().map(|(t, e)| (t.as_str(), e.as_str())),
+            link: args.link.as_deref(),
+            stage: args.stage.as_deref(),
+            about: args.about.as_deref(),
+            draft: draft.as_deref(),
+            summary: summary.as_deref(),
+            state: args.state,
+        },
+    )?;
+    if out.summary_added {
+        let what = if out.summary_replaced { "summary replaced with this one" } else { "summary added" };
+        println!("{}@{}: {what} — the text is the same, so no new version", out.key, out.version);
+    } else if out.unchanged {
+        println!("{}@{} unchanged — the same as its latest version, so no new one", out.key, out.version);
+    } else {
+        println!("{}@{}", out.key, out.version);
+    }
+    match (out.words, &out.summary) {
+        (Some(words), None) if words > PAGE_WORDS => println!(
+            "It is {words} words, over a page, and has no summary: write one a person can read in a minute, and publish \
+             the same file again with --summary-file. The page opens on the summary."
+        ),
+        _ => {}
+    }
+    Ok(())
+}
+
+#[derive(clap::Args, Debug)]
+pub struct StagesArgs {
+    /// The run: its number or name (a unique prefix of the name will do)
+    pub id: String,
+    /// The steps the work moves through, in order: Research Design Plan
+    #[arg(required = true, num_args = 1..)]
+    pub stages: Vec<String>,
+}
+
+/// Declare the stages a run's work moves through; its page shows them as a track.
+pub fn stages(args: StagesArgs) -> Result<(), crate::error::OttoError> {
+    let id = crate::paths::resolve_run_id(&args.id)?;
+    let stages = set_stages(&id, &args.stages)?;
+    println!("{}", stages.join(" → "));
+    Ok(())
+}
+
+#[derive(clap::Args, Debug)]
+pub struct OutputStateArgs {
+    /// The run: its number or name (a unique prefix of the name will do)
+    pub id: String,
+    /// The output's key
+    pub key: String,
+    /// waiting, done, or dropped (not needed any more)
+    #[arg(value_enum)]
+    pub state: OutputState,
+    /// Why, in a few words: "Sam answered it in the thread"
+    #[arg(long)]
+    pub note: Option<String>,
+}
+
+/// A wake says an output no longer waits on the person — someone else answered the question its
+/// draft was for — or waits again.
+pub fn output_state(args: OutputStateArgs) -> Result<(), crate::error::OttoError> {
+    let id = crate::paths::resolve_run_id(&args.id)?;
+    let out = set_state(&id, &args.key, args.state, args.note.as_deref(), "wake")?;
+    println!("{} {}", out.key, args.state.as_str());
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -421,6 +421,68 @@ impl MessagesEvent {
     pub const NAMES: &[&str] = &["message-sent", "message-done"];
 }
 
+// `otto state message`: the wake's side of this app, moved out of the kernel's `state::commands`.
+
+#[derive(clap::Args, Debug)]
+pub struct MessageArgs {
+    /// The run: its number or name (a unique prefix of the name will do)
+    pub id: String,
+    /// What it is: a report to read, a draft for the person to send on, or an update worth knowing
+    #[arg(long, value_enum, required = true)]
+    pub kind: crate::state::MessageKind,
+    /// What it is in a few words, for a list: "Why refund-policy-qa fails"
+    #[arg(long, required = true)]
+    pub title: String,
+    /// The body, inline: written for a person reading it cold
+    #[arg(long)]
+    pub body: Option<String>,
+    /// Read the body from this file
+    #[arg(long = "body-file")]
+    pub body_file: Option<String>,
+    /// Read the body from stdin
+    #[arg(long)]
+    pub stdin: bool,
+    /// Text for the person to send on to someone else, verbatim — kept apart so it can be copied whole
+    #[arg(long, conflicts_with = "draft_file")]
+    pub draft: Option<String>,
+    /// Read the draft from this file
+    #[arg(long = "draft-file")]
+    pub draft_file: Option<String>,
+    /// A file in the run directory the message points at, relative to it (repeatable)
+    #[arg(long = "attach", value_name = "PATH")]
+    pub attach: Vec<String>,
+    /// The output the message is about — its key, or key@version: the inbox shows it as a card that
+    /// opens it, so the message can be the short news and the output the work
+    #[arg(long, value_name = "KEY")]
+    pub output: Option<String>,
+}
+
+/// A wake sends the person something: the result it was asked for, a draft for them to send, news.
+pub fn message(args: MessageArgs) -> Result<(), crate::error::OttoError> {
+    let body = crate::state::read_text_arg(args.body.as_deref(), args.body_file.as_deref(), args.stdin, "body")?;
+    let draft = match (&args.draft, &args.draft_file) {
+        (Some(text), _) => Some(text.clone()),
+        (None, Some(path)) => {
+            Some(std::fs::read_to_string(path).map_err(|e| crate::error::OttoError::usage(format!("cannot read {path}: {e}")))?)
+        }
+        (None, None) => None,
+    };
+    let id = crate::paths::resolve_run_id(&args.id)?;
+    let open = send(
+        &id,
+        &Outgoing {
+            kind: args.kind,
+            title: &args.title,
+            body: &body,
+            draft: draft.as_deref(),
+            attachments: &args.attach,
+            output: args.output.as_deref(),
+        },
+    )?;
+    println!("{}", open.file);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

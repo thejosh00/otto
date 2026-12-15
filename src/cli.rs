@@ -1,10 +1,12 @@
 use clap::{Parser, Subcommand};
 
 use crate::state::authorize::{AuthorizeArgs, CheckAuthorizedArgs};
+use crate::apps::feedback::{AssignArgs, FeedbackArgs};
+use crate::apps::messages::MessageArgs;
+use crate::apps::outputs::{OutputStateArgs, PublishArgs, StagesArgs};
 use crate::state::commands::{
-    AssignArgs,
-    ArmTimerArgs, CloseGateArgs, FeedbackArgs, SetCheckArgs, GetArgs, HandoffArgs, InitArgs, ListArgs, LogArgs, MessageArgs,
-    OpenGateArgs, OutputStateArgs, PublishArgs, RecordFactArgs, SetDoneConditionArgs, SetPhaseArgs, SetStatusArgs, StagesArgs, TailArgs,
+    ArmTimerArgs, CloseGateArgs, SetCheckArgs, GetArgs, HandoffArgs, InitArgs, ListArgs, LogArgs,
+    OpenGateArgs, RecordFactArgs, SetDoneConditionArgs, SetPhaseArgs, SetStatusArgs, TailArgs,
     GuideArgs, TickArgs, VerifyArgs,
 };
 use crate::state::locks::{LockArgs, LocksArgs, UnlockArgs};
