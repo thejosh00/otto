@@ -29,13 +29,13 @@ pub fn all_modules() -> BTreeSet<&'static str> {
 /// - first wake (no `wake-started` in the journal yet): every module;
 /// - a done claim waiting (`run.json` `doneClaim`): `checking-done`;
 /// - wraps a skill: `skill-files`;
-/// - `launcher.repos` non-empty, or ever `change-submitted` / `lock-acquired`: `changes`;
 /// - a check now (`run.json` `check`), or ever `check-set` — which `arm-timer --check` journals
 ///   too (by `wake`), so it also covers "armed a timer with one": `check-scripts`;
 /// - `artifacts/todo.md` exists: `todo`;
 /// - any module whose `guide-read` events name two or more distinct wakes;
-/// - whatever each registered app asks for (`App::modules`), e.g. the outputs app's `outputs` and
-///   the messages app's `messages`.
+/// - whatever each registered app asks for (`App::modules`), e.g. the changes app's `changes`
+///   (`launcher.repos` non-empty, or ever `change-submitted` / `lock-acquired`), the outputs app's
+///   `outputs` and the messages app's `messages`.
 pub fn select_modules(state: &RunState, seen: &Seen) -> BTreeSet<&'static str> {
     select_modules_with(crate::apps::APPS, state, seen)
 }
@@ -52,9 +52,6 @@ pub fn select_modules_with(apps: &[&dyn crate::app::App], state: &RunState, seen
     }
     if state.wraps.kind == WrapKind::Skill {
         out.insert("skill-files");
-    }
-    if !state.launcher.repos.is_empty() || ever(&["change-submitted", "lock-acquired"]) {
-        out.insert("changes");
     }
     if state.check.is_some() || ever(&["check-set"]) {
         out.insert("check-scripts");
@@ -151,7 +148,7 @@ mod tests {
     }
 
     /// With no apps registered, a run with history gets the kernel's own modules; the registry's
-    /// apps (the outputs app's `outputs`, the messages app's `messages`) and any other app's
+    /// apps (the changes app's `changes`, the outputs app's `outputs`, the messages app's `messages`) and any other app's
     /// modules are added to them.
     #[test]
     fn no_apps_choose_the_kernels_modules_and_an_app_adds_its_own() {
@@ -161,7 +158,7 @@ mod tests {
         journal.push(json!({"event": "output-published"}));
         let seen = Seen { journal: &journal, todo: true };
         let none = select_modules_with(&[], &state, &seen);
-        assert_eq!(none.iter().copied().collect::<Vec<_>>(), ["changes", "todo"]);
+        assert_eq!(none.iter().copied().collect::<Vec<_>>(), ["todo"]);
         let registry = select_modules(&state, &seen);
         assert_eq!(registry.iter().copied().collect::<Vec<_>>(), ["changes", "messages", "outputs", "todo"]);
         let stub = select_modules_with(&[&crate::app::tests::Stub], &state, &seen);

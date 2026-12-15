@@ -726,6 +726,11 @@ impl Default for PokeArgs {
     }
 }
 
+/// Every app's `poke_pass`, as lines of poke's report.
+fn app_passes(apps: &[&dyn crate::app::App]) -> Vec<String> {
+    apps.iter().flat_map(|app| app.poke_pass()).map(|line| format!("otto poke: {line}")).collect()
+}
+
 /// One pass: start the wakes that are due and clean up after the ones that are over. Shared by
 /// `otto poke` (launchd, or by hand) and the web page's "poke now".
 pub fn poke_pass(args: &PokeArgs) -> PokeReport {
@@ -774,13 +779,10 @@ pub fn poke_pass(args: &PokeArgs) -> PokeReport {
         report.lines.extend(crate::logs::gap_note(crate::clock::Timestamp::now()));
     }
 
-    // The backstop for the landing step: the lander asked for something to be landed and the
-    // wake's parent never got to it (it was killed). Before the runs are read, so the lander it
-    // wakes is seen by this pass.
+    // Each app's part of the pass (the changes app's backstop for the landing step, say). Before
+    // the runs are read, so a run it wakes is seen by this pass.
     if !args.dry_run {
-        for line in crate::apps::changes::landing::backstop() {
-            report.lines.push(format!("otto poke: {line}"));
-        }
+        report.lines.extend(app_passes(crate::apps::APPS));
     }
     // Live tests a wake asked for: started detached, settled if they died. Never waited on.
     if !args.dry_run {
@@ -855,6 +857,13 @@ mod tests {
 
     fn now() -> OffsetDateTime {
         datetime!(2026-09-12 12:00:00 UTC)
+    }
+
+    /// A registered app's pass says its lines in poke's report; with no apps, nothing is said.
+    #[test]
+    fn an_app_s_poke_pass_is_reported() {
+        assert!(app_passes(&[]).is_empty());
+        assert_eq!(app_passes(&[&crate::app::tests::Stub]), ["otto poke: the stub's pass"]);
     }
 
     fn at(dt: OffsetDateTime) -> Timestamp {

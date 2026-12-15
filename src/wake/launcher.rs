@@ -230,6 +230,11 @@ pub fn chat_argv(state: &RunState, launcher: &LauncherDef, prompt: &str, session
     argv
 }
 
+/// Every app's `grants` for a wake of `state`, in registry order.
+fn app_grants(apps: &[&dyn crate::app::App], state: &RunState) -> Vec<String> {
+    apps.iter().flat_map(|app| app.grants(state)).collect()
+}
+
 /// Everything up to claude's own flags, a wake's and a chat's alike: the env guard, then `env`
 /// (`NAME=value`, set after the guard has cleared), the launcher with its grants, the prompt, and
 /// the directories claude is told about.
@@ -246,7 +251,7 @@ fn launch(state: &RunState, launcher: &LauncherDef, env: &[String], prompt: &str
         dirs.push(workdir.display().to_string());
     }
     dirs.extend(state.launcher.repos.iter().cloned());
-    dirs.extend(crate::apps::changes::agents::grants(state));
+    dirs.extend(app_grants(crate::apps::APPS, state));
     let mut seen = std::collections::HashSet::new();
     dirs.retain(|d| seen.insert(d.clone()));
 
@@ -278,6 +283,14 @@ fn launch(state: &RunState, launcher: &LauncherDef, env: &[String], prompt: &str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A registered app's grants are added; with no apps, none are.
+    #[test]
+    fn an_app_s_grants_are_added() {
+        let state = state();
+        assert!(app_grants(&[], &state).is_empty());
+        assert_eq!(app_grants(&[&crate::app::tests::Stub], &state), ["/stub/grant"]);
+    }
 
     /// With its working directory recorded, so nothing here reads the real config's default.
     fn state() -> RunState {

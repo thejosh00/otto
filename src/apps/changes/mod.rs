@@ -38,6 +38,62 @@ use crate::state::{NoteAbout, NoteAboutKind, NoteFrom, RunState};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+/// The changes app: what it gives the kernel (`crate::app::App`).
+pub struct Changes;
+
+impl crate::app::App for Changes {
+    fn name(&self) -> &'static str {
+        "changes"
+    }
+
+    /// `changes` when the run has repos, or ever submitted a change or took a repo lock.
+    fn modules(&self, state: &RunState, seen: &crate::wake::select::Seen) -> Vec<&'static str> {
+        let ever = seen.journal.iter().any(|v| matches!(v.get("event").and_then(serde_json::Value::as_str), Some("change-submitted" | "lock-acquired")));
+        if !state.launcher.repos.is_empty() || ever { vec!["changes"] } else { Vec::new() }
+    }
+
+    fn notices(&self, run_dir: &Path, _state: &RunState) -> Vec<crate::notify::Notice> {
+        notices_of(run_dir)
+    }
+
+    /// The backstop for the landing step: the lander asked for something to be landed and the
+    /// wake's parent never got to it (it was killed).
+    fn poke_pass(&self) -> Vec<String> {
+        landing::backstop()
+    }
+
+    fn grants(&self, state: &RunState) -> Vec<String> {
+        agents::grants(state)
+    }
+}
+
+/// A notice for each change of the run waiting on the person's review, one per version: a change
+/// sent back and handed back again is new to review. Kept apart from `due`, which reads only
+/// `run.json`: changes are in their own index.
+pub fn notices_of(run_dir: &std::path::Path) -> Vec<crate::notify::Notice> {
+    let now = crate::clock::now();
+    let mut notices = Vec::new();
+    for c in index_or_empty(run_dir).changes {
+        let title = crate::exec::truncate(&c.title, crate::notify::DETAIL_MAX_CHARS);
+        if c.whose_move() == Move::You {
+            let (what, message) = if c.replies.iter().any(|r| r.state == ReplyState::Draft) {
+                ("reply", format!("A reply to post: {title}"))
+            } else {
+                match c.state {
+                    ChangeState::ReadyToMerge => ("merge", format!("Ready to merge: {title}")),
+                    ChangeState::NeedsYou => ("ask", format!("Asks you about {title}")),
+                    _ => ("review", format!("Code to review: {title}")),
+                }
+            };
+            notices.push(crate::notify::Notice { key: format!("{}{}@v{}:{what}", crate::notify::CHANGE_KEY, c.n, c.latest().k), message: format!("{message}. otto changes") });
+        }
+        if let Some(why) = stuck(&c, now) {
+            notices.push(crate::notify::Notice { key: format!("{}{}:stuck:{}", crate::notify::CHANGE_KEY, c.n, c.state_at), message: format!("Stuck: {title} — {why}. otto changes") });
+        }
+    }
+    notices
+}
+
 pub const CHANGES_DIR: &str = "changes";
 pub const INDEX_FILE: &str = "changes/index.json";
 /// A change's title is a line in a list.
@@ -4696,7 +4752,7 @@ pub(crate) mod tests {
         let repo = repo();
         submit("c-n", &submit_fix(&repo, "Shout")).unwrap();
         let dir = crate::paths::run_dir("c-n").unwrap();
-        let keys = |d: &Path| crate::notify::change_notices(d).into_iter().map(|n| n.key).collect::<Vec<_>>();
+        let keys = |d: &Path| notices_of(d).into_iter().map(|n| n.key).collect::<Vec<_>>();
         assert_eq!(keys(&dir), vec!["change:1@v1:review"]);
         revise(&r("c-n", 1), "louder").unwrap();
         assert!(keys(&dir).is_empty(), "its author's move, not the person's");

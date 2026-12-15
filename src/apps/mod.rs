@@ -12,7 +12,8 @@ pub mod inbox;
 pub mod messages;
 pub mod outputs;
 
-pub static APPS: &[&dyn App] = &[&feedback::Feedback, &outputs::Outputs, &messages::Messages];
+/// The changes app comes first: its notices were said before every other app's, and still are.
+pub static APPS: &[&dyn App] = &[&changes::Changes, &feedback::Feedback, &outputs::Outputs, &messages::Messages];
 
 /// Every event an app writes to a run's journal. Each app owns its enum, beside its code; the
 /// kernel's `event::Event` carries this as its last, untagged variant, so an app's lines keep

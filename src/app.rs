@@ -8,6 +8,8 @@
 //! - what must finish before a claim of done holds (`state::commands::set_status`);
 //! - what to notify the person about (`notify::pass`);
 //! - what to do when a wake completes (the `Complete` arm in `wake`);
+//! - what to do on each of poke's passes (`poke::poke_pass`);
+//! - which directories a wake's sandbox is granted beyond the run's own (`wake::launcher`);
 //! - what a gate's `--about` names, and what to do when such a gate is answered
 //!   (`state::ops::resolve_about`, `state::ops::gate_answered`).
 //!
@@ -63,6 +65,19 @@ pub trait App: Sync {
     /// Called when `gate`, which was about something (`gate.about`), is answered with `answer` at
     /// `at`, inside the run's state transaction. Best effort: nothing here can stop the answer.
     fn gate_answered(&self, _run_dir: &Path, _gate: &Gate, _answer: &str, _at: Timestamp) {}
+
+    /// Called on each of poke's passes that isn't a dry run, holding poke's lock, before the runs
+    /// are read, so a run it wakes is seen by the same pass. Returns lines for poke's report; the
+    /// kernel prefixes each with `otto poke: `.
+    fn poke_pass(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// Directories a wake of this run is granted besides the run's own, its working directory and
+    /// its repos.
+    fn grants(&self, _state: &RunState) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 #[cfg(test)]
@@ -105,11 +120,17 @@ pub(crate) mod tests {
         fn gate_answered(&self, run_dir: &Path, _gate: &Gate, answer: &str, _at: Timestamp) {
             let _ = std::fs::write(run_dir.join("stub-answer"), answer);
         }
+        fn poke_pass(&self) -> Vec<String> {
+            vec!["the stub's pass".to_string()]
+        }
+        fn grants(&self, _state: &RunState) -> Vec<String> {
+            vec!["/stub/grant".to_string()]
+        }
     }
 
     #[test]
     fn the_registry_holds_its_apps() {
         let names: Vec<&str> = crate::apps::APPS.iter().map(|a| a.name()).collect();
-        assert_eq!(names, ["feedback", "outputs", "messages"]);
+        assert_eq!(names, ["changes", "feedback", "outputs", "messages"]);
     }
 }

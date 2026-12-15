@@ -118,36 +118,8 @@ pub fn due(state: &RunState, now: OffsetDateTime, elapsed_hours: f64, short: &st
     notices
 }
 
-/// A notice for each change of the run waiting on the person's review, one per version: a change
-/// sent back and handed back again is new to review. Kept apart from `due`, which reads only
-/// `run.json`: changes are in their own index.
-pub fn change_notices(run_dir: &std::path::Path) -> Vec<Notice> {
-    use crate::apps::changes::{ChangeState, Move, ReplyState};
-    let now = crate::clock::now();
-    let mut notices = Vec::new();
-    for c in crate::apps::changes::index_or_empty(run_dir).changes {
-        let title = crate::exec::truncate(&c.title, DETAIL_MAX_CHARS);
-        if c.whose_move() == Move::You {
-            let (what, message) = if c.replies.iter().any(|r| r.state == ReplyState::Draft) {
-                ("reply", format!("A reply to post: {title}"))
-            } else {
-                match c.state {
-                    ChangeState::ReadyToMerge => ("merge", format!("Ready to merge: {title}")),
-                    ChangeState::NeedsYou => ("ask", format!("Asks you about {title}")),
-                    _ => ("review", format!("Code to review: {title}")),
-                }
-            };
-            notices.push(Notice { key: format!("{CHANGE_KEY}{}@v{}:{what}", c.n, c.latest().k), message: format!("{message}. otto changes") });
-        }
-        if let Some(why) = crate::apps::changes::stuck(&c, now) {
-            notices.push(Notice { key: format!("{CHANGE_KEY}{}:stuck:{}", c.n, c.state_at), message: format!("Stuck: {title} — {why}. otto changes") });
-        }
-    }
-    notices
-}
-
-/// Notices about changes start with this, so a pass can say several as one.
-const CHANGE_KEY: &str = "change:";
+/// Notices about changes (the changes app's `notices`) start with this, so a pass can say several as one.
+pub(crate) const CHANGE_KEY: &str = "change:";
 
 /// Which of `due` are new, and what `notified` should become: the keys still due, plus the new
 /// ones stamped `now`. `None` when nothing changes, so a quiet pass writes nothing.
@@ -199,7 +171,6 @@ fn pass_with(apps: &[&dyn crate::app::App], runs: &[RunEntry], now: OffsetDateTi
         // rewrites no `run.json`.
         let dir = crate::paths::run_dir(&snapshot.id).ok();
         let mut notices = due(snapshot, now, crate::wake::elapsed_hours(snapshot), &short);
-        notices.extend(dir.as_deref().map(change_notices).unwrap_or_default());
         notices.extend(dir.as_deref().map(|d| app_notices(apps, d, snapshot)).unwrap_or_default());
         if reconcile(&snapshot.notified, &notices, stamp).is_none() {
             continue;
@@ -215,7 +186,6 @@ fn pass_with(apps: &[&dyn crate::app::App], runs: &[RunEntry], now: OffsetDateTi
         let title = format!("otto · {}", snapshot.label());
         let sent = crate::state::transaction(&snapshot.id, |path, state| {
             let mut notices = due(state, now, crate::wake::elapsed_hours(state), &short);
-            notices.extend(change_notices(path));
             notices.extend(app_notices(apps, path, state));
             let Some((fresh, next)) = reconcile(&state.notified, &notices, stamp) else {
                 return Ok(Vec::new());
