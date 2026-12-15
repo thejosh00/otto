@@ -782,7 +782,7 @@ pub fn poke_pass(args: &PokeArgs) -> PokeReport {
     // Each app's part of the pass (the changes app's backstop for the landing step, say). Before
     // the runs are read, so a run it wakes is seen by this pass.
     if !args.dry_run {
-        report.lines.extend(app_passes(crate::apps::APPS));
+        report.lines.extend(app_passes(crate::app::registered()));
     }
     // Live tests a wake asked for: started detached, settled if they died. Never waited on.
     if !args.dry_run {

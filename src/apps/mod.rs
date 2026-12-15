@@ -15,6 +15,12 @@ pub mod outputs;
 /// The changes app comes first: its notices were said before every other app's, and still are.
 pub static APPS: &[&dyn App] = &[&changes::Changes, &feedback::Feedback, &outputs::Outputs, &messages::Messages];
 
+/// Registers `APPS` for a unit test that runs kernel code relying on the registry. Idempotent.
+#[cfg(test)]
+pub fn register_for_tests() {
+    crate::app::register(APPS);
+}
+
 /// Every event an app writes to a run's journal. Each app owns its enum, beside its code; the
 /// kernel's `event::Event` carries this as its last, untagged variant, so an app's lines keep
 /// their own `"event"` tag and read and write exactly as they always have.
@@ -60,4 +66,13 @@ into_event! {
     Messages(messages::MessagesEvent),
     Changes(crate::apps::changes::ChangesEvent),
     Chat(crate::chat::ChatEvent),
+}
+
+#[cfg(test)]
+mod registry_tests {
+    #[test]
+    fn the_registry_holds_its_apps() {
+        let names: Vec<&str> = super::APPS.iter().map(|a| a.name()).collect();
+        assert_eq!(names, ["changes", "feedback", "outputs", "messages"]);
+    }
 }

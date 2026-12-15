@@ -141,7 +141,7 @@ fn reconcile(
 /// for poke's report. A failed send is reported but still counts as sent — retrying a broken
 /// `osascript` every five minutes would only fill the journal.
 pub fn pass(runs: &[RunEntry], now: OffsetDateTime, exec: &mut dyn Exec, dry_run: bool) -> Vec<String> {
-    pass_with(crate::apps::APPS, runs, now, exec, dry_run, switched_off(std::env::var(SWITCH_ENV).ok().as_deref()))
+    pass_with(crate::app::registered(), runs, now, exec, dry_run, switched_off(std::env::var(SWITCH_ENV).ok().as_deref()))
 }
 
 /// Whether `OTTO_NOTIFY` says not to send.
@@ -466,6 +466,7 @@ mod tests {
     /// and not by the kernel alone.
     #[test]
     fn an_open_message_is_notified_through_the_registry_even_when_the_run_is_done() {
+        crate::apps::register_for_tests();
         let _home = TempHome::new();
         crate::state::commands::test_init("n-msg", "a goal").unwrap();
         crate::state::transaction("n-msg", |_p, s| {
@@ -484,10 +485,10 @@ mod tests {
         let mut exec = FakeExec::new();
         assert!(keys(&crate::state::read_run("n-msg").unwrap()).is_empty(), "the kernel's own rules say nothing of messages");
         assert!(pass_with(&[], &runs, now(), &mut exec, true, true).is_empty());
-        let lines = pass_with(crate::apps::APPS, &runs, now(), &mut exec, true, true);
+        let lines = pass_with(crate::app::registered(), &runs, now(), &mut exec, true, true);
         assert_eq!(lines.len(), 1, "{lines:?}");
         assert!(lines[0].ends_with("Report: Why eval 7 fails. otto inbox"), "{}", lines[0]);
-        pass_with(crate::apps::APPS, &runs, now(), &mut exec, false, true);
+        pass_with(crate::app::registered(), &runs, now(), &mut exec, false, true);
         assert!(crate::state::read_run("n-msg").unwrap().notified.contains_key("message:001"));
     }
 

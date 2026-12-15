@@ -256,7 +256,7 @@ fn launch(state: &RunState, launcher: &LauncherDef, env: &[String], prompt: &str
         dirs.push(workdir.display().to_string());
     }
     dirs.extend(state.launcher.repos.iter().cloned());
-    dirs.extend(app_grants(crate::apps::APPS, state));
+    dirs.extend(app_grants(crate::app::registered(), state));
     let mut seen = std::collections::HashSet::new();
     dirs.retain(|d| seen.insert(d.clone()));
 
@@ -354,6 +354,7 @@ mod tests {
 
     #[test]
     fn an_auto_run_is_given_its_selection_and_an_all_run_the_whole_harness() {
+        crate::apps::register_for_tests();
         let _h = crate::paths::test_support::TempHome::new();
         crate::state::commands::test_init("hsel", "a goal").unwrap();
         let dir = crate::paths::run_dir("hsel").unwrap();

@@ -1040,6 +1040,7 @@ mod tests {
 
     #[test]
     fn a_question_about_a_version_keeps_its_answer_there() {
+        crate::apps::register_for_tests();
         let _h = TempHome::new();
         test_init("o-rev", "a goal").unwrap();
         publish("o-rev", &doc("design", "Design", "v1 text")).unwrap();

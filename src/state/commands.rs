@@ -685,7 +685,7 @@ pub struct SetStatusArgs {
 }
 
 pub fn set_status(args: SetStatusArgs) -> Result<(), OttoError> {
-    set_status_with(crate::apps::APPS, args)
+    set_status_with(crate::app::registered(), args)
 }
 
 /// `set_status`, with the apps whose done blockers join a claim given rather than the registry's.

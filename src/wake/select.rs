@@ -37,7 +37,7 @@ pub fn all_modules() -> BTreeSet<&'static str> {
 ///   (`launcher.repos` non-empty, or ever `change-submitted` / `lock-acquired`), the outputs app's
 ///   `outputs` and the messages app's `messages`.
 pub fn select_modules(state: &RunState, seen: &Seen) -> BTreeSet<&'static str> {
-    select_modules_with(crate::apps::APPS, state, seen)
+    select_modules_with(crate::app::registered(), state, seen)
 }
 
 /// `select_modules`, with the apps whose modules are added given rather than the registry's.
@@ -152,6 +152,7 @@ mod tests {
     /// modules are added to them.
     #[test]
     fn no_apps_choose_the_kernels_modules_and_an_app_adds_its_own() {
+        crate::apps::register_for_tests();
         let mut state = state();
         state.launcher.repos = vec!["repo".into()];
         let mut journal = with(json!({"event": "message-sent"}));
@@ -200,6 +201,7 @@ mod tests {
 
     #[test]
     fn repos_a_submitted_change_or_a_lock_give_changes() {
+        crate::apps::register_for_tests();
         let mut s = state();
         s.launcher.repos = vec!["/r".into()];
         assert_eq!(pick(&s, &woke(), false), vec!["changes"]);
@@ -218,18 +220,21 @@ mod tests {
 
     #[test]
     fn a_status_alone_gives_outputs() {
+        crate::apps::register_for_tests();
         let published = json!({"event": "output-published", "output": crate::apps::outputs::STATUS_KEY});
         assert_eq!(pick(&state(), &with(published), false), vec!["outputs"]);
     }
 
     #[test]
     fn an_output_or_stages_give_outputs() {
+        crate::apps::register_for_tests();
         assert_eq!(pick(&state(), &with(json!({"event": "output-published"})), false), vec!["outputs"]);
         assert_eq!(pick(&state(), &with(json!({"event": "stages-set"})), false), vec!["outputs"]);
     }
 
     #[test]
     fn a_message_sent_gives_messages() {
+        crate::apps::register_for_tests();
         assert_eq!(pick(&state(), &with(json!({"event": "message-sent"})), false), vec!["messages"]);
     }
 

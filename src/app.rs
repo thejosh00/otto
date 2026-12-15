@@ -80,6 +80,19 @@ pub trait App: Sync {
     }
 }
 
+static REGISTRY: std::sync::OnceLock<&'static [&'static dyn App]> = std::sync::OnceLock::new();
+
+/// Registers the apps this binary is built with. The first registration wins; later ones are
+/// ignored, so registering the same apps again is harmless.
+pub fn register(apps: &'static [&'static dyn App]) {
+    let _ = REGISTRY.set(apps);
+}
+
+/// The registered apps, in registration order: none until `register` is called.
+pub fn registered() -> &'static [&'static dyn App] {
+    REGISTRY.get().copied().unwrap_or(&[])
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -126,11 +139,5 @@ pub(crate) mod tests {
         fn grants(&self, _state: &RunState) -> Vec<String> {
             vec!["/stub/grant".to_string()]
         }
-    }
-
-    #[test]
-    fn the_registry_holds_its_apps() {
-        let names: Vec<&str> = crate::apps::APPS.iter().map(|a| a.name()).collect();
-        assert_eq!(names, ["changes", "feedback", "outputs", "messages"]);
     }
 }

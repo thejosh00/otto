@@ -26,7 +26,7 @@ const READ_LIMIT: u64 = 1 << 20;
 /// is compared with one an older build wrote).
 #[allow(dead_code)] // the wake takes its mark with `mark_with`; tests compare against this
 pub fn mark(run_dir: &Path, state: &RunState) -> String {
-    mark_with(crate::apps::APPS, run_dir, state)
+    mark_with(crate::app::registered(), run_dir, state)
 }
 
 /// `mark`, with the apps that add to it given rather than the registry's. Each app's part comes

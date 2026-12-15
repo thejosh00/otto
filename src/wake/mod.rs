@@ -161,7 +161,7 @@ pub fn wake(args: WakeArgs) -> Result<(), OttoError> {
 /// Bounded twice over: a claim alternates checker and doer, and `maxDoneReopens` caps how often a
 /// check can send it back; `MAX_FOLLOW_ONS` caps the chain should that ever be set to 0 (no limit).
 pub fn run_wake(args: &WakeArgs, exec: &mut dyn Exec) -> Result<(), OttoError> {
-    run_wake_with(crate::apps::APPS, args, exec)
+    run_wake_with(crate::app::registered(), args, exec)
 }
 
 /// `run_wake`, with the apps told of a completed wake given rather than the registry's.
@@ -2002,6 +2002,7 @@ mod tests {
     /// that said nothing, or a wake that republished it, leaves it current.
     #[test]
     fn a_wake_that_says_something_new_and_leaves_the_status_is_flagged() {
+        crate::apps::register_for_tests();
         let _h = TempHome::new();
         test_init("w-status", "a goal").unwrap();
         let publish = |key: &'static str, text: &'static str| {

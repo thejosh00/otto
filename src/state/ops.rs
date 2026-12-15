@@ -234,7 +234,7 @@ fn close(id: &str, answer: Option<&str>, status: Status, by_person: bool) -> Res
 
 /// What a gate's `--about` names, as kept on the gate: the first app that claims it resolves it.
 fn resolve_about(run_dir: &std::path::Path, about: &str) -> Result<String, OttoError> {
-    resolve_about_with(crate::apps::APPS, run_dir, about)
+    resolve_about_with(crate::app::registered(), run_dir, about)
 }
 
 /// `resolve_about`, with the apps asked given rather than the registry's.
@@ -246,7 +246,7 @@ fn resolve_about_with(apps: &[&dyn crate::app::App], run_dir: &std::path::Path, 
 
 /// Tell every app that a gate about something was answered.
 fn gate_answered(run_dir: &std::path::Path, gate: &Gate, answer: &str, at: Timestamp) {
-    gate_answered_with(crate::apps::APPS, run_dir, gate, answer, at)
+    gate_answered_with(crate::app::registered(), run_dir, gate, answer, at)
 }
 
 /// `gate_answered`, with the apps told given rather than the registry's.
