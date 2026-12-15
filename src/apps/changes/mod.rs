@@ -3386,6 +3386,23 @@ pub fn of_run(state: &RunState) -> Vec<Line> {
     out
 }
 
+/// At a done claim, say on stderr which of the run's changes are still under way: each is unfinished
+/// work, and whoever checks the claim will say so.
+pub fn warn_open_at_done(id: &str) -> Result<(), OttoError> {
+    let open = open_of(&crate::paths::run_dir(id)?);
+    if !open.is_empty() {
+        let items: Vec<String> = open.iter().map(|item| format!("  - {item}")).collect();
+        eprintln!(
+            "otto: done, with {} change(s) this run handed back still under way:\n{}\n\
+             A change that hasn't landed or been dropped is unfinished work, and whoever checks this claim will say so. \
+             Wait for it — its note wakes you — or withdraw it (`otto state change withdraw`) and say why.",
+            open.len(),
+            items.join("\n")
+        );
+    }
+    Ok(())
+}
+
 /// A run's changes that are still under way — for a done claim, where each is unfinished work.
 pub fn open_of(run_dir: &Path) -> Vec<String> {
     index_or_empty(run_dir)

@@ -765,17 +765,7 @@ pub fn set_status_with(apps: &[&dyn crate::app::App], args: SetStatusArgs) -> Re
         );
     }
     if args.status == Status::Done {
-        let open = crate::apps::changes::open_of(&crate::paths::run_dir(&id)?);
-        if !open.is_empty() {
-            let items: Vec<String> = open.iter().map(|item| format!("  - {item}")).collect();
-            eprintln!(
-                "otto: done, with {} change(s) this run handed back still under way:\n{}\n\
-                 A change that hasn't landed or been dropped is unfinished work, and whoever checks this claim will say so. \
-                 Wait for it — its note wakes you — or withdraw it (`otto state change withdraw`) and say why.",
-                open.len(),
-                items.join("\n")
-            );
-        }
+        crate::apps::changes::warn_open_at_done(&id)?;
     }
     if !left_open.is_empty() {
         let items: Vec<String> = left_open.iter().map(|item| format!("  - {item}")).collect();
