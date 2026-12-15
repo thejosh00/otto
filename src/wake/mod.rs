@@ -123,13 +123,19 @@ fn budget_exceeded(state: &RunState) -> Option<String> {
     None
 }
 
-/// The command a wake — or a chat — would run, for a person to read. The harness is printed as a
-/// length rather than inline: it is several KB and would bury the part a human is actually checking.
+/// The command a wake would run, for a person to read. The harness is printed as a length rather
+/// than inline: it is several KB and would bury the part a human is actually checking.
 pub fn dry_run_line(argv: &[String]) -> String {
+    dry_run_line_with(argv, &[])
+}
+
+/// `dry_run_line` for a command line that carries a harness of its own besides a wake's (a chat's),
+/// each of `extra_harness` printed as a length too.
+pub fn dry_run_line_with(argv: &[String], extra_harness: &[&str]) -> String {
     let shown: Vec<String> = argv
         .iter()
         .map(|a| {
-            if prompt::is_harness(a) || a == crate::chat::HARNESS {
+            if prompt::is_harness(a) || extra_harness.contains(&a.as_str()) {
                 format!("<harness: {} bytes>", a.len())
             } else {
                 a.clone()

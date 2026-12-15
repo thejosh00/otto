@@ -50,9 +50,9 @@
 //! the machine, not of the launcher, which is why it sits in front of whichever one runs. So is
 //! what a wake must not inherit from whoever started it — `env_guard` — and it sits there too.
 //!
-//! One command line here is not a wake's: `chat_argv`, for `otto chat`. It shares everything up
-//! to claude's flags — guard, launcher, grants, the prompt first — and swaps the tail, for the
-//! reasons on it.
+//! A chat's command line (`otto chat`) is built by the chat, from `launch` and `session_env` here:
+//! it shares everything up to claude's flags — guard, launcher, grants, the prompt first — and
+//! swaps the tail.
 
 use crate::config::LauncherDef;
 use crate::error::OttoError;
@@ -176,63 +176,8 @@ fn wake_env(state: &RunState, session_id: &str) -> Vec<String> {
 /// `OTTO_SESSION_ID`, the session claude is about to be given with `--session-id`. The sandbox wrapper
 /// writes a profile for each session, as a wake and a chat of a run can start together, and it reads
 /// nothing past its `--`, so it's told here, a wake's and a chat's alike.
-fn session_env(session_id: &str) -> String {
+pub(crate) fn session_env(session_id: &str) -> String {
     format!("{}={session_id}", crate::sandbox::SESSION_ENV)
-}
-
-/// The command line for a chat about a run: the run's own launcher, sandbox and
-/// grants, so a chat sees exactly what its wakes see — and a tail of its own, because a chat is
-/// not a wake. A person is there, so there is no `caffeinate`, and permission prompts are theirs
-/// to answer — all but otto's own reads (`chat::READS`), and with no terminal (`attended` false),
-/// `otto note`; Edit and Write are refused outright, because the work is the wakes' to do; and
-/// `CHAT_ENV` is set, so the `otto state` writes a wake makes are refused too. A wake's own
-/// pre-approvals are not passed: they were decided for nobody being there.
-///
-/// `edits` are the folders the person has let this run's chats edit (`chat_edits`). With any,
-/// Edit and Write aren't refused: each passes `otto chat-guard` first, a PreToolUse hook that
-/// allows an edit inside them without asking and refuses the rest. Should the hook fail to answer,
-/// claude's own check stands, and in `manual` mode that asks the person — or, with nobody there,
-/// refuses.
-pub fn chat_argv(state: &RunState, launcher: &LauncherDef, prompt: &str, session_id: &str, attended: bool, edits: &[std::path::PathBuf]) -> Vec<String> {
-    let mut argv = launch(state, launcher, &[format!("{}={}", CHAT_ENV, state.id), session_env(session_id)], prompt);
-    for dir in edits {
-        let dir = dir.display().to_string();
-        // Often the run's working directory already, which `launch` has told claude about.
-        if !argv.windows(2).any(|w| w[0] == "--add-dir" && w[1] == dir) {
-            argv.extend(["--add-dir".to_string(), dir]);
-        }
-    }
-    let mut allowed: Vec<&str> = crate::chat::READS.to_vec();
-    if !attended {
-        allowed.push(crate::chat::UNATTENDED_NOTE);
-    }
-    // A person at the chat gets auto mode: manual stopped them at every command of a look round the
-    // run. With nobody there, manual — a prompt with no one to answer it is a refusal.
-    let mode = if attended { crate::state::PermissionMode::Auto } else { crate::state::PermissionMode::Manual };
-    let mut refused: Vec<String> = if edits.is_empty() { crate::chat::REFUSED_TOOLS.iter().map(|t| t.to_string()).collect() } else { vec![] };
-    for tool in &state.permission.disallowed_tools {
-        if !refused.contains(tool) {
-            refused.push(tool.clone());
-        }
-    }
-    argv.extend([
-        "--session-id".to_string(),
-        session_id.to_string(),
-        "--permission-mode".to_string(),
-        mode.as_claude_arg().to_string(),
-        "--append-system-prompt".to_string(),
-        crate::chat::HARNESS.to_string(),
-        "--allowed-tools".to_string(),
-        allowed.join(","),
-    ]);
-    if !refused.is_empty() {
-        argv.extend(["--disallowed-tools".to_string(), refused.join(",")]);
-    }
-    if !edits.is_empty() {
-        let otto = std::env::current_exe().unwrap_or_else(|_| "otto".into());
-        argv.extend(["--settings".to_string(), crate::chat_edits::guard_settings(&otto)]);
-    }
-    argv
 }
 
 /// Every app's `grants` for a wake of `state`, in registry order.
@@ -243,7 +188,7 @@ fn app_grants(apps: &[&dyn crate::app::App], state: &RunState) -> Vec<String> {
 /// Everything up to claude's own flags, a wake's and a chat's alike: the env guard, then `env`
 /// (`NAME=value`, set after the guard has cleared), the launcher with its grants, the prompt, and
 /// the directories claude is told about.
-fn launch(state: &RunState, launcher: &LauncherDef, env: &[String], prompt: &str) -> Vec<String> {
+pub(crate) fn launch(state: &RunState, launcher: &LauncherDef, env: &[String], prompt: &str) -> Vec<String> {
     // The run directory is not optional. `$OTTO_HOME` is normally outside the working directory,
     // so without this the wake cannot read its own `run.json` or write its handoff — and nobody
     // is attached to widen the grant, so the wake burns its whole deadline achieving nothing.
@@ -286,7 +231,7 @@ fn launch(state: &RunState, launcher: &LauncherDef, env: &[String], prompt: &str
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A registered app's grants are added; with no apps, none are.
@@ -298,17 +243,17 @@ mod tests {
     }
 
     /// With its working directory recorded, so nothing here reads the real config's default.
-    fn state() -> RunState {
+    pub(crate) fn state() -> RunState {
         let mut state = crate::state::test_run_state("r1");
         state.launcher.workdir = Some("/w/work".into());
         state
     }
 
-    fn claude() -> LauncherDef {
+    pub(crate) fn claude() -> LauncherDef {
         LauncherDef { name: "claude".into(), command: "claude".into(), grant_flag: None }
     }
 
-    fn nono() -> LauncherDef {
+    pub(crate) fn nono() -> LauncherDef {
         LauncherDef {
             name: "nono (sandbox)".into(),
             command: "nono run --profile nolabs-ai/claude -- claude".into(),
@@ -321,11 +266,11 @@ mod tests {
         LauncherDef { name: "wrapper".into(), command: "wrap".into(), grant_flag: Some("--repo".into()) }
     }
 
-    fn all() -> [LauncherDef; 3] {
+    pub(crate) fn all() -> [LauncherDef; 3] {
         [claude(), nono(), wrapper()]
     }
 
-    fn joined(argv: &[String]) -> String {
+    pub(crate) fn joined(argv: &[String]) -> String {
         argv.join(" ")
     }
 
@@ -345,7 +290,7 @@ mod tests {
     }
 
     /// A stand-in for the id the wake will be measured by.
-    const SID: &str = "0f9a1c2b-3d4e-4f56-8789-abcdef012345";
+    pub(crate) const SID: &str = "0f9a1c2b-3d4e-4f56-8789-abcdef012345";
 
     fn system_prompt(argv: &[String]) -> String {
         let i = argv.iter().position(|a| a == "--append-system-prompt").expect("a harness is passed");
@@ -557,22 +502,6 @@ mod tests {
         assert!(argv.contains(&"OTTO_RUN_ID=r1".to_string()), "{argv:?}");
         // The tail only: other tests move OTTO_HOME while this one runs.
         assert!(argv.iter().any(|w| w.starts_with("OTTO_RUN_DIR=") && w.ends_with("/runs/r1")), "{argv:?}");
-        let chat = chat_argv(&state(), &claude(), "about r1", SID, true, &[]);
-        assert!(!chat.iter().any(|w| w.starts_with("OTTO_RUN_ID=")), "a chat is not a wake: {chat:?}");
-    }
-
-    /// The sandbox wrapper names each session's profile by it, and reads nothing past
-    /// its `--`: so a wake and a chat each tell it their session, after the guard and before the launcher,
-    /// the same id claude is given.
-    #[test]
-    fn a_wake_and_a_chat_tell_the_launcher_their_session() {
-        for line in [argv(&state(), &nono(), "wake r1", SID), chat_argv(&state(), &nono(), "about r1", SID, true, &[])] {
-            let set = line.iter().position(|w| *w == format!("OTTO_SESSION_ID={SID}")).unwrap_or_else(|| panic!("{}", joined(&line)));
-            let cleared = line.iter().rposition(|a| a == "-u").unwrap();
-            let launcher = line.iter().position(|a| a == "nono").unwrap();
-            assert!(cleared < set && set < launcher, "{}", joined(&line));
-            assert_eq!(line[line.iter().position(|a| a == "--session-id").unwrap() + 1], SID);
-        }
     }
 
     /// Really cleared, by the `env` a wake runs under — not just named on the command line.
@@ -586,110 +515,6 @@ mod tests {
         let refs: Vec<&str> = command.iter().map(String::as_str).collect();
         let out = crate::exec::Exec::exec(&mut crate::exec::RealExec, &refs, Some(&env), std::time::Duration::from_secs(10));
         assert_eq!(out.stdout, "cleared|kept", "everything else passes through");
-    }
-
-    /// A chat runs where the run's wakes run — the same launcher, sandbox and grants — with the
-    /// prompt still ahead of every variadic flag, and nothing of print mode.
-    #[test]
-    fn a_chat_goes_under_the_runs_launcher_with_the_prompt_first() {
-        for launcher in all() {
-            let mut s = state();
-            s.launcher.repos = vec!["/w/a".into()];
-            let argv = chat_argv(&s, &launcher, "about r1", SID, true, &[]);
-            let name = &launcher.name;
-            let prompt = argv.iter().position(|a| a == "about r1").expect("the prompt must be there");
-            for variadic in ["--add-dir", "--allowed-tools", "--disallowed-tools"] {
-                let idx = argv.iter().position(|a| a == variadic).unwrap_or_else(|| panic!("{name}: {variadic}"));
-                assert!(prompt < idx, "{name}: {variadic} would swallow a prompt that follows it");
-            }
-            assert!(!argv.iter().any(|a| a == "-p" || a == "--print"), "{name}: a chat must not print");
-            let words = launcher.command_words();
-            let at = argv.iter().position(|a| a == &words[0]).expect("the launcher is there");
-            assert_eq!(&argv[at..at + words.len().min(2)], &words[..words.len().min(2)], "{name}");
-            if launcher.grant_flag.is_some() {
-                assert!(joined(&argv).contains("/w/a"), "{name}: the repo is granted to a chat as to a wake");
-            }
-        }
-    }
-
-    /// Someone is at the keyboard: no `caffeinate`, otto's own reads pre-approved and no tool a wake
-    /// was pre-approved for. Edit and Write are refused whatever the mode, on top of
-    /// anything the run refuses.
-    #[test]
-    fn a_chat_asks_first_and_can_not_edit() {
-        let mut s = state();
-        s.permission.allowed_tools = vec!["Bash".into()];
-        s.permission.disallowed_tools = vec!["WebFetch".into(), "Write".into()];
-        let argv = chat_argv(&s, &claude(), "about r1", SID, true, &[]);
-        assert_ne!(argv[0], "caffeinate", "a person is there; nothing needs keeping awake");
-        let line = joined(&argv);
-        assert!(line.contains("--disallowed-tools Edit,Write,NotebookEdit,WebFetch"), "{line}");
-        let idx = argv.iter().position(|a| a == "--allowed-tools").unwrap();
-        assert_eq!(argv[idx + 1], crate::chat::READS.join(","), "only otto's reads, not a wake's pre-approvals");
-        assert!(!argv[idx + 1].contains("otto note *)"), "with a terminal, leaving a note is the person's to approve");
-        assert!(line.contains(&format!("--session-id {SID}")), "what a chat used is read back by session id");
-        let idx = argv.iter().position(|a| a == "--append-system-prompt").unwrap();
-        assert_eq!(argv[idx + 1], crate::chat::HARNESS, "a chat is told it is a chat, not a wake");
-    }
-
-    /// A run whose chats may edit a folder: Edit and Write aren't refused, each passes the guard
-    /// hook first, the folder is one claude is told about, and the rest stays as it was — otto's
-    /// reads only, and whatever the run itself refuses.
-    #[test]
-    fn a_chat_with_folders_edits_through_the_guard() {
-        let mut s = state();
-        s.permission.disallowed_tools = vec!["WebFetch".into()];
-        let folder = std::path::PathBuf::from("/work/threads/srx");
-        let argv = chat_argv(&s, &claude(), "about r1", SID, true, std::slice::from_ref(&folder));
-        let line = joined(&argv);
-        assert!(line.contains("--disallowed-tools WebFetch"), "the run's own refusals stand: {line}");
-        assert!(!line.contains("Edit,Write"), "{line}");
-        assert!(line.contains("--add-dir /work/threads/srx"), "{line}");
-        let idx = argv.iter().position(|a| a == "--settings").expect("the guard is passed");
-        let settings: serde_json::Value = serde_json::from_str(&argv[idx + 1]).unwrap();
-        assert!(settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap().ends_with("' chat-guard"));
-        let prompt = argv.iter().position(|a| a == "about r1").unwrap();
-        let add_dir = argv.iter().rposition(|a| a == "--add-dir").unwrap();
-        assert!(prompt < add_dir, "the prompt stays before every --add-dir");
-        // Without folders, nothing of it.
-        let plain = chat_argv(&s, &claude(), "about r1", SID, true, &[]);
-        assert!(!plain.iter().any(|a| a == "--settings"));
-        assert!(joined(&plain).contains("--disallowed-tools Edit,Write,NotebookEdit,WebFetch"));
-    }
-
-    /// With no terminal nobody can approve a note, so the chat may leave one — the harness says only
-    /// when the question asks.
-    #[test]
-    fn a_chat_with_no_terminal_may_leave_a_note_unasked() {
-        let argv = chat_argv(&state(), &claude(), "about r1", SID, false, &[]);
-        let idx = argv.iter().position(|a| a == "--allowed-tools").unwrap();
-        assert!(argv[idx + 1].ends_with(",Bash(otto note *)"), "{}", argv[idx + 1]);
-    }
-
-    /// A person at the chat — the web page's panel, a terminal — gets auto mode, so a look round the
-    /// run doesn't stop for approval at every command; one question answered with no terminal stays
-    /// manual, so what isn't pre-approved is refused.
-    #[test]
-    fn a_chat_with_a_person_at_it_opens_in_auto_mode() {
-        let attended = joined(&chat_argv(&state(), &claude(), "about r1", SID, true, &[]));
-        assert!(attended.contains("--permission-mode auto"), "{attended}");
-        let folder = std::path::PathBuf::from("/work/threads/srx");
-        let editing = joined(&chat_argv(&state(), &claude(), "about r1", SID, true, std::slice::from_ref(&folder)));
-        assert!(editing.contains("--permission-mode auto"), "{editing}");
-        let unattended = joined(&chat_argv(&state(), &claude(), "about r1", SID, false, &[]));
-        assert!(unattended.contains("--permission-mode manual"), "{unattended}");
-    }
-
-    /// `OTTO_CHAT` is set after the guard has cleared it — so a chat has it, whatever started it —
-    /// and before the launcher, so it reaches claude and every `otto state` claude runs.
-    #[test]
-    fn a_chat_is_marked_after_the_guard_and_before_the_launcher() {
-        let chat = chat_argv(&state(), &nono(), "about r1", SID, true, &[]);
-        let set = chat.iter().position(|a| a == "OTTO_CHAT=r1").expect("the chat is marked with its run");
-        let cleared = chat.iter().rposition(|a| a == "-u").unwrap();
-        let launcher = chat.iter().position(|a| a == "nono").unwrap();
-        assert!(cleared < set && set < launcher, "{}", joined(&chat));
-        assert!(!argv(&state(), &nono(), "wake r1", SID).iter().any(|a| a.starts_with("OTTO_CHAT=")), "a wake is never marked");
     }
 
     #[test]
