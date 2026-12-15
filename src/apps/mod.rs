@@ -13,7 +13,14 @@ pub mod messages;
 pub mod outputs;
 
 /// The changes app comes first: its notices were said before every other app's, and still are.
-pub static APPS: &[&dyn App] = &[&changes::Changes, &feedback::Feedback, &outputs::Outputs, &messages::Messages];
+/// Live tests come last: their poke pass ran after every other app's, and still does.
+pub static APPS: &[&dyn App] = &[
+    &changes::Changes,
+    &feedback::Feedback,
+    &outputs::Outputs,
+    &messages::Messages,
+    &crate::live_tests::LiveTests,
+];
 
 /// Registers `APPS` for a unit test that runs kernel code relying on the registry. Idempotent.
 #[cfg(test)]
@@ -73,6 +80,6 @@ mod registry_tests {
     #[test]
     fn the_registry_holds_its_apps() {
         let names: Vec<&str> = super::APPS.iter().map(|a| a.name()).collect();
-        assert_eq!(names, ["changes", "feedback", "outputs", "messages"]);
+        assert_eq!(names, ["changes", "feedback", "outputs", "messages", "live-tests"]);
     }
 }

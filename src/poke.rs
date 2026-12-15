@@ -781,16 +781,11 @@ pub fn poke_pass(args: &PokeArgs) -> PokeReport {
         report.lines.extend(crate::logs::gap_note(crate::clock::Timestamp::now()));
     }
 
-    // Each app's part of the pass (the changes app's backstop for the landing step, say). Before
+    // Each app's part of the pass (the changes app's backstop for the landing step, then live tests
+    // started or settled, last). Before
     // the runs are read, so a run it wakes is seen by this pass.
     if !args.dry_run {
         report.lines.extend(app_passes(crate::app::registered()));
-    }
-    // Live tests a wake asked for: started detached, settled if they died. Never waited on.
-    if !args.dry_run {
-        for line in crate::live_tests::pickup(&runs_dir) {
-            report.lines.push(format!("otto poke: {line}"));
-        }
     }
     let runs = crate::state::read_all_runs().unwrap_or_default();
     let mut exec = RealExec;

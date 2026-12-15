@@ -195,6 +195,19 @@ pub(crate) fn alive(pid: u32) -> bool {
     there || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
+/// Live tests as an app: its only part is poke's pass, where `pickup` runs.
+pub struct LiveTests;
+
+impl crate::app::App for LiveTests {
+    fn name(&self) -> &'static str {
+        "live-tests"
+    }
+    /// Live tests a wake asked for: started detached, settled if they died. Never waited on.
+    fn poke_pass(&self) -> Vec<String> {
+        pickup(&crate::paths::runs_dir())
+    }
+}
+
 /// Poke's part: start every pending request detached, and settle every running one whose process is
 /// gone without a result. Never waits on a runner.
 pub fn pickup(runs_dir: &Path) -> Vec<String> {
