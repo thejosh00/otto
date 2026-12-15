@@ -384,9 +384,11 @@ fn run_one_wake(apps: &[&dyn crate::app::App], args: &WakeArgs, exec: &mut dyn E
     };
 
     let finished = finish_wake(apps, &id, &run_path, started_at, &output, &result);
-    // The lander asked for something to be landed: otto does it here, outside the wake, with no
-    // model. What goes wrong in it is its own, and never makes a wake that completed a failed one.
-    crate::apps::changes::landing::after_wake(&id);
+    // Each app's work after a wake (the changes app lands what the lander asked for), outside the
+    // wake, with no model. What goes wrong in it is its own, and never fails a wake that completed.
+    for app in apps {
+        app.after_wake(&id);
+    }
     finished
 }
 

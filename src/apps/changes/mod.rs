@@ -44,6 +44,17 @@ use std::path::{Path, PathBuf};
 pub struct Changes;
 
 impl crate::app::App for Changes {
+    fn after_wake(&self, run_id: &str) {
+        // The lander asked for something to be landed: otto does it here, outside the wake.
+        landing::after_wake(run_id);
+    }
+    fn before_poke(&self) -> Result<Vec<String>, String> {
+        // The system agents are made on poke because poke is the one thing sure to run.
+        agents::ensure().map_err(|e| format!("couldn't check on the system agents: {e}"))
+    }
+    fn at_done(&self, run_id: &str) -> Result<(), OttoError> {
+        warn_open_at_done(run_id)
+    }
     fn name(&self) -> &'static str {
         "changes"
     }

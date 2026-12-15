@@ -765,7 +765,9 @@ pub fn set_status_with(apps: &[&dyn crate::app::App], args: SetStatusArgs) -> Re
         );
     }
     if args.status == Status::Done {
-        crate::apps::changes::warn_open_at_done(&id)?;
+        for app in apps {
+            app.at_done(&id)?;
+        }
     }
     if !left_open.is_empty() {
         let items: Vec<String> = left_open.iter().map(|item| format!("  - {item}")).collect();

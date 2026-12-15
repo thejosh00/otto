@@ -73,6 +73,23 @@ pub trait App: Sync {
         Vec::new()
     }
 
+    /// Called after wake handling of run `run_id` has finished and been recorded, on the way out
+    /// of the wake. What goes wrong in it is the app's own: it can't fail the wake.
+    fn after_wake(&self, _run_id: &str) {}
+
+    /// Called first on each of poke's passes that isn't a dry run, before the runs directory is
+    /// checked or poke's lock taken. Returns lines for poke's report, or an error line; the
+    /// kernel prefixes either with `otto poke: `.
+    fn before_poke(&self) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+
+    /// Called when run `run_id` claims done, after the claim is printed and before what is left
+    /// open is; an error stops the command.
+    fn at_done(&self, _run_id: &str) -> Result<(), OttoError> {
+        Ok(())
+    }
+
     /// Directories a wake of this run is granted besides the run's own, its working directory and
     /// its repos.
     fn grants(&self, _state: &RunState) -> Vec<String> {

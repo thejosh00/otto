@@ -735,12 +735,14 @@ fn app_passes(apps: &[&dyn crate::app::App]) -> Vec<String> {
 /// `otto poke` (launchd, or by hand) and the web page's "poke now".
 pub fn poke_pass(args: &PokeArgs) -> PokeReport {
     let mut report = PokeReport::default();
-    // The system agents are made here because poke is the one thing sure to run: whoever installed
-    // otto has a lander waiting for them to start, without a command of their own.
+    // Each app's work before the pass (the changes app makes the system agents here, because poke
+    // is the one thing sure to run), before the runs directory is checked or the lock taken.
     if !args.dry_run {
-        match crate::apps::changes::agents::ensure() {
-            Ok(made) => report.lines.extend(made.into_iter().map(|line| format!("otto poke: {line}"))),
-            Err(e) => report.errors.push(format!("otto poke: couldn't check on the system agents: {e}")),
+        for app in crate::app::registered() {
+            match app.before_poke() {
+                Ok(lines) => report.lines.extend(lines.into_iter().map(|line| format!("otto poke: {line}"))),
+                Err(e) => report.errors.push(format!("otto poke: {e}")),
+            }
         }
     }
     let runs_dir = crate::paths::runs_dir();
