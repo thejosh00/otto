@@ -17,7 +17,7 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 const LABEL: &str = "com.joshuahill.otto-poke";
-const SERVICE_LABEL: &str = "com.joshuahill.otto-serve";
+const SERVICE_LABEL: &str = crate::paths::SERVE_SERVICE_LABEL;
 
 /// How long a refused `launchctl bootstrap` is retried, and how often.
 const BOOTSTRAP_PATIENCE: std::time::Duration = std::time::Duration::from_secs(5);
@@ -28,7 +28,7 @@ fn launch_agents_dir() -> PathBuf {
 }
 
 fn plist_path_for(label: &str) -> PathBuf {
-    launch_agents_dir().join(format!("{label}.plist"))
+    crate::paths::launch_agent_plist(label)
 }
 
 fn plist_path() -> PathBuf {
@@ -346,42 +346,7 @@ fn restart_port(plist: Option<&str>) -> Result<u16, OttoError> {
     Ok(service_port(plist).unwrap_or(crate::server::DEFAULT_PORT))
 }
 
-/// The port the installed service was told to listen on, read back from its own plist —
-/// `--port` is the only argument that follows a `<string>--port</string>`.
-fn service_port(plist: &str) -> Option<u16> {
-    let after = plist.split("<string>--port</string>").nth(1)?;
-    let value = after.split("<string>").nth(1)?.split("</string>").next()?;
-    value.trim().parse().ok()
-}
-
-/// The ports otto's web page is on or would be on, which a sandbox closes: the default, the
-/// installed service's own if that's another, and every `otto serve` running now.
-pub fn web_ports() -> Vec<u16> {
-    let mut ports = vec![crate::server::DEFAULT_PORT];
-    let installed = std::fs::read_to_string(plist_path_for(SERVICE_LABEL)).ok().and_then(|plist| service_port(&plist));
-    ports.extend(installed);
-    ports.extend(running_serve_ports(&serve_ports_dir()));
-    ports.sort_unstable();
-    ports.dedup();
-    ports
-}
-
-pub use crate::paths::serve_ports_dir;
-
-/// The ports recorded there by a serve still alive. A file whose process is gone is removed.
-fn running_serve_ports(dir: &std::path::Path) -> Vec<u16> {
-    let mut ports = Vec::new();
-    for path in std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()) {
-        let pid = path.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".port")).and_then(|p| p.parse::<u32>().ok());
-        let Some(pid) = pid else { continue };
-        if !crate::live_tests::alive(pid) {
-            let _ = std::fs::remove_file(&path);
-            continue;
-        }
-        ports.extend(std::fs::read_to_string(&path).ok().and_then(|t| t.trim().parse::<u16>().ok()));
-    }
-    ports
-}
+pub use crate::paths::{serve_ports_dir, service_port};
 
 pub fn service_status() -> Result<(), OttoError> {
     let plist_path = plist_path_for(SERVICE_LABEL);
@@ -404,24 +369,6 @@ pub fn service_status() -> Result<(), OttoError> {
 mod tests {
     use super::*;
     use crate::paths::test_support::TempHome;
-
-    /// R40: a serve that died without removing its port file doesn't keep that port closed forever,
-    /// and its file goes; a live one's port is closed.
-    #[test]
-    fn a_port_file_whose_serve_is_dead_is_ignored_and_pruned() {
-        let _h = TempHome::new();
-        let dir = crate::paths::otto_home().join("serve");
-        std::fs::create_dir_all(&dir).unwrap();
-        let mut gone = std::process::Command::new("/usr/bin/true").spawn().unwrap();
-        gone.wait().unwrap();
-        let dead = dir.join(format!("{}.port", gone.id()));
-        std::fs::write(&dead, "45001").unwrap();
-        std::fs::write(dir.join(format!("{}.port", std::process::id())), "45002\n").unwrap();
-        let ports = web_ports();
-        assert!(!ports.contains(&45001), "{ports:?}");
-        assert!(ports.contains(&45002) && ports.contains(&crate::server::DEFAULT_PORT), "{ports:?}");
-        assert!(!dead.exists(), "the dead serve's file is pruned");
-    }
 
     #[test]
     fn last_poke_reads_the_trailing_timestamp_from_the_log() {

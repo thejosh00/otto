@@ -461,6 +461,49 @@ pub(crate) fn skill_places(name: &str, workdir: Option<&Path>) -> Vec<PathBuf> {
     places
 }
 
+/// The label of `otto serve`'s launchd job (`otto service`), whose plist says the port it is on.
+pub const SERVE_SERVICE_LABEL: &str = "com.joshuahill.otto-serve";
+
+/// `~/Library/LaunchAgents/<label>.plist`: where launchd's job `label` is installed.
+pub fn launch_agent_plist(label: &str) -> PathBuf {
+    home_dir().join("Library").join("LaunchAgents").join(format!("{label}.plist"))
+}
+
+/// The port the installed service was told to listen on, read back from its own plist —
+/// `--port` is the only argument that follows a `<string>--port</string>`.
+pub fn service_port(plist: &str) -> Option<u16> {
+    let after = plist.split("<string>--port</string>").nth(1)?;
+    let value = after.split("<string>").nth(1)?.split("</string>").next()?;
+    value.trim().parse().ok()
+}
+
+/// The ports otto's web page is on or would be on, which a sandbox closes: the default, the
+/// installed service's own if that's another, and every `otto serve` running now.
+pub fn web_ports() -> Vec<u16> {
+    let mut ports = vec![DEFAULT_PORT];
+    let installed = std::fs::read_to_string(launch_agent_plist(SERVE_SERVICE_LABEL)).ok().and_then(|plist| service_port(&plist));
+    ports.extend(installed);
+    ports.extend(running_serve_ports(&serve_ports_dir()));
+    ports.sort_unstable();
+    ports.dedup();
+    ports
+}
+
+/// The ports recorded there by a serve still alive. A file whose process is gone is removed.
+fn running_serve_ports(dir: &std::path::Path) -> Vec<u16> {
+    let mut ports = Vec::new();
+    for path in std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()) {
+        let pid = path.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".port")).and_then(|p| p.parse::<u32>().ok());
+        let Some(pid) = pid else { continue };
+        if !crate::liveness::pid_alive(pid) {
+            let _ = std::fs::remove_file(&path);
+            continue;
+        }
+        ports.extend(std::fs::read_to_string(&path).ok().and_then(|t| t.trim().parse::<u16>().ok()));
+    }
+    ports
+}
+
 /// Test-only helpers for pointing `OTTO_HOME` at a scratch directory. Centralized here
 /// (rather than duplicated per test module) so every test across the crate that touches
 /// this process-global env var serializes on the *same* mutex — `cargo test` runs on
@@ -531,6 +574,24 @@ pub(crate) mod test_support {
 mod tests {
     use super::test_support::lock_env;
     use super::*;
+
+    /// R40: a serve that died without removing its port file doesn't keep that port closed forever,
+    /// and its file goes; a live one's port is closed.
+    #[test]
+    fn a_port_file_whose_serve_is_dead_is_ignored_and_pruned() {
+        let _h = test_support::TempHome::new();
+        let dir = crate::paths::otto_home().join("serve");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut gone = std::process::Command::new("/usr/bin/true").spawn().unwrap();
+        gone.wait().unwrap();
+        let dead = dir.join(format!("{}.port", gone.id()));
+        std::fs::write(&dead, "45001").unwrap();
+        std::fs::write(dir.join(format!("{}.port", std::process::id())), "45002\n").unwrap();
+        let ports = web_ports();
+        assert!(!ports.contains(&45001), "{ports:?}");
+        assert!(ports.contains(&45002) && ports.contains(&DEFAULT_PORT), "{ports:?}");
+        assert!(!dead.exists(), "the dead serve's file is pruned");
+    }
 
     #[test]
     fn last_id_never_goes_backwards() {

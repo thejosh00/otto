@@ -186,14 +186,7 @@ pub fn request(args: RequestArgs) -> Result<(), OttoError> {
     Ok(())
 }
 
-pub(crate) fn alive(pid: u32) -> bool {
-    let Ok(pid) = i32::try_from(pid) else {
-        return false;
-    };
-    // SAFETY: signal 0 sends nothing; it only asks whether the process is there.
-    let there = unsafe { libc::kill(pid, 0) } == 0;
-    there || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-}
+pub(crate) use crate::liveness::pid_alive as alive;
 
 /// Live tests as an app: its only part is poke's pass, where `pickup` runs.
 pub struct LiveTests;

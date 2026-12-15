@@ -238,7 +238,7 @@ impl Machine {
             otto_home,
             projects,
             temp,
-            web_ports: crate::launchd::web_ports(),
+            web_ports: crate::paths::web_ports(),
             terminal: own_terminal(),
             // SAFETY: getuid can't fail and touches no memory of ours.
             tmux_hosts: tmux_hosts(std::env::var_os("TMUX"), std::env::var_os("TMUX_TMPDIR"), unsafe { libc::getuid() }),

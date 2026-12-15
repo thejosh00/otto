@@ -222,6 +222,16 @@ impl Drop for WakeLock {
     }
 }
 
+/// Whether process `pid` is there (one owned by another user counts).
+pub fn pid_alive(pid: u32) -> bool {
+    let Ok(pid) = i32::try_from(pid) else {
+        return false;
+    };
+    // SAFETY: signal 0 sends nothing; it only asks whether the process is there.
+    let there = unsafe { libc::kill(pid, 0) } == 0;
+    there || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
 #[cfg(test)]
 pub(crate) mod fake {
     use super::*;
