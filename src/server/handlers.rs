@@ -562,11 +562,11 @@ pub struct ApproveBody {
 
 pub async fn approve_changes(Json(body): Json<ApproveBody>) -> Response {
     let how = crate::human::approve_how(body.pr, body.push, body.merge_when_ready);
-    blocking(move || crate::core::approve_changes(&body.changes, how, body.note.as_deref(), false)).await
+    blocking(move || crate::apps::changes::decide::approve_changes(&body.changes, how, body.note.as_deref(), false)).await
 }
 
 pub async fn merge_change(Path((id, n)): Path<(String, u32)>) -> Response {
-    blocking(move || crate::core::merge_change(&format!("{id}/{n}"), false)).await
+    blocking(move || crate::apps::changes::decide::merge_change(&format!("{id}/{n}"), false)).await
 }
 
 #[derive(Deserialize, Default)]
@@ -576,7 +576,7 @@ pub struct PostBody {
 }
 
 pub async fn post_replies(Path((id, n)): Path<(String, u32)>, Json(body): Json<PostBody>) -> Response {
-    blocking(move || crate::core::post_replies(&format!("{id}/{n}"), body.comment.as_deref(), false)).await
+    blocking(move || crate::apps::changes::decide::post_replies(&format!("{id}/{n}"), body.comment.as_deref(), false)).await
 }
 
 #[derive(Deserialize, Default)]
@@ -587,7 +587,7 @@ pub struct DiscardBody {
 }
 
 pub async fn discard_replies(Path((id, n)): Path<(String, u32)>, Json(body): Json<DiscardBody>) -> Response {
-    blocking(move || crate::core::discard_replies(&format!("{id}/{n}"), body.comment.as_deref(), body.text.as_deref())).await
+    blocking(move || crate::apps::changes::decide::discard_replies(&format!("{id}/{n}"), body.comment.as_deref(), body.text.as_deref())).await
 }
 
 pub async fn allow_change(Path((id, n)): Path<(String, u32)>, Json(body): Json<ChangeWordsBody>) -> Response {
@@ -595,7 +595,7 @@ pub async fn allow_change(Path((id, n)): Path<(String, u32)>, Json(body): Json<C
 }
 
 pub async fn answer_change(Path((id, n)): Path<(String, u32)>, Json(body): Json<ChangeWordsBody>) -> Response {
-    blocking(move || crate::core::answer_change(&format!("{id}/{n}"), body.text.as_deref().unwrap_or(""), false)).await
+    blocking(move || crate::apps::changes::decide::answer_change(&format!("{id}/{n}"), body.text.as_deref().unwrap_or(""), false)).await
 }
 
 #[derive(Deserialize, Default)]
@@ -605,11 +605,11 @@ pub struct ChangeWordsBody {
 }
 
 pub async fn revise_change(Path((id, n)): Path<(String, u32)>, Json(body): Json<ChangeWordsBody>) -> Response {
-    blocking(move || crate::core::revise_change(&format!("{id}/{n}"), body.text.as_deref().unwrap_or(""), false)).await
+    blocking(move || crate::apps::changes::decide::revise_change(&format!("{id}/{n}"), body.text.as_deref().unwrap_or(""), false)).await
 }
 
 pub async fn drop_change(Path((id, n)): Path<(String, u32)>, Json(body): Json<ChangeWordsBody>) -> Response {
-    blocking(move || crate::core::drop_change(&format!("{id}/{n}"), body.text.as_deref(), false)).await
+    blocking(move || crate::apps::changes::decide::drop_change(&format!("{id}/{n}"), body.text.as_deref(), false)).await
 }
 
 #[derive(Serialize)]

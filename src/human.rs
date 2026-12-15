@@ -758,7 +758,7 @@ pub fn changes(args: ChangesArgs) -> Result<(), OttoError> {
         Some(ChangesCommand::Show(a)) => return changes_show(a),
         Some(ChangesCommand::Approve(a)) => {
             let how = approve_how(a.pr, a.push, a.merge_when_ready);
-            let out = crate::core::approve_changes(&a.changes, how, a.note.as_deref(), a.no_wake)?;
+            let out = crate::apps::changes::decide::approve_changes(&a.changes, how, a.note.as_deref(), a.no_wake)?;
             for d in &out.decided {
                 println!("{} approved {}: \"{}\"", d.reference, d.how.as_deref().unwrap_or(""), d.title);
             }
@@ -766,19 +766,19 @@ pub fn changes(args: ChangesArgs) -> Result<(), OttoError> {
             return Ok(());
         }
         Some(ChangesCommand::Revise(a)) => {
-            let out = crate::core::revise_change(&a.change, &a.text, a.no_wake)?;
+            let out = crate::apps::changes::decide::revise_change(&a.change, &a.text, a.no_wake)?;
             println!("{} is back with its author, with your words", out.decided[0].reference);
             print_woke(&out, "its author reads them at its next wake");
             return Ok(());
         }
         Some(ChangesCommand::Drop(a)) => {
-            let out = crate::core::drop_change(&a.change, a.text.as_deref(), false)?;
+            let out = crate::apps::changes::decide::drop_change(&a.change, a.text.as_deref(), false)?;
             println!("{} dropped: it won't land", out.decided[0].reference);
             print_woke(&out, "");
             return Ok(());
         }
         Some(ChangesCommand::Merge(a)) => {
-            let out = crate::core::merge_change(&a.change, false)?;
+            let out = crate::apps::changes::decide::merge_change(&a.change, false)?;
             println!("{}: its pull request is yours to merge, and you said merge it", out.decided[0].reference);
             print_woke(&out, "the lander merges it when it next wakes");
             return Ok(());
@@ -794,18 +794,18 @@ pub fn changes(args: ChangesArgs) -> Result<(), OttoError> {
             return Ok(());
         }
         Some(ChangesCommand::Post(a)) => {
-            let out = crate::core::post_replies(&a.change, a.comment.as_deref(), false)?;
+            let out = crate::apps::changes::decide::post_replies(&a.change, a.comment.as_deref(), false)?;
             println!("{}: the lander posts what its agent drafted", out.decided[0].reference);
             print_woke(&out, "the lander posts it when it next wakes");
             return Ok(());
         }
         Some(ChangesCommand::Discard(a)) => {
-            let out = crate::core::discard_replies(&a.change, a.comment.as_deref(), a.text.as_deref())?;
+            let out = crate::apps::changes::decide::discard_replies(&a.change, a.comment.as_deref(), a.text.as_deref())?;
             println!("{}: nothing is posted, and its agent hears at its next wake", out.decided[0].reference);
             return Ok(());
         }
         Some(ChangesCommand::Answer(a)) => {
-            let out = crate::core::answer_change(&a.change, &a.text, false)?;
+            let out = crate::apps::changes::decide::answer_change(&a.change, &a.text, false)?;
             println!("{}: its agent has your answer", out.decided[0].reference);
             print_woke(&out, "its agent reads it at its next wake");
             return Ok(());
@@ -874,7 +874,7 @@ pub fn approve_how(pr: bool, push: bool, merge_when_ready: bool) -> Option<crate
     }
 }
 
-fn print_woke(out: &crate::core::ChangeOutcome, otherwise: &str) {
+fn print_woke(out: &crate::apps::changes::decide::ChangeOutcome, otherwise: &str) {
     match (&out.woke, &out.not_woken) {
         (Some(who), _) => println!("woke {who} to act on it"),
         (None, Some(why)) => println!("not woken ({why}); {}", if otherwise.is_empty() { "it acts at its next wake" } else { otherwise }),

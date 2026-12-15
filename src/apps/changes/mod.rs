@@ -29,6 +29,7 @@ pub mod agents;
 pub mod approvals;
 pub mod cleanup;
 pub mod command;
+pub mod decide;
 pub mod landing;
 
 use crate::clock::Timestamp;
