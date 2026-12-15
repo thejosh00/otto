@@ -561,7 +561,7 @@ pub struct ApproveBody {
 }
 
 pub async fn approve_changes(Json(body): Json<ApproveBody>) -> Response {
-    let how = crate::human::approve_how(body.pr, body.push, body.merge_when_ready);
+    let how = crate::apps::changes::human::approve_how(body.pr, body.push, body.merge_when_ready);
     blocking(move || crate::apps::changes::decide::approve_changes(&body.changes, how, body.note.as_deref(), false)).await
 }
 

@@ -29,7 +29,7 @@ pub enum Command {
     /// What a run has made: its reports, documents and drafts, every version kept.
     Outputs(crate::human::OutputsArgs),
     /// Code runs have handed back: what waits on your review, what is landing, what landed.
-    Changes(crate::human::ChangesArgs),
+    Changes(crate::apps::changes::human::ChangesArgs),
     /// Answer the open gate, then continue the run.
     Answer(crate::human::AnswerArgs),
     /// Leave a note for the run, gated or not; its next wake reads it, verbatim.

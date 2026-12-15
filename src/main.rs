@@ -91,7 +91,7 @@ fn run(command: Command) -> Result<(), OttoError> {
         Command::Show(args) => human::show(args),
         Command::Inbox(args) => human::inbox(args),
         Command::Outputs(args) => human::outputs(args),
-        Command::Changes(args) => human::changes(args),
+        Command::Changes(args) => crate::apps::changes::human::changes(args),
         Command::Answer(args) => human::answer(args),
         Command::Pause(args) => human::pause(args),
         Command::Note(args) => human::note(args),
