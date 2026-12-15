@@ -111,7 +111,7 @@ fn run(command: Command) -> Result<(), OttoError> {
         Command::Stop(args) => human::stop(args),
         Command::Resume(args) => human::resume(args),
         Command::Delete(args) => human::delete(args),
-        Command::Cleanup(args) => human::cleanup(args),
+        Command::Cleanup(args) => crate::apps::changes::human::cleanup(args),
         Command::Install(args) => install::install(args),
         Command::Sandbox { command } => match command {
             // As they were given, not as clap read them: it takes the first `--` away, and what's past that is claude's.

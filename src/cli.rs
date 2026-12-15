@@ -76,7 +76,7 @@ pub enum Command {
     Delete(crate::human::DeleteArgs),
     /// What otto keeps that no agent uses — deleted agents' data, and anything else left over —
     /// with its size and when it was last used, to delete.
-    Cleanup(crate::human::CleanupArgs),
+    Cleanup(crate::apps::changes::human::CleanupArgs),
     /// Run one wake: spawn the model, then validate what it left behind.
     Wake(crate::wake::WakeArgs),
     /// Start the wakes that are due, and clean up after the ones that are over. Run this from

@@ -1390,7 +1390,7 @@ fn resolve_typed(line: &str, options: &[String], default: Option<&str>) -> Resul
 /// `stdin().is_terminal()` reflects the *real* process's TTY, which a test binary inherits from
 /// whatever shell ran `cargo test` — so under test this is always false, or an interactive
 /// terminal makes `answer` block on `interactive_prompt` reading input nothing is typing.
-fn stdin_is_terminal() -> bool {
+pub(crate) fn stdin_is_terminal() -> bool {
     !cfg!(test) && std::io::stdin().is_terminal()
 }
 
@@ -1798,7 +1798,7 @@ pub fn policy(args: PolicyArgs) -> Result<(), OttoError> {
     Ok(())
 }
 
-fn parse_duration(flag: &str, text: &str) -> Result<time::Duration, OttoError> {
+pub(crate) fn parse_duration(flag: &str, text: &str) -> Result<time::Duration, OttoError> {
     crate::clock::parse_age(text)
         .ok_or_else(|| OttoError::usage(format!("{flag} takes a duration like 15m, 1h or 1d, not \"{text}\"")))
 }
@@ -2026,7 +2026,7 @@ fn delete_with(args: DeleteArgs, exec: &mut dyn crate::exec::Exec) -> Result<(),
 }
 
 /// One line from the terminal, trimmed and lowercased.
-fn read_answer(prompt: &str) -> Result<String, OttoError> {
+pub(crate) fn read_answer(prompt: &str) -> Result<String, OttoError> {
     print!("{prompt}");
     std::io::stdout().flush().ok();
     let mut line = String::new();
@@ -2051,74 +2051,6 @@ fn deleting_line(id: &str) -> String {
         line.push_str("\n    a wake is running now — it will be killed");
     }
     line
-}
-
-// ---------------------------------------------------------------------------
-// otto cleanup
-// ---------------------------------------------------------------------------
-
-#[derive(clap::Args, Debug)]
-pub struct CleanupArgs {
-    /// Only what nothing has used for at least this long: `12h`, `30d`
-    #[arg(long, value_name = "AGE")]
-    pub older_than: Option<String>,
-    /// Delete everything listed, without asking
-    #[arg(long, short)]
-    pub yes: bool,
-}
-
-pub fn cleanup(args: CleanupArgs) -> Result<(), OttoError> {
-    let older_than = args.older_than.as_deref().map(|t| parse_duration("--older-than", t)).transpose()?;
-    let mut found = crate::apps::changes::cleanup::find();
-    if let Some(age) = older_than {
-        let cutoff = crate::clock::Timestamp::at(crate::clock::now() - age);
-        found.retain(|u| u.last_used.is_some_and(|at| at <= cutoff));
-    }
-    let home = crate::paths::otto_home();
-    if found.is_empty() {
-        let lately = if older_than.is_some() { " for that long" } else { "" };
-        println!("nothing in {} goes unused by an agent{lately}", home.display());
-        return Ok(());
-    }
-    let total: u64 = found.iter().map(|u| u.bytes).sum();
-    let items = if found.len() == 1 { "1 item".to_string() } else { format!("{} items", found.len()) };
-    println!("Used by no agent, in {} — {items}, {}:\n", home.display(), crate::apps::changes::cleanup::size(total));
-    let width = found.iter().map(|u| u.path.len()).max().unwrap_or(0);
-    for (n, u) in found.iter().enumerate() {
-        let last = u.last_used.map_or("never used".to_string(), |at| format!("last used {}", crate::clock::relative(at)));
-        println!("  {:>2}  {:<width$}  {:>7}  {last:<18}  {}", n + 1, u.path, crate::apps::changes::cleanup::size(u.bytes), u.what);
-    }
-    let chosen: Vec<String> = if args.yes {
-        found.iter().map(|u| u.path.clone()).collect()
-    } else if !stdin_is_terminal() {
-        println!("\n`otto cleanup --yes` deletes them all");
-        return Ok(());
-    } else {
-        pick(&read_answer("\nDelete which? Numbers (1 3), \"all\", or Enter for none: ")?, &found)?
-    };
-    if chosen.is_empty() {
-        println!("nothing deleted");
-        return Ok(());
-    }
-    let removed = crate::apps::changes::cleanup::remove(&chosen)?;
-    let freed: u64 = removed.iter().map(|u| u.bytes).sum();
-    println!("deleted {} — {} freed", removed.iter().map(|u| u.path.as_str()).collect::<Vec<_>>().join(", "), crate::apps::changes::cleanup::size(freed));
-    Ok(())
-}
-
-/// The cleanup prompt's answer as the paths it picks: `all`, or the numbers shown.
-fn pick(answer: &str, found: &[crate::apps::changes::cleanup::Unused]) -> Result<Vec<String>, OttoError> {
-    if matches!(answer, "a" | "all") {
-        return Ok(found.iter().map(|u| u.path.clone()).collect());
-    }
-    answer
-        .split(|c: char| c == ',' || c.is_whitespace())
-        .filter(|w| !w.is_empty())
-        .map(|w| match w.parse::<usize>() {
-            Ok(n) if (1..=found.len()).contains(&n) => Ok(found[n - 1].path.clone()),
-            _ => Err(OttoError::usage(format!("\"{w}\" isn't one of the numbers shown — nothing deleted"))),
-        })
-        .collect()
 }
 
 #[derive(clap::Args, Debug)]
@@ -2429,26 +2361,6 @@ mod tests {
         delete_with(DeleteArgs { ids: vec!["keep".into(), "2026-10-19-keep".into()], data: None, yes: true }, &mut exec).unwrap();
         assert!(read_run("2026-10-19-keep").is_err());
         assert!(crate::paths::otto_home().join("archive/2026-10-19-keep").is_dir(), "--yes alone keeps the data");
-    }
-
-    #[test]
-    fn the_cleanup_prompt_picks_by_number_or_all_and_refuses_anything_else() {
-        let found: Vec<crate::apps::changes::cleanup::Unused> = ["archive/1", "archive/2", "runs/9"]
-            .iter()
-            .map(|p| crate::apps::changes::cleanup::Unused {
-                path: p.to_string(),
-                kind: crate::apps::changes::cleanup::Kind::Kept,
-                what: String::new(),
-                bytes: 0,
-                last_used: None,
-            })
-            .collect();
-        assert_eq!(pick("", &found).unwrap(), Vec::<String>::new());
-        assert_eq!(pick("all", &found).unwrap().len(), 3);
-        assert_eq!(pick("1 3", &found).unwrap(), vec!["archive/1", "runs/9"]);
-        assert_eq!(pick("2,3", &found).unwrap(), vec!["archive/2", "runs/9"]);
-        assert_eq!(pick("1 4", &found).expect_err("no 4").code, 1);
-        assert_eq!(pick("archive/1", &found).expect_err("numbers only").code, 1);
     }
 
     #[test]
