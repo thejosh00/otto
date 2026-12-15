@@ -581,7 +581,7 @@ pub fn config_process(a: ConfigProcessArgs) -> Result<(), OttoError> {
         return Ok(());
     };
     if a.delete {
-        crate::config::delete_process(&name)?;
+        crate::apps::changes::delete_process(&name)?;
         println!("removed process \"{}\"", name.trim());
         return Ok(());
     }
@@ -634,9 +634,9 @@ pub fn config_project(a: ConfigProjectArgs) -> Result<(), OttoError> {
         return Ok(());
     };
     let (repo, process) = match &a.process {
-        Some(name) => crate::config::save_project(&repo, Some(name))?,
+        Some(name) => crate::apps::changes::save_project(&repo, Some(name))?,
         None => {
-            let repo = crate::config::resolve_project(&repo)?;
+            let repo = crate::apps::changes::resolve_project(&repo)?;
             let process = crate::config::process_for(std::path::Path::new(&repo));
             (repo, process)
         }

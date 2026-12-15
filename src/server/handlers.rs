@@ -673,7 +673,7 @@ pub struct NameBody {
 }
 
 pub async fn delete_process(Json(body): Json<NameBody>) -> Response {
-    blocking(move || crate::config::delete_process(&body.name).map(|()| serde_json::json!({ "deleted": body.name }))).await
+    blocking(move || crate::apps::changes::delete_process(&body.name).map(|()| serde_json::json!({ "deleted": body.name }))).await
 }
 
 #[derive(Deserialize, Default)]
@@ -694,7 +694,7 @@ struct ProjectSet {
 /// Have a repository follow a process, as `otto config project --process` does.
 pub async fn set_project(Json(body): Json<ProjectBody>) -> Response {
     blocking(move || {
-        let (repo, process) = crate::config::save_project(&body.repo, body.process.as_deref())?;
+        let (repo, process) = crate::apps::changes::save_project(&body.repo, body.process.as_deref())?;
         Ok::<_, OttoError>(ProjectSet { repo: crate::apps::changes::home_relative(&repo), process })
     })
     .await

@@ -313,7 +313,7 @@ pub fn save_workdir(text: &str) -> Result<PathBuf, OttoError> {
 /// the result still loads. The whole read-modify-write holds `config.json.lock`, so two edits at
 /// once (the web UI saving a process while the lander is saved) both land. A leaf lock in the
 /// order documented on `state::Flock`: `change` must not take another lock.
-fn edit(change: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>) -> Result<(), OttoError>) -> Result<Config, OttoError> {
+pub(crate) fn edit(change: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>) -> Result<(), OttoError>) -> Result<Config, OttoError> {
     let path = config_path();
     let _flock = crate::state::Flock::acquire(&path.with_extension("json.lock"))?;
     let mut value = match std::fs::read_to_string(&path) {
@@ -395,64 +395,6 @@ fn words(text: Option<String>) -> Option<String> {
 /// What may change without the person, or `None` for nothing — which `none`, said in words, is too.
 pub fn allowed_changes(text: Option<String>) -> Option<String> {
     words(text).filter(|t| !t.eq_ignore_ascii_case("none"))
-}
-
-/// Remove a process. One a repository follows is refused: give the repository another first. Removing
-/// a redefined built-in brings back otto's own.
-pub fn delete_process(name: &str) -> Result<(), OttoError> {
-    let config = load()?;
-    let process = config.process(name)?;
-    let followers = config.projects_of(&process.name);
-    if !followers.is_empty() && !Process::is_builtin_name(&process.name) {
-        return Err(OttoError::usage(format!(
-            "{} follow{} \"{}\" — give {} another process first (`otto config project <repo> --process <name>`)",
-            followers.iter().map(|r| crate::apps::changes::home_relative(r)).collect::<Vec<_>>().join(", "),
-            if followers.len() == 1 { "s" } else { "" },
-            process.name,
-            if followers.len() == 1 { "it" } else { "them" }
-        )));
-    }
-    if !config.processes.iter().any(|p| p.name.eq_ignore_ascii_case(&process.name)) {
-        return Err(OttoError::usage(format!("\"{}\" is built in: redefine it instead", process.name)));
-    }
-    edit(|object| {
-        if let Some(list) = object.get_mut("processes").and_then(|l| l.as_array_mut()) {
-            list.retain(|v| !v.get("name").and_then(|n| n.as_str()).is_some_and(|n| n.eq_ignore_ascii_case(&process.name)));
-            if list.is_empty() {
-                object.remove("processes");
-            }
-        }
-        Ok(())
-    })?;
-    Ok(())
-}
-
-/// A repository as a person typed it — any checkout of it, or a directory inside one — as its main
-/// checkout, which is what a change records and what a project is kept by.
-pub fn resolve_project(repo: &str) -> Result<String, OttoError> {
-    let dir = resolve_workdir(repo)?;
-    Ok(crate::apps::changes::main_repo(&dir)?.display().to_string())
-}
-
-/// Have a repository follow a process, or (`None`) the standard one again. Returns the repository as
-/// it is kept and the process it now follows.
-pub fn save_project(repo: &str, process: Option<&str>) -> Result<(String, Process), OttoError> {
-    let repo = resolve_project(repo)?;
-    let process = process.map(|name| load()?.process(name)).transpose()?;
-    let config = edit(|object| {
-        let map = object.entry("projects").or_insert_with(|| serde_json::json!({}));
-        let map = map.as_object_mut().ok_or_else(|| OttoError::usage("\"projects\" in config.json is not an object"))?;
-        match &process {
-            Some(p) if !p.name.eq_ignore_ascii_case(STANDARD_PROCESS) => map.insert(repo.clone(), serde_json::Value::String(p.name.clone())),
-            _ => map.remove(&repo),
-        };
-        if map.is_empty() {
-            object.remove("projects");
-        }
-        Ok(())
-    })?;
-    let process = config.process_for(&repo);
-    Ok((repo, process))
 }
 
 /// The process a repository follows, as stored: `repo` is a main checkout's absolute path, as a
@@ -612,23 +554,6 @@ mod tests {
         assert!(config.projects.is_empty());
         std::fs::write(config_path(), r#"{"processes":[{"name":"reviewed","mode":"pr"}],"projects":{"/r":"reviewed"}}"#).unwrap();
         assert_eq!(load().unwrap().process_for("/r").name, "reviewed");
-        assert!(delete_process("reviewed").unwrap_err().to_string().contains("/r follows"), "a followed process is kept");
-        assert!(delete_process("standard").unwrap_err().to_string().contains("built in"));
-        std::fs::write(config_path(), r#"{"processes":[{"name":"reviewed","mode":"pr"}]}"#).unwrap();
-        delete_process("reviewed").unwrap();
-        assert!(load().unwrap().processes.is_empty());
-    }
-
-    #[test]
-    fn standard_can_be_redefined_and_reset() {
-        let _h = crate::paths::test_support::TempHome::new();
-        save_process(process("standard", LandMode::Push)).unwrap();
-        let config = load().unwrap();
-        assert_eq!(config.processes().len(), 2, "the redefinition replaces the built-in one");
-        assert_eq!(config.process_for("/any").mode, LandMode::Push);
-        delete_process("standard").unwrap();
-        assert_eq!(load().unwrap().process_for("/any").mode, LandMode::Pr);
-        assert!(delete_process("direct").unwrap_err().to_string().contains("built in"));
     }
 
     #[test]

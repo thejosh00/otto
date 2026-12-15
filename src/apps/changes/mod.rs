@@ -32,6 +32,7 @@ pub mod command;
 pub mod decide;
 pub mod human;
 pub mod landing;
+pub mod projects;
 
 use crate::clock::Timestamp;
 use crate::error::OttoError;
@@ -207,6 +208,7 @@ pub enum Move {
 }
 
 pub use crate::config::LandMode;
+pub use projects::{delete_process, resolve_project, save_project};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -4341,7 +4343,7 @@ pub(crate) mod tests {
         })
         .unwrap();
         // Any checkout of it names the repository: here, its worktree.
-        crate::config::save_project(repo.wt.to_str().unwrap(), Some("reviewed")).unwrap();
+        crate::apps::changes::save_project(repo.wt.to_str().unwrap(), Some("reviewed")).unwrap();
         let l = &list(false).unwrap().changes[0];
         assert_eq!((l.process.as_str(), l.mode), ("reviewed", LandMode::Pr));
 
@@ -4353,7 +4355,7 @@ pub(crate) mod tests {
         assert_eq!((due.todo.as_str(), due.merge_when_ready, due.land.as_deref()), ("open its pull request", true, Some("squash-merge it")));
 
         // Changing the process later doesn't change what was approved under it.
-        crate::config::save_project(repo.main.to_str().unwrap(), Some("standard")).unwrap();
+        crate::apps::changes::save_project(repo.main.to_str().unwrap(), Some("standard")).unwrap();
         assert!(crate::config::load().unwrap().projects.is_empty(), "standard is no assignment at all");
         assert_eq!(change("c-proc", 1).decision.unwrap().mode, LandMode::Pr);
         assert_eq!(list(false).unwrap().changes[0].process, "reviewed");
@@ -4444,7 +4446,7 @@ pub(crate) mod tests {
         sh(&repo.main, &["remote", "remove", "origin"]);
         let err = approve(&[seen(r("c-nor", 1))], None, None).unwrap_err();
         assert!(err.message.contains("no remote") && err.message.contains("--process direct"), "{}", err.message);
-        crate::config::save_project(repo.main.to_str().unwrap(), Some("direct")).unwrap();
+        crate::apps::changes::save_project(repo.main.to_str().unwrap(), Some("direct")).unwrap();
         approve(&[seen(r("c-nor", 1))], None, None).unwrap();
         assert_eq!(change("c-nor", 1).decision.unwrap().mode, LandMode::Push);
     }
@@ -4988,7 +4990,7 @@ pub(crate) mod tests {
         set_lander("c-stl");
         let repo = repo();
         opened_as_a_pull_request("c-st", "c-stl", &repo);
-        crate::config::save_project(repo.wt.to_str().unwrap(), Some(crate::config::DIRECT_PROCESS)).unwrap();
+        crate::apps::changes::save_project(repo.wt.to_str().unwrap(), Some(crate::config::DIRECT_PROCESS)).unwrap();
         submit("c-st", &submit_fix(&repo, "Shout")).unwrap();
 
         let v2 = || Looked { r: r("c-st", 1), version: Some(2) };
