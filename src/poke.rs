@@ -844,7 +844,7 @@ pub fn poke_run(args: PokeArgs) -> i32 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::exec::fake::FakeExec;
     use crate::exec::Output;
@@ -885,7 +885,7 @@ mod tests {
         Wake { n, started_at: deadline, deadline_at: deadline, launcher: "claude".into(), pid: Some(pid), session: None, outcome: None }
     }
 
-    fn a_check(wake_after: u32) -> Check {
+    pub(crate) fn a_check(wake_after: u32) -> Check {
         Check {
             script: "artifacts/check.sh".to_string(),
             retry_seconds: None,
@@ -914,7 +914,7 @@ mod tests {
     /// check armed — a `RunEntry` built only in memory, as `base_state` gives every other test
     /// here, would let `record_check` see `check: None` on disk and no-op. This persists it,
     /// then hands back the same `RunEntry` poke would get from `read_all_runs()`.
-    fn init_with_check(id: &str, check: Check) -> RunEntry {
+    pub(crate) fn init_with_check(id: &str, check: Check) -> RunEntry {
         crate::state::commands::test_init(id, "a goal").unwrap();
         crate::state::transaction(id, |_path, state| {
             state.status = Status::Sleeping;
@@ -1258,22 +1258,6 @@ mod tests {
         assert_eq!(decisions[0].action, Action::Error, "{:?}", decisions[0]);
         assert!(decisions[0].reason.contains("a link was found in the run directory"), "{}", decisions[0].reason);
         assert!(exec.calls.borrow().is_empty(), "nothing ran: {:?}", exec.calls.borrow());
-    }
-
-    /// `otto check` goes through the same step poke does.
-    #[test]
-    fn otto_check_refuses_a_linked_script() {
-        let _h = crate::paths::test_support::TempHome::new();
-        init_with_check("p-check-link-once", a_check(24));
-        let elsewhere = tempfile::tempdir().unwrap();
-        let marker = elsewhere.path().join("ran");
-        std::fs::write(elsewhere.path().join("theirs.sh"), format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
-        std::fs::set_permissions(elsewhere.path().join("theirs.sh"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-        let dir = crate::paths::run_dir("p-check-link-once").unwrap();
-        std::os::unix::fs::symlink(elsewhere.path().join("theirs.sh"), dir.join("artifacts/check.sh")).unwrap();
-        let refused = crate::core::try_check("p-check-link-once").map(|run| run.code).unwrap_err();
-        assert!(refused.to_string().contains("a link was found in the run directory"), "{refused}");
-        assert!(!marker.exists(), "nothing ran");
     }
 
     /// With a profile the script is started by `sandbox-exec` under it, `env` outside; without one the

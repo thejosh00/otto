@@ -96,3 +96,23 @@ mod state_commands {
         assert_eq!(check.script, crate::core::CHECK_FILE);
     }
 }
+
+mod poke {
+    use crate::poke::tests::{a_check, init_with_check};
+
+    /// `otto check` goes through the same step poke does.
+    #[test]
+    fn otto_check_refuses_a_linked_script() {
+        let _h = crate::paths::test_support::TempHome::new();
+        init_with_check("p-check-link-once", a_check(24));
+        let elsewhere = tempfile::tempdir().unwrap();
+        let marker = elsewhere.path().join("ran");
+        std::fs::write(elsewhere.path().join("theirs.sh"), format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
+        std::fs::set_permissions(elsewhere.path().join("theirs.sh"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let dir = crate::paths::run_dir("p-check-link-once").unwrap();
+        std::os::unix::fs::symlink(elsewhere.path().join("theirs.sh"), dir.join("artifacts/check.sh")).unwrap();
+        let refused = crate::core::try_check("p-check-link-once").map(|run| run.code).unwrap_err();
+        assert!(refused.to_string().contains("a link was found in the run directory"), "{refused}");
+        assert!(!marker.exists(), "nothing ran");
+    }
+}
