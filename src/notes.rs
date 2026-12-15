@@ -395,8 +395,7 @@ mod tests {
     fn note_added_lines(id: &str) -> Vec<serde_json::Value> {
         journal(id)
             .lines()
-            .filter_map(crate::core::parse_line)
-            .map(|l| l.value)
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
             .filter(|v| v["event"] == "note-added")
             .collect()
     }
@@ -428,50 +427,6 @@ mod tests {
         assert_eq!(line["about"], serde_json::json!({"kind": "change", "ref": "3", "version": 2, "event": "landed"}));
         let Event::NoteAdded { from, about: read, .. } = serde_json::from_value(line.clone()).unwrap() else { panic!("not note-added") };
         assert_eq!((from, read), (Some(NoteFrom::Otto), Some(about)));
-    }
-
-    /// Plan v3, 2.2: a plain `otto note` says neither who it is from nor what it is about — run.json
-    /// is written exactly as before.
-    #[test]
-    fn a_plain_note_has_no_from_and_no_about() {
-        let _h = TempHome::new();
-        test_init("n-plain", "a goal").unwrap();
-        let (text, origin) = crate::core::note_about_origin("n-plain", None, "Skip the e2e suite.").unwrap();
-        crate::core::add_note("n-plain", &text, false, origin).unwrap();
-        let state = read_run("n-plain").unwrap();
-        let note = &state.notes[0];
-        assert_eq!((note.from, note.about.as_ref()), (None, None));
-        let json = serde_json::to_value(note).unwrap();
-        let keys: Vec<&str> = json.as_object().unwrap().keys().map(String::as_str).collect();
-        assert_eq!(keys, vec!["id", "file", "standing", "addedAt"], "{json}");
-        let raw = std::fs::read_to_string(crate::paths::run_dir("n-plain").unwrap().join("run.json")).unwrap();
-        assert!(!raw.contains("\"from\""), "{raw}");
-        assert_eq!(read_text(&crate::paths::run_dir("n-plain").unwrap(), note), "Skip the e2e suite.\n");
-    }
-
-    /// Plan v3, 2.2: `otto note --about <output>` is the person's, about that output's version.
-    #[test]
-    fn a_note_about_an_output_names_it() {
-        let _h = TempHome::new();
-        test_init("n-out", "a goal").unwrap();
-        let p = crate::apps::outputs::Publish { key: "PROJ-4412", title: "Add rate_tier", link: Some("https://jira.example/browse/PROJ-4412"), ..Default::default() };
-        crate::apps::outputs::publish("n-out", &p).unwrap();
-        let (text, origin) = crate::core::note_about_origin("n-out", Some("proj-4412"), "  wrong component  ").unwrap();
-        assert_eq!(text, "wrong component", "plan v3 2.6: the person's words, with no \"About output\" opener");
-        crate::core::add_note("n-out", &text, false, origin).unwrap();
-        let note = read_run("n-out").unwrap().notes[0].clone();
-        assert_eq!(read_text(&crate::paths::run_dir("n-out").unwrap(), &note).trim_end(), text);
-        let json = serde_json::to_value(&note).unwrap();
-        assert_eq!(
-            (&json["from"], &json["about"]),
-            (&serde_json::json!("person"), &serde_json::json!({ "kind": "output", "ref": "proj-4412", "version": 1, "title": "Add rate_tier" }))
-        );
-        let state = read_run("n-out").unwrap();
-        let block = for_wake(&crate::paths::run_dir("n-out").unwrap(), &state).unwrap().block;
-        assert!(block.contains("), about output proj-4412@v1, \"Add rate_tier\" ---\nwrong component\n---"), "{block}");
-        // Read back by a person, it still says what it is about.
-        let views = crate::core::note_views(&crate::paths::run_dir("n-out").unwrap(), &state);
-        assert_eq!(views[0].about.as_deref(), Some("output proj-4412@v1, \"Add rate_tier\""));
     }
 
     /// Plan v3, 2.6: a title sits inside the note's header, so it is kept to one line there, and an

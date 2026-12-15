@@ -2334,33 +2334,6 @@ mod tests {
         assert!(journal.contains("\"by\":\"wake\""));
     }
 
-    /// A person's check wins: a wake can neither replace nor remove it.
-    #[test]
-    fn a_wake_cannot_replace_a_person_s_check() {
-        let _home = TempHome::new();
-        test_init("run-sc2", "g").unwrap();
-        crate::core::set_check("run-sc2", "#!/bin/sh\nexit 0\n", 24).unwrap();
-        write_script("run-sc2", "artifacts/mine.sh");
-        let err = set_check(set_check_args("run-sc2", Some("artifacts/mine.sh"))).unwrap_err();
-        assert_eq!(err.code, 2);
-        assert!(err.to_string().contains("a person set"));
-        assert!(set_check(set_check_args("run-sc2", None)).is_err());
-        assert!(!read_run("run-sc2").unwrap().check.unwrap().set_by_wake);
-    }
-
-    /// A person setting a check replaces the one the run set itself.
-    #[test]
-    fn a_person_s_check_replaces_the_run_s_own() {
-        let _home = TempHome::new();
-        test_init("run-sc3", "g").unwrap();
-        write_script("run-sc3", "artifacts/pr.sh");
-        set_check(set_check_args("run-sc3", Some("artifacts/pr.sh"))).unwrap();
-        crate::core::set_check("run-sc3", "#!/bin/sh\nexit 0\n", 24).unwrap();
-        let check = read_run("run-sc3").unwrap().check.unwrap();
-        assert!(!check.set_by_wake);
-        assert_eq!(check.script, crate::core::CHECK_FILE);
-    }
-
     #[test]
     fn a_check_that_cannot_run_is_refused_up_front() {
         let _home = TempHome::new();

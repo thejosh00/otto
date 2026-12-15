@@ -8,6 +8,8 @@ mod cli;
 mod clock;
 mod config;
 mod core;
+#[cfg(test)]
+mod kernel_with_apps_tests;
 mod detach;
 #[cfg(test)]
 mod doc_examples;
