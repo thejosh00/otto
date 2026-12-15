@@ -33,37 +33,7 @@ pub const ATTACHMENTS_MAX: usize = 10;
 /// How much of an attached file a message shows inline; past that, the path is enough.
 const ATTACHMENT_SHOW_MAX_BYTES: usize = 64 * 1024;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
-#[serde(rename_all = "kebab-case")]
-#[clap(rename_all = "kebab-case")]
-pub enum MessageKind {
-    /// Something the run made for the person to read: a report, a finding, a summary
-    Report,
-    /// Text written for the person to send to someone else — a reply, a comment. The run never
-    /// sends it itself
-    Draft,
-    /// News the person would want: a task finished, a PR merged, something worth knowing
-    Update,
-}
-
-impl MessageKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MessageKind::Report => "report",
-            MessageKind::Draft => "draft",
-            MessageKind::Update => "update",
-        }
-    }
-
-    /// How a person reads the kind, in a list.
-    pub fn label(self) -> &'static str {
-        match self {
-            MessageKind::Report => "Report",
-            MessageKind::Draft => "Draft to send",
-            MessageKind::Update => "Update",
-        }
-    }
-}
+pub use crate::state::{MessageKind, OpenMessage};
 
 /// The `.json` beside a message's body: everything about it but the body itself.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -199,21 +169,6 @@ impl crate::app::App for Messages {
             })
             .collect()
     }
-}
-
-/// A message the run has sent a person and that is still waiting for them (see `messages`). The
-/// message itself — its body, any draft, what it attached — lives in `messages/NNN-<slug>.*`; this
-/// is the index the inbox reads, so listing what needs a person never scans a run's history. A
-/// message leaves this list when the person marks it done, and its files stay.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct OpenMessage {
-    pub id: String,
-    pub kind: MessageKind,
-    pub title: String,
-    /// The message's metadata file, relative to the run directory (`messages/004-report.json`).
-    pub file: String,
-    #[serde(rename = "sentAt")]
-    pub sent_at: crate::clock::Timestamp,
 }
 
 /// Send a message: write it, add it to the run's inbox index, and journal it. Poke notifies the

@@ -17,11 +17,21 @@
 //!
 //! A missing file is not an error: it means only the built-in `claude` launcher exists.
 
-use crate::apps::changes::LandMode;
 use crate::error::OttoError;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+
+/// How an approved change lands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "kebab-case")]
+#[clap(rename_all = "kebab-case")]
+pub enum LandMode {
+    /// Onto its base branch, and pushed
+    Push,
+    /// As a pull request, which the lander keeps moving: reviewers' asks go to its author
+    Pr,
+}
 
 /// The launcher every machine has, and the default for a new run.
 pub const DEFAULT_LAUNCHER: &str = "claude";

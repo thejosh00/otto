@@ -57,8 +57,8 @@ pub fn due(state: &RunState, now: OffsetDateTime, elapsed_hours: f64, short: &st
             message: format!(
                 "Couldn't start {} times in a row{}. {} otto show {short}",
                 state.start_failures,
-                crate::story::claude_says(state.start_failure.as_deref().map(|s| crate::exec::truncate(s, 80)).as_deref()),
-                crate::story::start_failure_hint(state.start_failure.as_deref()),
+                claude_says(state.start_failure.as_deref().map(|s| crate::exec::truncate(s, 80)).as_deref()),
+                start_failure_hint(state.start_failure.as_deref()),
             ),
         });
     }
@@ -265,6 +265,26 @@ fn send(exec: &mut dyn Exec, title: &str, message: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err(crate::exec::truncate(output.merged().trim(), DETAIL_MAX_CHARS))
+    }
+}
+
+/// What a person can do about wakes that couldn't start, guessed from what claude said.
+pub fn start_failure_hint(said: Option<&str>) -> &'static str {
+    let said = said.unwrap_or("").to_lowercase();
+    if said.contains("authenticat") || said.contains("oauth") || said.contains("log in") || said.contains("login") {
+        "Log in again: run `claude` in a terminal."
+    } else if said.contains("credit") || said.contains("balance") || said.contains("billing") {
+        "Check the account's credit."
+    } else {
+        "It keeps retrying on its own."
+    }
+}
+
+/// "claude says “Failed to authenticate: …”", or nothing when it said nothing.
+pub fn claude_says(said: Option<&str>) -> String {
+    match said.filter(|s| !s.trim().is_empty()) {
+        Some(said) => format!(" — claude says “{said}”"),
+        None => " — claude exits straight away".to_string(),
     }
 }
 

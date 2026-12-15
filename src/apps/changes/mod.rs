@@ -195,16 +195,7 @@ pub enum Move {
     Nobody,
 }
 
-/// How an approved change lands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
-#[serde(rename_all = "kebab-case")]
-#[clap(rename_all = "kebab-case")]
-pub enum LandMode {
-    /// Onto its base branch, and pushed
-    Push,
-    /// As a pull request, which the lander keeps moving: reviewers' asks go to its author
-    Pr,
-}
+pub use crate::config::LandMode;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

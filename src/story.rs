@@ -91,25 +91,7 @@ pub fn glance(state: &RunState, running: bool, quiet: Option<u64>, question: Opt
     Glance { mood, line }
 }
 
-/// What a person can do about wakes that couldn't start, guessed from what claude said.
-pub fn start_failure_hint(said: Option<&str>) -> &'static str {
-    let said = said.unwrap_or("").to_lowercase();
-    if said.contains("authenticat") || said.contains("oauth") || said.contains("log in") || said.contains("login") {
-        "Log in again: run `claude` in a terminal."
-    } else if said.contains("credit") || said.contains("balance") || said.contains("billing") {
-        "Check the account's credit."
-    } else {
-        "It keeps retrying on its own."
-    }
-}
-
-/// "claude says “Failed to authenticate: …”", or nothing when it said nothing.
-pub fn claude_says(said: Option<&str>) -> String {
-    match said.filter(|s| !s.trim().is_empty()) {
-        Some(said) => format!(" — claude says “{said}”"),
-        None => " — claude exits straight away".to_string(),
-    }
-}
+pub use crate::notify::{claude_says, start_failure_hint};
 
 fn times(n: u32) -> String {
     match n {

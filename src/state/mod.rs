@@ -992,7 +992,7 @@ pub struct RunState {
     pub wake_again: Option<Look>,
     /// Messages the run has sent that the person has not yet marked done.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub messages: Vec<crate::apps::messages::OpenMessage>,
+    pub messages: Vec<OpenMessage>,
     /// Set while a person has paused the run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paused: Option<Pause>,
@@ -1421,6 +1421,54 @@ pub fn read_all_runs() -> Result<Vec<RunEntry>, OttoError> {
         }
     }
     Ok(out)
+}
+
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "kebab-case")]
+#[clap(rename_all = "kebab-case")]
+pub enum MessageKind {
+    /// Something the run made for the person to read: a report, a finding, a summary
+    Report,
+    /// Text written for the person to send to someone else — a reply, a comment. The run never
+    /// sends it itself
+    Draft,
+    /// News the person would want: a task finished, a PR merged, something worth knowing
+    Update,
+}
+
+impl MessageKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MessageKind::Report => "report",
+            MessageKind::Draft => "draft",
+            MessageKind::Update => "update",
+        }
+    }
+
+    /// How a person reads the kind, in a list.
+    pub fn label(self) -> &'static str {
+        match self {
+            MessageKind::Report => "Report",
+            MessageKind::Draft => "Draft to send",
+            MessageKind::Update => "Update",
+        }
+    }
+}
+
+/// A message the run has sent a person and that is still waiting for them (see `messages`). The
+/// message itself — its body, any draft, what it attached — lives in `messages/NNN-<slug>.*`; this
+/// is the index the inbox reads, so listing what needs a person never scans a run's history. A
+/// message leaves this list when the person marks it done, and its files stay.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OpenMessage {
+    pub id: String,
+    pub kind: MessageKind,
+    pub title: String,
+    /// The message's metadata file, relative to the run directory (`messages/004-report.json`).
+    pub file: String,
+    #[serde(rename = "sentAt")]
+    pub sent_at: crate::clock::Timestamp,
 }
 
 #[cfg(test)]
