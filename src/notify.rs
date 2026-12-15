@@ -156,7 +156,7 @@ fn app_notices(apps: &[&dyn crate::app::App], run_dir: &std::path::Path, state: 
 
 /// `pass`, with the apps whose notices are added given rather than the registry's, and `off`
 /// deciding whether anything is sent rather than the environment.
-fn pass_with(apps: &[&dyn crate::app::App], runs: &[RunEntry], now: OffsetDateTime, exec: &mut dyn Exec, dry_run: bool, off: bool) -> Vec<String> {
+pub(crate) fn pass_with(apps: &[&dyn crate::app::App], runs: &[RunEntry], now: OffsetDateTime, exec: &mut dyn Exec, dry_run: bool, off: bool) -> Vec<String> {
     let ids: Vec<String> = runs.iter().map(|r| r.id().to_string()).collect();
     let mut lines = Vec::new();
     // A run handing back a lot of code would be a banner a change: new ones across every run are
@@ -289,14 +289,14 @@ pub fn claude_says(said: Option<&str>) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::exec::fake::FakeExec;
     use crate::paths::test_support::TempHome;
     use crate::state::{test_run_state, Blocked, BlockedCause, Gate};
     use time::macros::datetime;
 
-    fn now() -> OffsetDateTime {
+    pub(crate) fn now() -> OffsetDateTime {
         datetime!(2026-09-12 12:00:00 UTC)
     }
 
@@ -312,7 +312,7 @@ mod tests {
         }
     }
 
-    fn keys(state: &RunState) -> Vec<String> {
+    pub(crate) fn keys(state: &RunState) -> Vec<String> {
         due(state, now(), 0.0, "r").into_iter().map(|n| n.key).collect()
     }
 
@@ -460,36 +460,6 @@ mod tests {
         let lines = pass_with(&[&crate::app::tests::Stub], &runs, now(), &mut exec, true, true);
         assert_eq!(lines.len(), 1);
         assert!(lines[0].contains("from the stub"), "{}", lines[0]);
-    }
-
-    /// An open message is notified through the registry (the messages app), a finished run's too,
-    /// and not by the kernel alone.
-    #[test]
-    fn an_open_message_is_notified_through_the_registry_even_when_the_run_is_done() {
-        crate::apps::register_for_tests();
-        let _home = TempHome::new();
-        crate::state::commands::test_init("n-msg", "a goal").unwrap();
-        crate::state::transaction("n-msg", |_p, s| {
-            s.status = Status::Done;
-            s.messages.push(crate::state::OpenMessage {
-                id: "001".to_string(),
-                kind: crate::state::MessageKind::Report,
-                title: "Why eval 7 fails".to_string(),
-                file: "messages/001-why.json".to_string(),
-                sent_at: Timestamp::at(now()),
-            });
-            Ok(())
-        })
-        .unwrap();
-        let runs = crate::state::read_all_runs().unwrap();
-        let mut exec = FakeExec::new();
-        assert!(keys(&crate::state::read_run("n-msg").unwrap()).is_empty(), "the kernel's own rules say nothing of messages");
-        assert!(pass_with(&[], &runs, now(), &mut exec, true, true).is_empty());
-        let lines = pass_with(crate::app::registered(), &runs, now(), &mut exec, true, true);
-        assert_eq!(lines.len(), 1, "{lines:?}");
-        assert!(lines[0].ends_with("Report: Why eval 7 fails. otto inbox"), "{}", lines[0]);
-        pass_with(crate::app::registered(), &runs, now(), &mut exec, false, true);
-        assert!(crate::state::read_run("n-msg").unwrap().notified.contains_key("message:001"));
     }
 
     #[test]
