@@ -74,12 +74,12 @@ fn no_reader_tells_a_note_only_by_its_opening_words() {
 #[test]
 fn the_notes_section_names_both_parts_as_the_prompt_does() {
     let wake = std::fs::read_to_string(support::repo_path("harness/wake/core.md")).unwrap();
-    let notes = std::fs::read_to_string(support::repo_path("src/notes.rs")).unwrap();
+    let notes = std::fs::read_to_string(support::repo_path("crates/otto-kernel/src/notes.rs")).unwrap();
     let start = wake.find("\n## Notes\n").expect("a Notes section");
     let section = &wake[start..start + wake[start + 1..].find("\n## ").unwrap() + 1];
     let flat = section.split_whitespace().collect::<Vec<_>>().join(" ");
     for part in ["Notes from the person", "What happened to your work"] {
-        assert!(notes.contains(&format!("\"{part} ({{}}).")), "src/notes.rs no longer writes {part:?}");
+        assert!(notes.contains(&format!("\"{part} ({{}}).")), "crates/otto-kernel/src/notes.rs no longer writes {part:?}");
         assert!(flat.contains(&format!("\"{part}\"")), "wake.md's Notes section doesn't name {part:?}:\n{section}");
     }
     assert!(flat.contains("not the person's words"), "{section}");

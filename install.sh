@@ -57,7 +57,7 @@ done
 
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 bin_dir="${OTTO_BIN_DIR:-$HOME/.local/bin}"
-# As otto resolves it (src/paths.rs): $OTTO_HOME if set and not empty, a leading ~ expanded.
+# As otto resolves it (crates/otto-kernel/src/paths.rs): $OTTO_HOME if set and not empty, a leading ~ expanded.
 otto_home="${OTTO_HOME:-$HOME/.otto}"
 case "$otto_home" in "~") otto_home="$HOME" ;; "~/"*) otto_home="$HOME/${otto_home#\~/}" ;; esac
 config="$otto_home/config.json"

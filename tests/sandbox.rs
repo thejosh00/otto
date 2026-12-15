@@ -378,9 +378,10 @@ fn shared_caches_and_the_tmux_directory_can_not_be_written() {
     // The wrapper made them, from outside.
     let own = format!("mkdir -p \"$O/sandbox/caches/{id}/cargo/registry\" && echo x > \"$O/sandbox/caches/{id}/cargo/registry/f\" && echo x > \"$O/sandbox/caches/{id}/xdg/f\"", id = s.id);
     s.allowed("its own caches", &own);
-    // cargo with its home moved there still finds its toolchain and builds.
+    // cargo with its home moved there still finds its toolchain and builds. The package is written by hand and is its
+    // own workspace: under target/ it sits inside otto's workspace, where `cargo new` would edit otto's Cargo.toml.
     let build = format!(
-        "export CARGO_HOME=\"$O/sandbox/caches/{id}/cargo\" CARGO_TARGET_DIR=\"$TMPDIR/t\" && cd \"$TMPDIR\" && cargo new -q --vcs none p && cd p && cargo build -q --offline",
+        "export CARGO_HOME=\"$O/sandbox/caches/{id}/cargo\" CARGO_TARGET_DIR=\"$TMPDIR/t\" && mkdir -p \"$TMPDIR/p/src\" && cd \"$TMPDIR/p\" && printf '[package]\\nname = \"p\"\\nversion = \"0.1.0\"\\nedition = \"2021\"\\n\\n[workspace]\\n' > Cargo.toml && echo 'fn main() {{}}' > src/main.rs && cargo build -q --offline",
         id = s.id
     );
     s.allowed("cargo, with its home in the run's caches", &build);

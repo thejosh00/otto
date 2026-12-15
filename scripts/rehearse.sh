@@ -55,7 +55,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 check="$here/migration-check.sh"
 
 if [ -z "$home" ]; then
-	# As otto resolves it (src/paths.rs): $OTTO_HOME if set and not empty, a leading ~ expanded.
+	# As otto resolves it (crates/otto-kernel/src/paths.rs): $OTTO_HOME if set and not empty, a leading ~ expanded.
 	home="${OTTO_HOME:-$HOME/.otto}"
 fi
 case "$home" in "~") home="$HOME" ;; "~/"*) home="$HOME/${home#\~/}" ;; esac

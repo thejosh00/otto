@@ -55,7 +55,7 @@ hash_lines() {
 	' "$run" "$category" "$file"
 }
 
-# The short id `otto` prints for a run from before numbering (src/paths.rs short_id_among): the
+# The short id `otto` prints for a run from before numbering (crates/otto-kernel/src/paths.rs short_id_among): the
 # shortest unique prefix of its slug, extended to the end of its word. `once` for gtd-task-runner.
 slug_of() {
 	case $1 in
