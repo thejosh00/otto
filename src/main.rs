@@ -111,6 +111,7 @@ fn run(command: Command) -> Result<(), OttoError> {
         Command::LiveTests { command } => match command {
             cli::LiveTestsCommand::Run { id, n } => live_tests::run(&id, n),
         },
+        Command::Contract { command } => contract_command(command),
         Command::Serve(args) => server::serve(args),
         Command::Agent { command } => match command {
             AgentCommand::Start => launchd::start(),
@@ -129,6 +130,44 @@ fn run(command: Command) -> Result<(), OttoError> {
             ServiceCommand::Restart => launchd::service_restart(),
             ServiceCommand::Status => launchd::service_status(),
         },
+    }
+}
+
+fn contract_command(command: cli::ContractCommand) -> Result<(), OttoError> {
+    use otto_kernel::contract;
+    match command {
+        cli::ContractCommand::Run { claude, json, background } => {
+            let claude = contract::claude_path(claude.as_deref());
+            let report = contract::run(&claude, &mut otto_kernel::exec::RealExec, &mut contract::token_for_d);
+            if json {
+                let value = serde_json::json!({
+                    "version": report.version,
+                    "result": report.result,
+                    "checks": report.checks,
+                });
+                println!("{}", serde_json::to_string_pretty(&value).unwrap_or_default());
+            } else if !background {
+                println!("claude {} ({})", report.version, claude.display());
+                for check in &report.checks {
+                    println!("{}", contract::check_line(check));
+                }
+                println!("{}", contract::verdict_line(&report.version, report.result));
+                if let Some(note) = &report.notified {
+                    println!("notified: {note}");
+                }
+            }
+            if report.result == contract::Outcome::Pass {
+                Ok(())
+            } else {
+                std::process::exit(1)
+            }
+        }
+        cli::ContractCommand::Status => {
+            for line in contract::status_lines(&contract::read_state()) {
+                println!("{line}");
+            }
+            Ok(())
+        }
     }
 }
 

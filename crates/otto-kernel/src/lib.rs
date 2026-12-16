@@ -25,3 +25,4 @@ pub mod notify;
 pub mod sandbox;
 pub mod platform;
 pub mod runner;
+pub mod contract;

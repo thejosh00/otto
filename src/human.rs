@@ -513,6 +513,10 @@ pub struct LsArgs {
 
 pub fn ls(args: LsArgs) -> Result<(), OttoError> {
     let view = crate::core::list_runs(args.all)?;
+    // Kept until a contract run passes: the installed claude no longer does what otto assumes.
+    if let Some(line) = otto_kernel::contract::broken_line_now() {
+        println!("{line}\n");
+    }
     // otto's own agents are listed apart, under the person's runs.
     let (agents, rows): (Vec<&crate::core::LsRow>, Vec<&crate::core::LsRow>) = view.rows.iter().partition(|r| r.role.is_some());
     let agents_line = (!agents.is_empty()).then(|| {

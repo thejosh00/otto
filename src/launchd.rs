@@ -266,6 +266,9 @@ pub fn status() -> Result<(), OttoError> {
     }
     println!("  plist:     {}", status.plist);
     println!("  log:       {}", status.log);
+    if let Some(line) = otto_kernel::contract::broken_line_now() {
+        println!("  {line}");
+    }
     Ok(())
 }
 

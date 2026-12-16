@@ -114,6 +114,12 @@ pub enum Command {
         #[command(subcommand)]
         command: LiveTestsCommand,
     },
+    /// Check that the installed claude still behaves the way otto assumes (four live sessions on
+    /// the smallest model), or say how it went last time.
+    Contract {
+        #[command(subcommand)]
+        command: ContractCommand,
+    },
     /// The only writer of a run's durable state.
     State {
         #[command(subcommand)]
@@ -385,4 +391,23 @@ mod reference {
              `OTTO_UPDATE_DOCS=1 cargo test cli_reference`"
         );
     }
+}
+
+#[derive(Subcommand, Debug)]
+pub enum ContractCommand {
+    /// Run the four checks now: a exits-by-itself, b variadic-swallows-prompt,
+    /// c transcript-path-format, d token-descriptor-sign-in. Exits 0 only if all four pass.
+    Run {
+        /// The claude to check. Default: $OTTO_CONTRACT_CLAUDE, else `claude` on PATH
+        #[arg(long)]
+        claude: Option<std::path::PathBuf>,
+        /// Print the checks as JSON
+        #[arg(long)]
+        json: bool,
+        /// Started by poke: print nothing
+        #[arg(long, hide = true)]
+        background: bool,
+    },
+    /// What the last contract run found, and the version it last passed on
+    Status,
 }

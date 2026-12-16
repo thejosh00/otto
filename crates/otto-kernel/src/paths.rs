@@ -35,6 +35,11 @@ pub fn otto_home() -> PathBuf {
     }
 }
 
+/// The claude contract's state, `$OTTO_HOME/contract.json` (`contract`): outside runs/ and config.json.
+pub fn contract_path() -> PathBuf {
+    otto_home().join("contract.json")
+}
+
 pub fn runs_dir() -> PathBuf {
     otto_home().join("runs")
 }

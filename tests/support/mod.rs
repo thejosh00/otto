@@ -115,6 +115,9 @@ pub fn otto_command() -> Command {
     // On the command as well as the process, so a test's `env_clear` before its own settings is
     // the only way to lose it, and that is checked for too.
     command.env("OTTO_NOTIFY", "off");
+    // Poke's claude contract (5.3) reads `<claude> --version` and starts live sessions on a new
+    // one: a test's poke must never start the real claude, so it reads a claude that isn't there.
+    command.env("OTTO_CONTRACT_CLAUDE", "/nonexistent/otto-test-claude");
     command
 }
 

@@ -804,7 +804,10 @@ pub fn poke_pass(args: &PokeArgs) -> PokeReport {
     // that is worth saying now rather than five minutes from now. Still under the poke lock, so
     // two overlapping passes cannot both send the same notice.
     let runs = crate::state::read_all_runs().unwrap_or_default();
-    let notices = crate::notify::pass(&runs, crate::clock::now(), &mut exec, args.dry_run);
+    let mut notices = crate::notify::pass(&runs, crate::clock::now(), &mut exec, args.dry_run);
+    // Once a pass: a version read, and the claude contract started detached when that version
+    // hasn't been checked yet. Nothing slow here; the run writes `contract.json` itself.
+    notices.extend(crate::contract::poke_check(&mut exec, args.dry_run, &mut crate::contract::spawn_background));
     // Last thing under the lock and just before this pass's lines are printed, so that they are the
     // first in the new file and `otto agent status` has them from the start.
     if keeps_log {
