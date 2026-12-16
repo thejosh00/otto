@@ -355,7 +355,14 @@ fn check(name: &str, outcome: Outcome, detail: String) -> Check {
 /// A fresh session id, through the runner.
 fn session_id(n: u32) -> String {
     let now = crate::clock::format_iso(crate::clock::now());
-    crate::runner::current().session_id(RUN_ID, n, &format!("{now}:{}", std::process::id()))
+    static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let count = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0);
+    // Unique per call: two runs in one second must not share a session (or read each other's).
+    crate::runner::current().session_id(RUN_ID, n, &format!("{now}:{}:{count}:{nanos}", std::process::id()))
 }
 
 /// Whether a transcript has a user message containing `marker`.
@@ -754,5 +761,311 @@ pub fn poke_check(exec: &mut dyn Exec, dry_run: bool, spawn: &mut dyn FnMut() ->
             ))
         }
         Err(e) => Some(format!("contract: couldn't start the claude contract for {version}: {e}")),
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::exec::{fake::FakeExec, Output};
+
+    /// A stand-in `claude`: a shell script that keeps the contract, or breaks exactly the clause
+    /// `bad` names (`a`, `b`, `c` or `d`). It never talks to anything.
+    const STAND_IN: &str = r#"#!/bin/sh
+BAD=__BAD__
+if [ "$1" = "--version" ]; then echo "9.9.9 (Claude Code)"; exit 0; fi
+prompt=""; session=""; adddir=""
+case "$1" in -*) ;; *) prompt="$1"; shift ;; esac
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --session-id) session="$2"; shift 2 ;;
+    --model) shift 2 ;;
+    --add-dir) adddir=1; shift
+      while [ $# -gt 0 ]; do case "$1" in -*) break ;; *) [ "$BAD" = b ] && prompt="$1"; shift ;; esac; done ;;
+    *) shift ;;
+  esac
+done
+if [ -n "$CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR" ]; then
+  tok=$(cat <&3)
+  if [ "$tok" != tok ] && [ "$BAD" != d ]; then echo "Invalid API key"; exit 1; fi
+fi
+[ -z "$prompt" ] && exit 0
+word=$(printf '%s' "$prompt" | sed -n 's/.*\(CONTRACT-[A-Z]\).*/\1/p')
+dir="$OTTO_CLAUDE_PROJECTS_DIR/-x"
+[ "$BAD" = c ] && dir="$OTTO_CLAUDE_PROJECTS_DIR/../elsewhere/-x"
+mkdir -p "$dir"
+printf '{"type":"user","message":{"role":"user","content":"%s"}}\n' "$prompt" > "$dir/$session.jsonl"
+printf '{"type":"assistant","message":{"content":[{"type":"text","text":"%s"}],"usage":{"input_tokens":10,"output_tokens":2,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}\n' "$word" >> "$dir/$session.jsonl"
+if [ "$BAD" = a ] && [ -z "$CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR" ] && [ -z "$adddir" ]; then sleep 30; fi
+echo "$word"
+"#;
+
+    /// Writes the stand-in into `dir`, breaking `bad` ("none" for the good one).
+    pub(crate) fn stand_in(dir: &Path, bad: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join(format!("claude-{bad}"));
+        std::fs::write(&path, STAND_IN.replace("__BAD__", bad)).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    fn with_bound<T>(f: impl FnOnce() -> T) -> T {
+        std::env::set_var("OTTO_CONTRACT_BOUND_SECS", "3");
+        let out = f();
+        std::env::remove_var("OTTO_CONTRACT_BOUND_SECS");
+        out
+    }
+
+    fn outcomes(checks: &[Check]) -> Vec<Outcome> {
+        checks.iter().map(|c| c.outcome).collect()
+    }
+
+    fn tok() -> Result<String, String> {
+        Ok("tok".to_string())
+    }
+
+    #[test]
+    fn a_claude_that_keeps_the_contract_passes_all_four() {
+        let home = crate::paths::test_support::TempHome::new();
+        let claude = stand_in(home.path(), "none");
+        let checks = with_bound(|| run_checks(&claude, &mut tok));
+        assert_eq!(outcomes(&checks), vec![Outcome::Pass; 4], "{checks:#?}");
+        assert_eq!(checks.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), CHECK_NAMES);
+        assert_eq!(verdict(&checks), Outcome::Pass);
+        assert!(checks[2].detail.contains("10 in / 2 out"), "{}", checks[2].detail);
+        assert!(checks.iter().all(|c| !c.detail.contains("tok ") && !c.detail.ends_with("tok")));
+    }
+
+    /// Each stand-in breaks one clause, and exactly that check fails, by name.
+    #[test]
+    fn each_broken_clause_fails_its_own_check_and_only_it() {
+        let home = crate::paths::test_support::TempHome::new();
+        for (i, bad) in ["a", "b", "c", "d"].iter().enumerate() {
+            let claude = stand_in(home.path(), bad);
+            let checks = with_bound(|| run_checks(&claude, &mut tok));
+            for (j, c) in checks.iter().enumerate() {
+                let want = if i == j { Outcome::Fail } else { Outcome::Pass };
+                assert_eq!(c.outcome, want, "stand-in {bad}: {}", check_line(c));
+            }
+            assert_eq!(checks[i].name, CHECK_NAMES[i]);
+            assert_eq!(verdict(&checks), Outcome::Fail);
+        }
+    }
+
+    #[test]
+    fn the_failures_say_what_they_mean() {
+        let home = crate::paths::test_support::TempHome::new();
+        let a = with_bound(|| run_checks(&stand_in(home.path(), "a"), &mut tok));
+        assert!(a[0].detail.contains("still running after 3s, killed"), "{}", a[0].detail);
+        let b = with_bound(|| run_checks(&stand_in(home.path(), "b"), &mut tok));
+        assert!(
+            b[1].detail.contains("the prompt-first ordering rule may be relaxable"),
+            "{}",
+            b[1].detail
+        );
+        let c = with_bound(|| run_checks(&stand_in(home.path(), "c"), &mut tok));
+        assert!(c[2].detail.starts_with("no transcript for check a's session"), "{}", c[2].detail);
+        let d = with_bound(|| run_checks(&stand_in(home.path(), "d"), &mut tok));
+        assert!(
+            d[3].detail.contains("the control with a bogus token signed in too"),
+            "{}",
+            d[3].detail
+        );
+    }
+
+    #[test]
+    fn no_token_is_not_run_and_not_a_pass() {
+        let home = crate::paths::test_support::TempHome::new();
+        let claude = stand_in(home.path(), "none");
+        let checks = with_bound(|| run_checks(&claude, &mut || Err("no sign-in for claude in the Keychain".to_string())));
+        assert_eq!(checks[3].outcome, Outcome::NotRun);
+        assert_eq!(checks[3].detail, "not run: no sign-in for claude in the Keychain");
+        assert_eq!(verdict(&checks), Outcome::NotRun);
+    }
+
+    /// The token comes from the sandbox's reader, here its test stand-in for the Keychain.
+    #[test]
+    fn check_d_takes_the_token_the_sandbox_reads() {
+        let home = crate::paths::test_support::TempHome::new();
+        let keychain = home.path().join("keychain.json");
+        std::fs::write(&keychain, r#"{"claudeAiOauth":{"accessToken":"tok","expiresAt":4102444800000}}"#).unwrap();
+        std::env::set_var("OTTO_TEST_KEYCHAIN_JSON_FILE", &keychain);
+        let claude = stand_in(home.path(), "none");
+        let checks = with_bound(|| run_checks(&claude, &mut token_for_d));
+        std::env::remove_var("OTTO_TEST_KEYCHAIN_JSON_FILE");
+        assert_eq!(checks[3].outcome, Outcome::Pass, "{}", checks[3].detail);
+    }
+
+    #[test]
+    fn a_run_records_its_result_and_a_pass_records_the_version() {
+        let home = crate::paths::test_support::TempHome::new();
+        std::env::set_var("OTTO_NOTIFY", "off");
+        let mut exec = crate::exec::RealExec;
+        let report = with_bound(|| run(&stand_in(home.path(), "c"), &mut exec, &mut tok));
+        assert_eq!(report.result, Outcome::Fail);
+        assert!(report
+            .notified
+            .as_deref()
+            .unwrap()
+            .contains("claude 9.9.9 (Claude Code): c transcript-path-format failed"));
+        let state = read_state();
+        assert_eq!(state.passed_on, None);
+        assert!(state.running.is_none());
+        assert_eq!(
+            broken_line(&state, Some("9.9.9 (Claude Code)")).unwrap(),
+            "claude 9.9.9 (Claude Code) breaks otto's contract: c transcript-path-format failed (otto contract status)"
+        );
+        assert_eq!(
+            broken_line(&state, Some("10.0.0 (Claude Code)")),
+            None,
+            "a different claude is installed now"
+        );
+
+        let report = with_bound(|| run(&stand_in(home.path(), "none"), &mut exec, &mut tok));
+        std::env::remove_var("OTTO_NOTIFY");
+        assert_eq!(report.result, Outcome::Pass);
+        assert!(report.notified.is_none());
+        let state = read_state();
+        assert_eq!(state.passed_on.as_deref(), Some("9.9.9 (Claude Code)"));
+        assert_eq!(broken_line(&state, Some("9.9.9 (Claude Code)")), None, "a pass clears it");
+        let text = std::fs::read_to_string(crate::paths::contract_path()).unwrap();
+        assert!(text.contains("\"passedOn\"") && text.contains("\"result\": \"pass\""), "{text}");
+    }
+
+    #[test]
+    fn a_failed_run_notifies_through_the_platform() {
+        let home = crate::paths::test_support::TempHome::new();
+        let mut exec = FakeExec::new();
+        exec.queue(Output {
+            code: 0,
+            stdout: "9.9.9 (Claude Code)\n".into(),
+            ..Default::default()
+        });
+        let prev = std::env::var_os("OTTO_NOTIFY");
+        std::env::remove_var("OTTO_NOTIFY");
+        let report = with_bound(|| run(&stand_in(home.path(), "b"), &mut exec, &mut tok));
+        if let Some(v) = prev {
+            std::env::set_var("OTTO_NOTIFY", v);
+        }
+        assert_eq!(report.result, Outcome::Fail);
+        let sent = exec.last_call().join(" ");
+        assert!(
+            sent.contains("claude contract failed") && sent.contains("b variadic-swallows-prompt failed"),
+            "{sent}"
+        );
+    }
+
+    fn version_exec() -> FakeExec {
+        let mut exec = FakeExec::new();
+        for _ in 0..4 {
+            exec.queue(Output {
+                code: 0,
+                stdout: "9.9.9 (Claude Code)\n".into(),
+                ..Default::default()
+            });
+        }
+        exec
+    }
+
+    #[test]
+    fn poke_starts_the_contract_once_per_new_version() {
+        let _home = crate::paths::test_support::TempHome::new();
+        write_state(&State {
+            passed_on: Some("9.9.8 (Claude Code)".into()),
+            ..Default::default()
+        })
+        .unwrap();
+        let mut exec = version_exec();
+        let mut spawned = 0;
+        let mut spawn = || {
+            spawned += 1;
+            Ok(std::process::id())
+        };
+        let line = poke_check(&mut exec, false, &mut spawn).expect("a new version starts it");
+        assert_eq!(
+            line,
+            "contract: started the claude contract for 9.9.9 (Claude Code) (last passed on 9.9.8 (Claude Code))"
+        );
+        assert_eq!(
+            poke_check(&mut exec, false, &mut spawn),
+            None,
+            "it is still running: a second pass leaves it"
+        );
+        assert_eq!(spawned, 1);
+        assert_eq!(exec.calls.borrow()[0][1], "--version");
+    }
+
+    #[test]
+    fn poke_leaves_a_version_it_already_ran_on() {
+        let _home = crate::paths::test_support::TempHome::new();
+        let mut never = || -> Result<u32, String> { panic!("must not start") };
+        write_state(&State {
+            passed_on: Some("9.9.9 (Claude Code)".into()),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(poke_check(&mut version_exec(), false, &mut never), None);
+        let failed = Last {
+            version: "9.9.9 (Claude Code)".into(),
+            at: "x".into(),
+            result: Outcome::Fail,
+            checks: vec![],
+        };
+        write_state(&State {
+            passed_on: Some("9.9.8".into()),
+            last: Some(failed),
+            running: None,
+        })
+        .unwrap();
+        assert_eq!(
+            poke_check(&mut version_exec(), false, &mut never),
+            None,
+            "a failed version isn't rerun every poke"
+        );
+        // No version to be had: nothing, and nothing said.
+        let mut silent = FakeExec::new();
+        silent.queue(Output {
+            code: 127,
+            ..Default::default()
+        });
+        write_state(&State::default()).unwrap();
+        assert_eq!(poke_check(&mut silent, false, &mut never), None);
+    }
+
+    #[test]
+    fn a_dead_stale_running_record_no_longer_holds_it_back() {
+        let _home = crate::paths::test_support::TempHome::new();
+        let mut gone = std::process::Command::new("/usr/bin/true").spawn().unwrap();
+        gone.wait().unwrap();
+        let old = crate::clock::format_iso(crate::clock::now() - time::Duration::minutes(20));
+        let running = Running {
+            version: "9.9.9 (Claude Code)".into(),
+            pid: gone.id(),
+            started_at: old,
+        };
+        write_state(&State {
+            running: Some(running),
+            ..Default::default()
+        })
+        .unwrap();
+        let mut spawned = 0;
+        assert!(poke_check(&mut version_exec(), false, &mut || {
+            spawned += 1;
+            Ok(1)
+        })
+        .is_some());
+        assert_eq!(spawned, 1);
+    }
+
+    #[test]
+    fn a_dry_run_says_it_would_and_starts_nothing() {
+        let _home = crate::paths::test_support::TempHome::new();
+        let mut never = || -> Result<u32, String> { panic!("a dry run starts nothing") };
+        let line = poke_check(&mut version_exec(), true, &mut never).unwrap();
+        assert_eq!(
+            line,
+            "[dry-run] would run the claude contract for 9.9.9 (Claude Code) (last passed on none)"
+        );
+        assert_eq!(read_state(), State::default(), "and records nothing");
     }
 }
