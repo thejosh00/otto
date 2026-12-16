@@ -138,4 +138,48 @@ pub mod tests {
         register_for_tests();
         FAKE.get().expect("a platform other than the fake is registered")
     }
+
+    /// Notify and the launcher's sleep guard reach the machine only through the platform, and
+    /// what they ask of it is exactly the argv otto has always run on macOS.
+    #[test]
+    fn notify_and_the_sleep_guard_ask_the_platform_for_the_macos_argv() {
+        use crate::exec::fake::FakeExec;
+        let fake = fake();
+
+        let state = crate::wake::launcher::tests::state();
+        let launcher = crate::wake::launcher::tests::all()[0].clone();
+        let argv = crate::wake::launcher::argv(&state, &launcher, "wake platform-run", "sid-platform");
+        assert!(fake.calls().contains(&vec!["sleep_guard".to_string()]));
+        if cfg!(target_os = "macos") {
+            assert_eq!(&argv[..3], ["caffeinate", "-i", "-s"]);
+        } else {
+            assert_ne!(argv[0], "caffeinate");
+        }
+
+        let mut exec = FakeExec::new();
+        crate::notify::send(&mut exec, "platform title", "platform message").unwrap();
+        assert!(fake.calls().contains(&vec!["notify".to_string(), "platform title".to_string(), "platform message".to_string()]));
+        assert_eq!(
+            exec.last_call(),
+            [
+                "osascript",
+                "-e",
+                "on run argv",
+                "-e",
+                "display notification (item 2 of argv) with title (item 1 of argv)",
+                "-e",
+                "end run",
+                "platform title",
+                "platform message",
+            ]
+        );
+    }
+
+    /// The fake never runs launchctl, so no test can load or unload a real agent.
+    #[test]
+    fn the_fake_runs_no_launchctl() {
+        let fake = fake();
+        assert!(fake.launchctl(&["print", "gui/0/platform-test"]).is_err());
+        assert!(fake.calls().contains(&vec!["launchctl".to_string(), "print".to_string(), "gui/0/platform-test".to_string()]));
+    }
 }

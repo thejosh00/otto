@@ -537,6 +537,8 @@ pub mod test_support {
     impl TempHome {
         pub fn new() -> Self {
             let lock = lock_env();
+            // A test with a home of its own reaches the platform through the fake, never the mac.
+            crate::platform::tests::register_for_tests();
             let dir = tempfile::TempDir::new().expect("tempdir");
             let previous_home = std::env::var_os("OTTO_HOME");
             let previous_skills_dir = std::env::var_os("OTTO_CLAUDE_SKILLS_DIR");

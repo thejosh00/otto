@@ -245,7 +245,7 @@ fn say(exec: &mut dyn Exec, off: bool, who: &str, title: &str, message: &str) ->
 /// Post one notification through the macOS notification centre. Title and message go in as
 /// `argv`, never spliced into the script, so nothing in a gate slug or a block detail needs
 /// escaping.
-fn send(exec: &mut dyn Exec, title: &str, message: &str) -> Result<(), String> {
+pub(crate) fn send(exec: &mut dyn Exec, title: &str, message: &str) -> Result<(), String> {
     let argv = crate::platform::current().notify_argv(title, message);
     let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
     let output = exec.exec(
