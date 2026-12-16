@@ -145,9 +145,8 @@ pub struct Started {
 fn bootstrap(domain: &str, plist_path: &Path) -> Result<(), OttoError> {
     let give_up_at = std::time::Instant::now() + BOOTSTRAP_PATIENCE;
     loop {
-        let output = std::process::Command::new("launchctl")
-            .args(["bootstrap", domain, &plist_path.display().to_string()])
-            .output()
+        let output = crate::platform::current()
+            .launchctl(&["bootstrap", domain, &plist_path.display().to_string()])
             .map_err(|e| OttoError::usage(format!("cannot run launchctl: {e}")))?;
         if output.status.success() {
             return Ok(());
@@ -174,9 +173,9 @@ fn install(job: &Job, log_path: PathBuf) -> Result<Started, OttoError> {
     let target = format!("{domain}/{}", job.label);
     // Idempotent by construction: unload first (fine if it wasn't loaded), then load
     // fresh from the plist we just wrote.
-    let _ = std::process::Command::new("launchctl").args(["bootout", &target]).output();
+    let _ = crate::platform::current().launchctl(&["bootout", &target]);
     bootstrap(&domain, &plist_path)?;
-    let _ = std::process::Command::new("launchctl").args(["enable", &target]).output();
+    let _ = crate::platform::current().launchctl(&["enable", &target]);
     Ok(Started {
         target,
         binary: binary.display().to_string(),
@@ -203,7 +202,7 @@ pub fn start() -> Result<(), OttoError> {
 fn is_loaded_label(label: &str) -> Option<bool> {
     let domain = gui_domain().ok()?;
     let target = format!("{domain}/{label}");
-    let output = std::process::Command::new("launchctl").args(["print", &target]).output().ok()?;
+    let output = crate::platform::current().launchctl(&["print", &target]).ok()?;
     Some(output.status.success())
 }
 
@@ -283,9 +282,8 @@ pub struct Stopped {
 fn unload(label: &str) -> Result<Stopped, OttoError> {
     let domain = gui_domain()?;
     let target = format!("{domain}/{label}");
-    let output = std::process::Command::new("launchctl")
-        .args(["bootout", &target])
-        .output()
+    let output = crate::platform::current()
+        .launchctl(&["bootout", &target])
         .map_err(|e| OttoError::usage(format!("cannot run launchctl: {e}")))?;
     Ok(Stopped { target, was_running: output.status.success() })
 }

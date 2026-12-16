@@ -95,12 +95,9 @@ fn claude_tail(state: &RunState, session_id: &str) -> Vec<String> {
 /// Display sleep is deliberately left alone — nobody is watching the screen.
 ///
 /// The deadline in `exec` still reaches claude: killing `caffeinate` takes down what it wraps.
+/// Which command that is, and whether there is one, is the platform's (`platform::Platform`).
 fn sleep_guard() -> Vec<String> {
-    if cfg!(target_os = "macos") {
-        vec!["caffeinate".to_string(), "-i".to_string(), "-s".to_string()]
-    } else {
-        Vec::new()
-    }
+    crate::platform::current().sleep_guard()
 }
 
 /// Set, to the run's id, in a chat's environment and nowhere else: what makes `otto state` refuse

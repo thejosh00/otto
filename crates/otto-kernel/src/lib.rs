@@ -23,3 +23,4 @@ pub mod logs;
 pub mod check_history;
 pub mod notify;
 pub mod sandbox;
+pub mod platform;

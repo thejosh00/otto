@@ -246,18 +246,10 @@ fn say(exec: &mut dyn Exec, off: bool, who: &str, title: &str, message: &str) ->
 /// `argv`, never spliced into the script, so nothing in a gate slug or a block detail needs
 /// escaping.
 fn send(exec: &mut dyn Exec, title: &str, message: &str) -> Result<(), String> {
+    let argv = crate::platform::current().notify_argv(title, message);
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
     let output = exec.exec(
-        &[
-            "osascript",
-            "-e",
-            "on run argv",
-            "-e",
-            "display notification (item 2 of argv) with title (item 1 of argv)",
-            "-e",
-            "end run",
-            title,
-            message,
-        ],
+        &argv,
         None,
         std::time::Duration::from_secs(SEND_TIMEOUT_SECONDS),
     );
