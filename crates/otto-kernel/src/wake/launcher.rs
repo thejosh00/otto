@@ -243,7 +243,12 @@ pub mod tests {
     }
 
     /// With its working directory recorded, so nothing here reads the real config's default.
+    /// Registers the fake platform as `TempHome::new()` does: every argv a test builds from this
+    /// state asks the platform for the sleep guard, and the otto binary's unit tests (in
+    /// `src/chat.rs`) have no `cfg(test)` auto-registration. Under nextest each test is its own
+    /// process, so nothing else would have registered one first.
     pub fn state() -> RunState {
+        crate::platform::tests::register_for_tests();
         let mut state = crate::state::test_run_state("r1");
         state.launcher.workdir = Some("/w/work".into());
         state
