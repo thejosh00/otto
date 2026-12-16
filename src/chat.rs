@@ -32,7 +32,7 @@ use crate::clock::Timestamp;
 use crate::error::OttoError;
 use crate::liveness::{Liveness, LockLiveness};
 use crate::state::RunState;
-use crate::wake::{launcher, transcript};
+use crate::wake::launcher;
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
@@ -180,7 +180,7 @@ pub fn chat(args: ChatArgs) -> Result<(), OttoError> {
     let shown = |dirs: &[PathBuf]| -> Vec<String> { dirs.iter().map(|d| crate::apps::changes::home_relative(&d.to_string_lossy())).collect() };
     let edits_shown = shown(&edits);
     let held_back = if matches!(held, Hold::WakeWorking) { shown(&named) } else { Vec::new() };
-    let session = transcript::chat_session_id(&id, &started.to_string());
+    let session = crate::runner::current().chat_session_id(&id, &started.to_string());
     let opening = Opening {
         state: &state,
         dir: &dir,
@@ -223,7 +223,7 @@ pub fn chat(args: ChatArgs) -> Result<(), OttoError> {
     }
     let ran = run_chat(&argv, crate::config::workdir_for(&state).as_deref(), attended);
     // The session is over whichever way it ended, so its end is journaled before any error is.
-    let used = transcript::usage_for(&id, &session);
+    let used = crate::runner::current().usage(&id, &session);
     let notes = notes_left_since(&dir, started);
     let compared = snapshot.map(|s| s.end(&dir));
     let changed = match &compared {
@@ -495,7 +495,7 @@ fn wake_transcripts(dir: &Path, state: &RunState) -> Transcripts {
             found.more = sessions.len() - i;
             break;
         }
-        if let Some(path) = transcript::find_transcript(&state.id, session) {
+        if let Some(path) = crate::runner::current().find_transcript(&state.id, session) {
             found.listed.push(WakeTranscript { wake: *wake, started: started.clone(), path });
         }
     }
@@ -677,14 +677,9 @@ impl ChatEvent {
 /// claude's own check stands, and in `manual` mode that asks the person — or, with nobody there,
 /// refuses.
 pub fn chat_argv(state: &RunState, launcher: &crate::config::LauncherDef, prompt: &str, session_id: &str, attended: bool, edits: &[std::path::PathBuf]) -> Vec<String> {
-    let mut argv = launcher::launch(state, launcher, &[format!("{}={}", CHAT_ENV, state.id), launcher::session_env(session_id)], prompt);
-    for dir in edits {
-        let dir = dir.display().to_string();
-        // Often the run's working directory already, which `launch` has told claude about.
-        if !argv.windows(2).any(|w| w[0] == "--add-dir" && w[1] == dir) {
-            argv.extend(["--add-dir".to_string(), dir]);
-        }
-    }
+    // Often the run's working directory already, which `launch` tells the model about once.
+    let edit_dirs: Vec<String> = edits.iter().map(|d| d.display().to_string()).collect();
+    let mut argv = launcher::launch(state, launcher, &[format!("{}={}", CHAT_ENV, state.id), launcher::session_env(session_id)], prompt, &edit_dirs);
     let mut allowed: Vec<&str> = READS.to_vec();
     if !attended {
         allowed.push(UNATTENDED_NOTE);
@@ -698,23 +693,19 @@ pub fn chat_argv(state: &RunState, launcher: &crate::config::LauncherDef, prompt
             refused.push(tool.clone());
         }
     }
-    argv.extend([
-        "--session-id".to_string(),
-        session_id.to_string(),
-        "--permission-mode".to_string(),
-        mode.as_claude_arg().to_string(),
-        "--append-system-prompt".to_string(),
-        HARNESS.to_string(),
-        "--allowed-tools".to_string(),
-        allowed.join(","),
-    ]);
-    if !refused.is_empty() {
-        argv.extend(["--disallowed-tools".to_string(), refused.join(",")]);
-    }
-    if !edits.is_empty() {
+    let allowed: Vec<String> = allowed.iter().map(|t| t.to_string()).collect();
+    let settings = (!edits.is_empty()).then(|| {
         let otto = std::env::current_exe().unwrap_or_else(|_| "otto".into());
-        argv.extend(["--settings".to_string(), crate::chat_edits::guard_settings(&otto)]);
-    }
+        crate::chat_edits::guard_settings(&otto)
+    });
+    argv.extend(crate::runner::current().flags(&crate::runner::Flags {
+        session_id,
+        mode,
+        system_prompt: HARNESS,
+        allowed: &allowed,
+        disallowed: &refused,
+        settings: settings.as_deref(),
+    }));
     argv
 }
 
@@ -724,6 +715,31 @@ mod argv_tests {
     use crate::wake::launcher::argv;
     use crate::wake::launcher::tests::{all, claude, joined, nono, state, SID};
 
+
+    /// A chat's whole command line, built through the registered runner, word for word: guards, the
+    /// chat's environment, the launcher, the prompt ahead of every directory (an edit folder that is
+    /// already the working directory told once, a new one after it), then the flags, settings last.
+    #[test]
+    fn a_chat_s_argv_through_the_runner_is_exactly_as_before() {
+        let mut s = state();
+        s.permission.disallowed_tools = vec!["WebFetch".into()];
+        let edits = [std::path::PathBuf::from("/w/work"), std::path::PathBuf::from("/work/threads/srx")];
+        let argv = chat_argv(&s, &claude(), "about r1", SID, true, &edits);
+        let otto = std::env::current_exe().unwrap();
+        let home = crate::paths::otto_home().display().to_string();
+        let mut expected = launcher::env_guard();
+        expected.extend([format!("OTTO_CHAT={}", s.id), format!("OTTO_SESSION_ID={SID}")]);
+        expected.extend(
+            [
+                "claude", "about r1", "--add-dir", &home, "--add-dir", "/w/work", "--add-dir", "/work/threads/srx",
+                "--session-id", SID, "--permission-mode", "auto", "--append-system-prompt", HARNESS,
+                "--allowed-tools", &READS.join(","), "--disallowed-tools", "WebFetch",
+                "--settings", &crate::chat_edits::guard_settings(&otto),
+            ]
+            .map(String::from),
+        );
+        assert_eq!(argv, expected);
+    }
 
     /// The sandbox wrapper names each session's profile by it, and reads nothing past
     /// its `--`: so a wake and a chat each tell it their session, after the guard and before the launcher,
@@ -945,7 +961,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let lines: Vec<serde_json::Value> = (1..=14u32)
             .map(|n| {
-                let session = transcript::session_id("r1", n, "2026-10-01T09:00:00Z");
+                let session = crate::wake::transcript::session_id("r1", n, "2026-10-01T09:00:00Z");
                 transcript_for(&session);
                 serde_json::json!({"ts": "2026-10-01T09:00:00Z", "event": "wake-started", "wake": n, "session": session})
             })

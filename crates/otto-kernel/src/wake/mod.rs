@@ -150,7 +150,7 @@ pub fn dry_run_line_with(argv: &[String], extra_harness: &[&str]) -> String {
 pub fn first_wake_dry_run_line(state: &crate::state::RunState, run_dir: &std::path::Path) -> Result<String, OttoError> {
     let launcher = launcher::resolve(state)?;
     let prompt = prompt::for_wake(&state.id, run_dir, state);
-    let session = transcript::session_id(&state.id, 1, &Timestamp::now().to_string());
+    let session = crate::runner::current().session_id(&state.id, 1, &Timestamp::now().to_string());
     Ok(dry_run_line(&launcher::argv(state, &launcher, &prompt, &session)))
 }
 
@@ -299,7 +299,7 @@ fn run_one_wake(apps: &[&dyn crate::app::App], args: &WakeArgs, exec: &mut dyn E
     let started = Timestamp::now();
     let deadline = Timestamp::in_minutes(deadline_minutes as i64);
     let wake_number = state.wake.as_ref().map(|w| w.n).unwrap_or(0) + 1;
-    let session = transcript::session_id(&args.id, wake_number, &started.to_string());
+    let session = crate::runner::current().session_id(&args.id, wake_number, &started.to_string());
 
     let argv = launcher::argv(&state, &launcher, &prompt, &session);
 
@@ -384,9 +384,9 @@ fn run_one_wake(apps: &[&dyn crate::app::App], args: &WakeArgs, exec: &mut dyn E
     let output = exec.exec_in(&argv_refs, workdir.as_deref(), Duration::from_secs(deadline_minutes * 60));
     // The child has exited, so its transcript is finished being written.
     let result = WakeResult {
-        usage: transcript::usage_for(&args.id, &session),
+        usage: crate::runner::current().usage(&args.id, &session),
         // A limit ends claude with a non-zero exit, so a clean one never needs the second read.
-        limit: if output.code != 0 { transcript::limit_for(&args.id, &session) } else { None },
+        limit: if output.code != 0 { crate::runner::current().limit(&args.id, &session) } else { None },
     };
 
     let finished = finish_wake(apps, &id, &run_path, started_at, &output, &result);

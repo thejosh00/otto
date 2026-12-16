@@ -5,46 +5,17 @@
 //! is backgrounded** is `Detach`, which is observability only. Conflating them leads to
 //! believing a sandbox choice is a terminal-multiplexer choice.
 //!
-//! Both launchers end in the same tail of claude flags, because those flags encode facts about
-//! what a wake *is* rather than preferences:
-//!
-//! - **No `-p`.** Print mode bills SDK credits instead of the subscription, which is the wrong
-//!   budget for every wake otto has ever run. A wake is still non-interactive without it: with
-//!   stdin at `/dev/null` and stdout on a pipe — which is exactly how `exec` spawns it — claude
-//!   runs the prompt and exits on its own. Nothing has to drive a TUI, type into a composer, or
-//!   kill anything at the end.
-//! - **The prompt comes first**, before every flag, as a positional argument. Not cosmetic:
-//!   `--add-dir`, `--allowed-tools` and `--disallowed-tools` are all variadic, so a prompt
-//!   following any of them is swallowed as one more value and the wake runs with **no prompt at
-//!   all** — silently, exit code 0, no output, nothing in the journal to explain it. `--add-dir`
-//!   is the one that makes this non-negotiable rather than merely careful: otto always passes at
-//!   least `--add-dir $OTTO_HOME`, so a trailing prompt is not an edge case, it is every wake.
-//!   Verified against a real claude in both orders.
-//! - `--session-id` — otto picks the id so it can find
-//!   `~/.claude/projects/<cwd-slug>/<id>.jsonl` afterwards and read what the wake used. Without
-//!   `-p` there is no JSON result document, so this is the whole of how a wake is measured; see
-//!   `transcript`.
-//! - `--permission-mode` — the run's recorded posture, and now the only thing standing between an
-//!   unattended wake and a tool it should not run.
-//!
-//! Four flags that used to be here are gone with `-p`, because each one is documented as working
-//! only with `--print` and is silently ignored otherwise: `--output-format json`,
-//! `--permission-prompts none`, `--no-session-persistence`, and `--max-budget-usd`. Two of those
-//! removals cost something real. There is no in-process dollar ceiling any more, so
-//! `maxWakeMinutes` is the only thing that stops a runaway wake from inside; and sessions now
-//! persist, which is merely disk — otto never resumes one, so the ephemerality that matters is
-//! unaffected.
+//! Both launchers end in the same prompt, directories and flags, which are the runner's
+//! (`runner::Runner`, claude being the only one): what they are, and why the prompt comes first,
+//! is on `runner::Claude`.
 //!
 //! **Every launcher is a prefix in front of claude.** `claude` is built in; anything else — a
 //! sandbox, typically — is a command line in `$OTTO_HOME/config.json` (see `crate::config`) that
-//! ends in running claude, so the prompt and the tail above go after it unchanged. What a sandbox
+//! ends in running claude, so the prompt and the runner's flags go after it unchanged. What a sandbox
 //! needs differently is only which directories to open, and that is its `grantFlag`: otto passes
 //! it once per directory the wake needs, ahead of the command's first `--`, so it reaches the
 //! sandbox rather than claude. Anything else a sandbox needs — seeing `~/.claude` so a skill
 //! resolves, its network allowlist — belongs to its own profile.
-//!
-//! Whatever the launcher, otto always passes `--permission-mode`, so the run's recorded posture is
-//! what takes effect even under a sandbox that would otherwise supply its own.
 //!
 //! On macOS every launcher is wrapped in `caffeinate` — see `sleep_guard`. That is a property of
 //! the machine, not of the launcher, which is why it sits in front of whichever one runs. So is
@@ -58,28 +29,18 @@ use crate::config::LauncherDef;
 use crate::error::OttoError;
 use crate::state::RunState;
 
-/// The claude flags every wake gets, whatever launcher carries them.
+/// The runner's flags every wake gets, whatever launcher carries them.
 ///
-/// Flags only — the prompt is placed by `argv`, ahead of these. See the module doc on why it
-/// cannot simply trail.
-fn claude_tail(state: &RunState, session_id: &str) -> Vec<String> {
-    let mut argv = vec![
-        "--session-id".to_string(),
-        session_id.to_string(),
-        "--permission-mode".to_string(),
-        state.permission.mode.as_claude_arg().to_string(),
-        "--append-system-prompt".to_string(),
-        super::select::harness_for(state),
-    ];
-    if !state.permission.allowed_tools.is_empty() {
-        argv.push("--allowed-tools".to_string());
-        argv.push(state.permission.allowed_tools.join(","));
-    }
-    if !state.permission.disallowed_tools.is_empty() {
-        argv.push("--disallowed-tools".to_string());
-        argv.push(state.permission.disallowed_tools.join(","));
-    }
-    argv
+/// Flags only — the prompt is placed by `launch`, ahead of these (`runner::Claude` says why).
+fn runner_tail(state: &RunState, session_id: &str) -> Vec<String> {
+    crate::runner::current().flags(&crate::runner::Flags {
+        session_id,
+        mode: state.permission.mode,
+        system_prompt: &super::select::harness_for(state),
+        allowed: &state.permission.allowed_tools,
+        disallowed: &state.permission.disallowed_tools,
+        settings: None,
+    })
 }
 
 /// The wrapper that keeps the machine awake for exactly as long as a wake is working.
@@ -157,8 +118,8 @@ pub fn resolve(state: &RunState) -> Result<LauncherDef, OttoError> {
 /// afterwards, so it is chosen by the caller before the spawn and recorded in `wake.session`.
 pub fn argv(state: &RunState, launcher: &LauncherDef, prompt: &str, session_id: &str) -> Vec<String> {
     let mut argv = sleep_guard();
-    argv.extend(launch(state, launcher, &wake_env(state, session_id), prompt));
-    argv.extend(claude_tail(state, session_id));
+    argv.extend(launch(state, launcher, &wake_env(state, session_id), prompt, &[]));
+    argv.extend(runner_tail(state, session_id));
     argv
 }
 
@@ -182,10 +143,11 @@ fn app_grants(apps: &[&dyn crate::app::App], state: &RunState) -> Vec<String> {
     apps.iter().flat_map(|app| app.grants(state)).collect()
 }
 
-/// Everything up to claude's own flags, a wake's and a chat's alike: the env guard, then `env`
+/// Everything up to the runner's own flags, a wake's and a chat's alike: the env guard, then `env`
 /// (`NAME=value`, set after the guard has cleared), the launcher with its grants, the prompt, and
-/// the directories claude is told about.
-pub fn launch(state: &RunState, launcher: &LauncherDef, env: &[String], prompt: &str) -> Vec<String> {
+/// the directories the model is told about: the run's, then `extra` (a chat's edit folders) not
+/// already among them.
+pub fn launch(state: &RunState, launcher: &LauncherDef, env: &[String], prompt: &str, extra: &[String]) -> Vec<String> {
     // The run directory is not optional. `$OTTO_HOME` is normally outside the working directory,
     // so without this the wake cannot read its own `run.json` or write its handoff — and nobody
     // is attached to widen the grant, so the wake burns its whole deadline achieving nothing.
@@ -201,6 +163,8 @@ pub fn launch(state: &RunState, launcher: &LauncherDef, env: &[String], prompt: 
     dirs.extend(app_grants(crate::app::registered(), state));
     let mut seen = std::collections::HashSet::new();
     dirs.retain(|d| seen.insert(d.clone()));
+    // Not granted to a sandbox, only told to the model: what they always were.
+    let told: Vec<String> = dirs.iter().cloned().chain(extra.iter().filter(|d| seen.insert((*d).clone())).cloned()).collect();
 
     // The guard leads, so what follows is the launcher's own command line.
     let mut argv = env_guard();
@@ -215,15 +179,8 @@ pub fn launch(state: &RunState, launcher: &LauncherDef, env: &[String], prompt: 
         command.splice(at..at, grants);
     }
     argv.extend(command);
-    // The prompt goes before every claude flag, `--add-dir` included — see the module doc. This
-    // is the case that made the rule non-negotiable: `--add-dir` is variadic and otto always
-    // passes at least one, so `claude --add-dir <home> <prompt>` fed the prompt to `--add-dir` as
-    // a second directory and ran a wake with no prompt at all.
-    argv.push(prompt.to_string());
-    for dir in &dirs {
-        argv.push("--add-dir".to_string());
-        argv.push(dir.clone());
-    }
+    // The prompt before every flag: see `runner::Claude`.
+    argv.extend(crate::runner::current().prompt_and_dirs(prompt, &told));
     argv
 }
 
@@ -249,6 +206,7 @@ pub mod tests {
     /// process, so nothing else would have registered one first.
     pub fn state() -> RunState {
         crate::platform::tests::register_for_tests();
+        crate::runner::tests::register_for_tests();
         let mut state = crate::state::test_run_state("r1");
         state.launcher.workdir = Some("/w/work".into());
         state

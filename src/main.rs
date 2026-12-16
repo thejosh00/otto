@@ -1,4 +1,4 @@
-pub use otto_kernel::{state, event, clock, paths, exec, error, liveness, spawner, detach, wake, poke, progress, gate, notes, todo, config, app, handoff, fnv, plain, logs, check_history, notify, sandbox, platform};
+pub use otto_kernel::{state, event, clock, paths, exec, error, liveness, spawner, detach, wake, poke, progress, gate, notes, todo, config, app, handoff, fnv, plain, logs, check_history, notify, sandbox, platform, runner};
 mod apps;
 mod chat;
 mod chat_edits;
@@ -52,6 +52,7 @@ fn quiet_when_reader_left() {
 fn main() {
     app::register(apps::APPS);
     platform::register(Box::new(platform::MacOs));
+    runner::register(Box::new(runner::Claude));
     quiet_when_reader_left();
     // Before any thread starts: `time` will only read the local offset in a single-threaded
     // process, and a run's time of day (`periodAt`) is on the local clock wherever it's computed.

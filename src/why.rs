@@ -381,7 +381,7 @@ fn transcript_line(id: &str, session: Option<&str>) -> String {
     let Some(session) = session else {
         return "session not recorded".to_string();
     };
-    match crate::wake::transcript::find_transcript(id, session) {
+    match crate::runner::current().find_transcript(id, session) {
         Some(path) => path.display().to_string(),
         None => format!("session {session}: no longer on disk"),
     }
