@@ -1630,6 +1630,53 @@ Options:
           Print help
 ```
 
+## `otto contract`
+
+```text
+Check that the installed claude still behaves the way otto assumes (four live sessions on the smallest model), or say how it went last time
+
+Usage: otto contract <COMMAND>
+
+Commands:
+  run     Run the four checks now: a exits-by-itself, b variadic-swallows-prompt, c transcript-path-format, d token-descriptor-sign-in. Exits 0 only if all four pass
+  status  What the last contract run found, and the version it last passed on
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help
+          Print help
+```
+
+### `otto contract run`
+
+```text
+Run the four checks now: a exits-by-itself, b variadic-swallows-prompt, c transcript-path-format, d token-descriptor-sign-in. Exits 0 only if all four pass
+
+Usage: otto contract run [OPTIONS]
+
+Options:
+      --claude <CLAUDE>
+          The claude to check. Default: $OTTO_CONTRACT_CLAUDE, else `claude` on PATH
+
+      --json
+          Print the checks as JSON
+
+  -h, --help
+          Print help
+```
+
+### `otto contract status`
+
+```text
+What the last contract run found, and the version it last passed on
+
+Usage: otto contract status
+
+Options:
+  -h, --help
+          Print help
+```
+
 ## `otto state`
 
 ```text
