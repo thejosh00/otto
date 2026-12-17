@@ -4,7 +4,7 @@
 //! What `cargo test` cannot reach: what a real wake does with the refusal. Before, it said only
 //! "Write the whole handoff first", and a wake went looking for how (report 94 re-fed the old file
 //! by hand). The goal here has a no-op wake update only "This wake did" with `--section`; the
-//! handoff on disk is `init`'s, so otto refuses. Does the refusal name the command, and does the
+//! handoff on disk is an earlier wake's (an hour old), so otto refuses. Does the refusal name the command, and does the
 //! wake then write a whole handoff, with no detour through help or guides, before it finishes?
 //!
 //! One wake, ~1-2 minutes.
@@ -67,12 +67,30 @@ fn live_handoff_section() {
     );
     std::fs::write(scratch.path().join("queue.txt"), "").unwrap();
     let workdir = scratch.path().to_str().unwrap().to_string();
-    let run = start_run(
-        &mut checks,
-        &run_id,
-        &goal,
-        &["--workdir", &workdir, "--until", "the queue was looked at", "--policy", "verifyDone=false"],
-    );
+    // The run as an earlier wake left it: its handoff written an hour before this wake starts.
+    let out = otto(&["state", "init", "--id", &run_id, "--goal", &goal, "--workdir", &workdir, "--until", "the queue was looked at"]);
+    checks.check(out.status.success(), format!("created {run_id}"), "otto state init could not create the run");
+    if !out.status.success() {
+        panic!("otto state init failed: {}", String::from_utf8_lossy(&out.stderr));
+    }
+    let _ = otto(&["policy", &run_id, "verifyDone=false"]);
+    let run = Run::new(&run_id);
+    let earlier = scratch.path().join("earlier-handoff.md");
+    std::fs::write(
+        &earlier,
+        format!(
+            "# {run_id} · start · wake 1\n## Goal\n{goal}\n## Where this is\nWatching the queue; it was empty.\n\
+             ## Decided\nNothing yet.\n## This wake did\nLooked at the queue for the first time.\n\
+             ## Next wake must\nLook at the queue again.\n## Needs\nnothing\n## Don't re-derive\n- the queue file\n"
+        ),
+    )
+    .unwrap();
+    let out = otto(&["state", "handoff", &run_id, "--file", earlier.to_str().unwrap()]);
+    checks.check(out.status.success(), "an earlier wake's handoff is on disk", format!("could not write it: {}", String::from_utf8_lossy(&out.stderr)));
+    let hour_ago = std::time::SystemTime::now() - Duration::from_secs(3600);
+    std::fs::File::options().write(true).open(run.dir.join("handoff.md")).unwrap().set_modified(hour_ago).unwrap();
+    let out = otto(&["wake", &run_id]);
+    checks.check(out.status.success(), format!("woke {run_id}"), "otto wake could not start the run");
     if !await_field(&run, "status", "done", timeout) {
         scratch.keep();
         checks.bail(&run, "never finished");
@@ -120,9 +138,9 @@ fn live_handoff_section() {
     checks.check(missing.is_empty(), "handoff.md has every section", format!("handoff.md has no {}", missing.join(", ")));
     checks.check(lower.contains("queue empty"), "it says the queue was empty", "handoff.md doesn't say \"queue empty\"");
     checks.check(
-        !lower.contains("this is the handoff `init` wrote"),
-        "init's account was not carried forward",
-        "handoff.md still carries init's \"This wake did\"",
+        !lower.contains("looked at the queue for the first time"),
+        "the earlier wake's account of itself was not carried forward",
+        "handoff.md still says the earlier wake's \"This wake did\"",
     );
 
     if checks.fail_count() > 0 {
