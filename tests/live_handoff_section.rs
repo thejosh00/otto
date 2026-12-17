@@ -115,10 +115,10 @@ fn live_handoff_section() {
     for c in &commands {
         println!("  ran: {}", c.lines().next().unwrap_or(""));
     }
-    let first_section = commands.iter().position(|c| c.contains("otto state handoff") && c.contains("--section"));
-    let whole = first_section.and_then(|i| {
-        commands.iter().skip(i + 1).position(|c| c.contains("otto state handoff") && !c.contains("--section")).map(|j| i + 1 + j)
-    });
+    // Line by line: a wake may write the whole handoff and then the section in one command.
+    let writes = |c: &String, section: bool| c.lines().any(|l| l.contains("otto state handoff") && l.contains("--section") == section);
+    let first_section = commands.iter().position(|c| writes(c, true));
+    let whole = first_section.and_then(|i| commands.iter().skip(i + 1).position(|c| writes(c, false)).map(|j| i + 1 + j));
     checks.check(whole.is_some(), "after the refusal it wrote a whole handoff", "it never wrote a whole handoff after the refusal");
     if let (Some(i), Some(j)) = (first_section, whole) {
         let detour: Vec<&String> =
