@@ -90,19 +90,40 @@ pub fn last_pass() -> std::io::Result<Option<Timestamp>> {
     }
 }
 
-fn gap_line(last: Timestamp, now: Timestamp) -> Option<String> {
-    let minutes = (now.dt() - last.dt()).whole_minutes();
-    if minutes < GAP_MINUTES {
-        return None;
-    }
-    let gap = if minutes < 60 { format!("{minutes}m") } else { format!("{}h{}m", minutes / 60, minutes % 60) };
-    Some(format!("{now} {gap} since the last pass, at {last}"))
+/// A pass that came long after the last one: when that last one was, and how long it has been.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gap {
+    pub last: Timestamp,
+    pub now: Timestamp,
+    pub minutes: i64,
 }
 
-/// The stamped line for a pass that came long after the last one. Read before this pass says
-/// anything. No earlier pass to compare with is not a gap, and a log nobody can read is not a reason
-/// to do anything but say so.
-pub fn gap_note(now: Timestamp) -> Option<String> {
+impl Gap {
+    fn between(last: Timestamp, now: Timestamp) -> Option<Self> {
+        let minutes = (now.dt() - last.dt()).whole_minutes();
+        (minutes >= GAP_MINUTES).then_some(Gap { last, now, minutes })
+    }
+
+    /// `9h12m`, or `42m` under an hour.
+    pub fn length(&self) -> String {
+        if self.minutes < 60 { format!("{}m", self.minutes) } else { format!("{}h{}m", self.minutes / 60, self.minutes % 60) }
+    }
+
+    /// The stamped line poke's log gets. Being stamped with this pass's time is what closes the
+    /// gap: the next pass reads it as the last one.
+    pub fn line(&self) -> String {
+        format!("{} {} since the last pass, at {}", self.now, self.length(), self.last)
+    }
+}
+
+fn gap_line(last: Timestamp, now: Timestamp) -> Option<String> {
+    Gap::between(last, now).map(|g| g.line())
+}
+
+/// The gap, if this pass came long after the last one. Read before this pass says anything. No
+/// earlier pass to compare with is not a gap, and a log nobody can read is not a reason to do
+/// anything but say so.
+pub fn gap(now: Timestamp) -> Option<Gap> {
     let last = match last_pass() {
         Ok(last) => last,
         Err(e) => {
@@ -113,7 +134,12 @@ pub fn gap_note(now: Timestamp) -> Option<String> {
     if last.is_none() && crate::paths::poke_log_path().is_ok_and(|log| std::fs::metadata(log).is_ok_and(|m| m.len() > 0)) {
         eprintln!("otto poke: couldn't tell when the last pass was: no stamped line in the log");
     }
-    gap_line(last?, now)
+    Gap::between(last?, now)
+}
+
+/// The stamped line for a pass that came long after the last one (`gap`, said as poke's log says it).
+pub fn gap_note(now: Timestamp) -> Option<String> {
+    gap(now).map(|g| g.line())
 }
 
 /// Each file shifted along, the oldest kept one overwritten, and the log itself last: dying at any

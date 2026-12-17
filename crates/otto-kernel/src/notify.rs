@@ -242,6 +242,25 @@ fn say(exec: &mut dyn Exec, off: bool, who: &str, title: &str, message: &str) ->
     }
 }
 
+/// The one notice for a pass that came long after the last one (plan 5.4): how long poke was down
+/// and since when, on the local clock. Sent once per gap without remembering anything: the gap's
+/// own stamped line, written to poke's log by this same pass whatever the send did, makes it the
+/// last pass the next one compares with. A failed send is a line in the report, like any other.
+/// The line is stamped with the pass's own time, like the gap line above it in poke's log.
+pub fn gap(exec: &mut dyn Exec, gap: &crate::logs::Gap, off: bool) -> String {
+    format!("{} {}", gap.now, say(exec, off, "poke", "otto · poke", &gap_message(gap)))
+}
+
+/// Whether the environment says not to send (`OTTO_NOTIFY=off`).
+pub fn off() -> bool {
+    switched_off(std::env::var(SWITCH_ENV).ok().as_deref())
+}
+
+/// The words the gap notice says.
+pub fn gap_message(gap: &crate::logs::Gap) -> String {
+    format!("poke was down {}, since {}. Runs that were due wake now.", gap.length(), crate::clock::local_clock(gap.last))
+}
+
 /// Post one notification through the macOS notification centre. Title and message go in as
 /// `argv`, never spliced into the script, so nothing in a gate slug or a block detail needs
 /// escaping.

@@ -274,9 +274,14 @@ fn a_long_gap_is_said_once() {
     assert_eq!(notes.len(), 1, "{log}");
     assert!(stamped(notes[0]), "{log}");
     assert!(notes[0].contains(" 3h0m since the last pass, at ") && notes[0].ends_with(&last), "{log}");
+    // And the one notification about it (plan 5.4), not sent here: the tests run with OTTO_NOTIFY=off.
+    let notices: Vec<&str> = log.lines().filter(|l| l.contains("poke was down")).collect();
+    assert_eq!(notices.len(), 1, "{log}");
+    assert!(stamped(notices[0]) && notices[0].contains("[not sent: OTTO_NOTIFY=off] poke was down 3h0m, since "), "{log}");
 
     s.reviver(&[]);
     assert_eq!(s.read("poke.log").matches("since the last pass").count(), 1, "the next pass says nothing: {}", s.read("poke.log"));
+    assert_eq!(s.read("poke.log").matches("poke was down").count(), 1, "nor notifies again: {}", s.read("poke.log"));
 }
 
 #[test]
@@ -288,6 +293,7 @@ fn five_minutes_or_a_first_pass_says_nothing() {
     std::fs::write(s.log("poke.log"), format!("{} nothing due (1 run(s) checked)\n", ago(5))).unwrap();
     s.reviver(&[]);
     assert!(!s.read("poke.log").contains("since the last pass"), "{}", s.read("poke.log"));
+    assert!(!s.read("poke.log").contains("poke was down"), "{}", s.read("poke.log"));
 }
 
 #[test]
@@ -310,7 +316,7 @@ fn a_log_it_cannot_rotate_or_read_changes_nothing_else() {
     s.wakes_anyway(&id);
     let log = s.read("poke.log");
     assert!(log.contains("couldn't tell when the last pass was"), "{log}");
-    assert!(!log.contains("since the last pass, at"), "{log}");
+    assert!(!log.contains("since the last pass, at") && !log.contains("poke was down"), "{log}");
 
     // A directory nothing can be renamed in.
     let over = planted(BOUND, 5);
@@ -342,5 +348,5 @@ fn a_dry_run_leaves_the_logs_alone_and_is_not_a_pass() {
     assert_eq!(s.logs()["poke.log.1"], before["poke.log.1"]);
     assert!(!s.log("poke.log.2").exists());
     let log = s.read("poke.log");
-    assert!(log.starts_with(&over) && !log.contains("since the last pass"), "{}", &log[over.len()..]);
+    assert!(log.starts_with(&over) && !log.contains("since the last pass") && !log.contains("poke was down"), "{}", &log[over.len()..]);
 }

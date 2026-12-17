@@ -778,7 +778,7 @@ pub fn poke_pass(args: &PokeArgs) -> PokeReport {
     // first, before this pass has said anything to compare with.
     let keeps_log = !args.dry_run && crate::logs::poke_writes_its_log();
     if keeps_log {
-        report.lines.extend(crate::logs::gap_note(crate::clock::Timestamp::now()));
+        report.lines.extend(gap_lines(&mut RealExec, crate::clock::Timestamp::now(), crate::notify::off()));
     }
 
     // Each app's part of the pass (the changes app's backstop for the landing step, then live tests
@@ -832,6 +832,16 @@ pub fn poke_pass(args: &PokeArgs) -> PokeReport {
     report
 }
 
+/// What a pass that keeps poke's log says first: the gap line when this pass came long after the
+/// last one, and the one notification about it (plan 5.4). Nothing when there was no gap or no
+/// earlier pass. Called only by a pass that keeps the log, so never on a dry run.
+pub fn gap_lines(exec: &mut dyn Exec, now: Timestamp, off: bool) -> Vec<String> {
+    match crate::logs::gap(now) {
+        Some(gap) => vec![gap.line(), crate::notify::gap(exec, &gap, off)],
+        None => Vec::new(),
+    }
+}
+
 /// The `otto poke` entrypoint. Returns the exit code directly (0/1/2) rather than routing
 /// through `OttoError` — there's no single "otto: <message>" to print, because the decisions
 /// themselves are the output.
@@ -867,6 +877,94 @@ pub mod tests {
     fn an_app_s_poke_pass_is_reported() {
         assert!(app_passes(&[]).is_empty());
         assert_eq!(app_passes(&[&crate::app::tests::Stub]), ["otto poke: the stub's pass"]);
+    }
+
+    /// poke's log in a scratch home, with a pass stamped `minutes_ago` before now (none: no log).
+    fn log_with_pass(minutes_ago: Option<i64>) -> std::path::PathBuf {
+        let log = crate::paths::poke_log_path().unwrap();
+        if let Some(m) = minutes_ago {
+            let at = Timestamp::at(crate::clock::now() - Duration::minutes(m));
+            std::fs::write(&log, format!("{at} nothing due (1 run(s) checked)\notto poke: unstamped\n")).unwrap();
+        }
+        log
+    }
+
+    fn sends(exec: &FakeExec) -> usize {
+        exec.calls.borrow().len()
+    }
+
+    /// Plan 5.4: a long gap is one notification saying how long and since when; the gap line is
+    /// stamped with this pass's time, so the next pass, reading it as the last, sends nothing.
+    #[test]
+    fn a_long_gap_sends_one_notification_and_the_next_pass_none() {
+        let _h = crate::paths::test_support::TempHome::new();
+        let log = log_with_pass(Some(9 * 60 + 12));
+        let mut exec = FakeExec::new();
+        let lines = gap_lines(&mut exec, Timestamp::now(), false);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[0].contains(" 9h12m since the last pass, at "), "{lines:?}");
+        assert!(lines[1].contains("notify poke") && lines[1].contains("poke was down 9h12m, since ") && lines[1].ends_with("Runs that were due wake now."), "{lines:?}");
+        assert!(Timestamp::parse(lines[1].split_whitespace().next().unwrap()).is_ok(), "stamped: {}", lines[1]);
+        assert_eq!(sends(&exec), 1);
+        let argv = exec.last_call().join(" ");
+        assert!(argv.contains("otto · poke") && argv.contains("poke was down 9h12m"), "{argv}");
+
+        // What poke prints goes to its log; the pass after it finds no gap.
+        let mut text = std::fs::read_to_string(&log).unwrap();
+        text.push_str(&(lines.join("\n") + "\n"));
+        std::fs::write(&log, text).unwrap();
+        assert!(gap_lines(&mut exec, Timestamp::now(), false).is_empty());
+        assert_eq!(sends(&exec), 1);
+    }
+
+    #[test]
+    fn a_short_gap_or_no_earlier_pass_sends_nothing() {
+        let _h = crate::paths::test_support::TempHome::new();
+        let mut exec = FakeExec::new();
+        log_with_pass(None);
+        assert!(gap_lines(&mut exec, Timestamp::now(), false).is_empty(), "no log");
+        std::fs::write(crate::paths::poke_log_path().unwrap(), "").unwrap();
+        assert!(gap_lines(&mut exec, Timestamp::now(), false).is_empty(), "an empty log");
+        log_with_pass(Some(29));
+        assert!(gap_lines(&mut exec, Timestamp::now(), false).is_empty(), "29 minutes");
+        assert_eq!(sends(&exec), 0);
+    }
+
+    /// The same threshold as the gap line: from 30 minutes, the line and the notice come together.
+    #[test]
+    fn the_notice_comes_with_the_gap_line_and_only_with_it() {
+        let _h = crate::paths::test_support::TempHome::new();
+        log_with_pass(Some(30));
+        let mut exec = FakeExec::new();
+        let lines = gap_lines(&mut exec, Timestamp::now(), false);
+        assert!(lines[0].contains(" 30m since the last pass") && lines[1].contains("poke was down 30m"), "{lines:?}");
+        assert_eq!(sends(&exec), 1);
+    }
+
+    #[test]
+    fn switched_off_sends_nothing_and_says_so() {
+        let _h = crate::paths::test_support::TempHome::new();
+        log_with_pass(Some(180));
+        let mut exec = FakeExec::new();
+        let lines = gap_lines(&mut exec, Timestamp::now(), true);
+        assert!(lines[1].contains("[not sent: OTTO_NOTIFY=off] poke was down 3h0m, since "), "{lines:?}");
+        assert_eq!(sends(&exec), 0);
+    }
+
+    /// A send that fails is a line in the report, and the gap is still closed by the stamped lines.
+    #[test]
+    fn a_failed_send_is_a_line_and_is_not_tried_again() {
+        let _h = crate::paths::test_support::TempHome::new();
+        let log = log_with_pass(Some(120));
+        let mut exec = FakeExec::new();
+        exec.queue(Output { code: 1, stderr: "osascript: no".to_string(), ..Default::default() });
+        let lines = gap_lines(&mut exec, Timestamp::now(), false);
+        assert!(lines[1].contains("could not send (osascript: no): poke was down 2h0m"), "{lines:?}");
+        let mut text = std::fs::read_to_string(&log).unwrap();
+        text.push_str(&(lines.join("\n") + "\n"));
+        std::fs::write(&log, text).unwrap();
+        assert!(gap_lines(&mut exec, Timestamp::now(), false).is_empty());
+        assert_eq!(sends(&exec), 1);
     }
 
     fn at(dt: OffsetDateTime) -> Timestamp {
