@@ -1412,11 +1412,17 @@ pub fn handoff(args: HandoffArgs) -> Result<(), OttoError> {
             let written = std::fs::metadata(&file).and_then(|meta| meta.modified()).ok();
             if let (Some(wake), Some(written)) = (started, written) {
                 if written + std::time::Duration::from_secs(2) < std::time::SystemTime::from(wake.started_at.dt()) {
-                    return Err(OttoError::usage(
+                    // Name the command: a wake told only "write the whole handoff" went looking for
+                    // how (report 94). Not carried forward for it, though: that is what this refuses.
+                    return Err(OttoError::usage(format!(
                         "handoff refused: --section replaces one section of a handoff this wake already \
                          wrote, and handoff.md still dates from before this wake started. Write the whole \
-                         handoff first, then fix a section",
-                    ));
+                         handoff first, every section, with `otto state handoff {} --stdin` (or --file), \
+                         then fix a section with --section. Starting from the last one is fine, but each \
+                         section has to be true now: one kept as it was hands the next wake an earlier \
+                         wake's account",
+                        args.id
+                    )));
                 }
             }
             let current = std::fs::read_to_string(&file).unwrap_or_default();
@@ -1928,6 +1934,8 @@ mod tests {
         let before = std::fs::read_to_string(dir.join(HANDOFF_FILE)).unwrap();
         let err = write("Run the suite.\n", Some("Next wake must")).expect_err("the handoff is an earlier wake's");
         assert!(err.to_string().contains("Write the whole handoff first"), "{err}");
+        // It names the command that does it, for this run (report 94).
+        assert!(err.to_string().contains("`otto state handoff h-section --stdin` (or --file)"), "{err}");
         assert_eq!(std::fs::read_to_string(dir.join(HANDOFF_FILE)).unwrap(), before, "nothing written");
 
         write(&whole_handoff("Here."), None).unwrap();
