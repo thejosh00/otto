@@ -2848,6 +2848,23 @@ pub fn relay(by: &str, r: &ChangeRef, who: &str, text: &str) -> Result<Change, O
     })
 }
 
+/// Whether one of the change's versions is on `base`: its head an ancestor of it, or a commit on it
+/// since the version's merge-base with the same `git patch-id --stable` (a rebase or a one-commit
+/// squash). Newest version first; a version the person already saw merged may be an older one.
+fn work_on_base(repo: &Path, base: &str, c: &Change) -> bool {
+    c.versions.iter().rev().any(|v| {
+        if ok(repo, &["merge-base", "--is-ancestor", &v.sha, base]) {
+            return true;
+        }
+        let range = format!("{}..{base}", v.base_sha);
+        let Ok(log) = git_raw(repo, &["log", "-p", "--no-merges", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", &range], None) else {
+            return false;
+        };
+        let Ok(ids) = git_raw(repo, &["patch-id", "--stable"], Some(&log)) else { return false };
+        String::from_utf8_lossy(&ids).lines().any(|l| l.split_whitespace().next() == Some(v.patch_id.as_str()))
+    })
+}
+
 fn first_line(text: &str) -> String {
     let line = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
     if line.chars().count() > 160 { format!("{}…", line.chars().take(159).collect::<String>()) } else { line.to_string() }
@@ -2855,7 +2872,7 @@ fn first_line(text: &str) -> String {
 
 /// Its pull request was merged: `sha` is on the base branch, which otto checks as for `landed`.
 /// The author is told, and woken to do what follows. Its author may say so too, when nobody else
-/// has: otto checks the commit just the same.
+/// has: otto checks the commit just the same, and that its own work is on base (`work_on_base`).
 pub fn merged(by: &str, r: &ChangeRef, sha: &str) -> Result<Change, OttoError> {
     let (by, role) = match require_lander_or_babysitter(by) {
         Ok(found) => found,
@@ -2876,6 +2893,18 @@ pub fn merged(by: &str, r: &ChangeRef, sha: &str) -> Result<Change, OttoError> {
         let base = base_ref(repo, &c.base);
         if !ok(repo, &["merge-base", "--is-ancestor", &sha, &base]) {
             return Err(OttoError::conflict(format!("{base} doesn't contain {} — fetch first (`git -C {} fetch`)", short_sha(&sha), c.repo)));
+        }
+        // Its author's word alone isn't enough: its own work must be on base, as it is or squashed
+        // to one commit. The lander and the babysitter may record a multi-commit squash.
+        if role == "author" && !work_on_base(repo, &base, c) {
+            return Err(OttoError::conflict(format!(
+                "change {}'s own work isn't on {base}: neither v{}'s head {} nor a commit with its patch is there. \
+                 An author may mark merged only what merged its own commits (fast-forward, rebase or a one-commit squash); \
+                 for any other merge, the lander or the babysitter records it (`otto state change merged` from their run)",
+                r.display(),
+                c.latest().k,
+                short_sha(&c.latest().sha)
+            )));
         }
         let local_base = ok(repo, &["merge-base", "--is-ancestor", &sha, &format!("refs/heads/{}", c.base)]);
         c.landed = Some(Landed { sha: sha.clone(), at: Timestamp::now(), local_base, note: None });
@@ -5318,6 +5347,63 @@ pub(crate) mod tests {
         submit("c-amo", &submit_fix(&other, "Shout")).unwrap();
         let err = merged("c-amo", &r("c-amo", 1), &repo_head(&other)).unwrap_err().message;
         assert!(err.contains("no pull request"), "{err}");
+    }
+
+    /// R50: a change on an open pull request, its lander `<run>l`. Returns the repo and the
+    /// version's commit, which isn't on main yet.
+    fn on_open_pr(run: &str) -> (Repo, String) {
+        test_init(run, "a goal").unwrap();
+        test_init(&format!("{run}l"), "land changes").unwrap();
+        set_lander(&format!("{run}l"));
+        let repo = repo();
+        submit(run, &submit_fix(&repo, "Shout")).unwrap();
+        approve(&[seen(r(run, 1))], Some(How { mode: LandMode::Pr, merge_when_ready: false }), None).unwrap();
+        let v1 = claim(&format!("{run}l"), &r(run, 1)).unwrap().sha.unwrap();
+        push_to_pr(&repo, &v1);
+        pr_pushed(&format!("{run}l"), &r(run, 1), &v1, Some("https://github.com/o/app/pull/50"), false).unwrap();
+        (repo, v1)
+    }
+
+    /// R50: a run can't mark its own change merged at base HEAD when its work isn't there; that
+    /// would make it over and have its branch deleted, unlanded.
+    #[test]
+    fn its_author_cant_mark_merged_when_its_work_isnt_on_base() {
+        let _h = TempHome::new();
+        let (repo, _v1) = on_open_pr("c-r50a");
+        std::fs::write(repo.main.join("b.txt"), "beta\n").unwrap();
+        sh(&repo.main, &["commit", "--quiet", "-am", "something else"]);
+        sh(&repo.main, &["push", "--quiet", "origin", "main"]);
+        let err = merged("c-r50a", &r("c-r50a", 1), &repo_head(&repo)).unwrap_err();
+        assert_eq!(err.code, 2, "a refusal: exit 2: {}", err.message);
+        assert!(err.message.contains("own work isn't on") && err.message.contains("lander or the babysitter"), "{}", err.message);
+        assert_eq!(change("c-r50a", 1).state, ChangeState::PrOpen, "nothing changed");
+        // The lander may still record it, at the commit it gave.
+        let c = merged("c-r50al", &r("c-r50a", 1), &repo_head(&repo)).unwrap();
+        assert_eq!((c.state, c.landed.unwrap().sha), (ChangeState::Merged, repo_head(&repo)));
+    }
+
+    /// R50: merged by fast-forward, its head is on base: its author may say so.
+    #[test]
+    fn its_author_marks_merged_after_a_fast_forward() {
+        let _h = TempHome::new();
+        let (repo, v1) = on_open_pr("c-r50b");
+        sh(&repo.main, &["push", "--quiet", "origin", &format!("{v1}:main")]);
+        let c = merged("c-r50b", &r("c-r50b", 1), &v1).unwrap();
+        assert_eq!((c.state, c.timeline.last().unwrap().by.as_str()), (ChangeState::Merged, "author"));
+    }
+
+    /// R50: squashed to one commit, a different sha with the same patch-id: its author may say so.
+    #[test]
+    fn its_author_marks_merged_after_a_one_commit_squash() {
+        let _h = TempHome::new();
+        let (repo, v1) = on_open_pr("c-r50c");
+        std::fs::write(repo.main.join("a.txt"), "one\nTWO\nthree\n").unwrap();
+        sh(&repo.main, &["commit", "--quiet", "-am", "Shout (#50)"]);
+        sh(&repo.main, &["push", "--quiet", "origin", "main"]);
+        let squash = repo_head(&repo);
+        assert_ne!(squash, v1);
+        let c = merged("c-r50c", &r("c-r50c", 1), &squash).unwrap();
+        assert_eq!((c.state, c.landed.unwrap().sha), (ChangeState::Merged, squash));
     }
 
     /// Report 14 of otto-feedback: the person merged the pull request on the forge while its
