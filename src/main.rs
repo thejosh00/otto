@@ -137,7 +137,12 @@ fn contract_command(command: cli::ContractCommand) -> Result<(), OttoError> {
     use otto_kernel::contract;
     match command {
         cli::ContractCommand::Run { claude, json, background } => {
+            contract::person_only()?;
+            let asked = claude.clone();
             let claude = contract::claude_path(claude.as_deref());
+            if let Some(asked) = asked.filter(|asked| *asked != claude) {
+                eprintln!("--claude {} ignored: the check hands it your Keychain sign-in, so it runs `claude` on PATH", asked.display());
+            }
             let report = contract::run(&claude, &mut otto_kernel::exec::RealExec, &mut contract::token_for_d);
             if json {
                 let value = serde_json::json!({

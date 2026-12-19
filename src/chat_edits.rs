@@ -160,7 +160,7 @@ pub(crate) fn size(dir: &Path) -> Result<(usize, u64), OttoError> {
 /// Refused from a wake or a chat, before anything is read or written.
 /// `command` and `what` say which, in the refusal.
 pub(crate) fn person_only(command: &str, what: &str) -> Result<(), OttoError> {
-    if std::env::var_os("OTTO_RUN_ID").is_some() || std::env::var_os(crate::chat::CHAT_ENV).is_some() {
+    if otto_kernel::sandbox::inside_a_run_or_chat() {
         return Err(OttoError::usage(format!(
             "`{command}` is the person's to run: {what} is refused from a wake or a chat, and nothing was changed. Ask them to run it"
         )));

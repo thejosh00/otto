@@ -398,7 +398,8 @@ pub enum ContractCommand {
     /// Run the four checks now: a exits-by-itself, b variadic-swallows-prompt,
     /// c transcript-path-format, d token-descriptor-sign-in. Exits 0 only if all four pass.
     Run {
-        /// The claude to check. Default: $OTTO_CONTRACT_CLAUDE, else `claude` on PATH
+        /// The claude to check, in tests only (with the stand-in Keychain item); otherwise ignored, as is
+        /// $OTTO_CONTRACT_CLAUDE: the check hands your sign-in to `claude` on PATH, and only to it
         #[arg(long)]
         claude: Option<std::path::PathBuf>,
         /// Print the checks as JSON

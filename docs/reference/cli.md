@@ -1656,7 +1656,7 @@ Usage: otto contract run [OPTIONS]
 
 Options:
       --claude <CLAUDE>
-          The claude to check. Default: $OTTO_CONTRACT_CLAUDE, else `claude` on PATH
+          The claude to check, in tests only (with the stand-in Keychain item); otherwise ignored, as is $OTTO_CONTRACT_CLAUDE: the check hands your sign-in to `claude` on PATH, and only to it
 
       --json
           Print the checks as JSON

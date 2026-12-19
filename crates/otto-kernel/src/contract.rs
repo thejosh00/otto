@@ -16,6 +16,7 @@
 //! `otto contract run --background` detached. The result lives in `$OTTO_HOME/contract.json`, not
 //! in config.json and not under runs/. The token is never printed, logged or written.
 
+use crate::error::OttoError;
 use crate::exec::Exec;
 use serde::{Deserialize, Serialize};
 use std::io::Read;
@@ -114,8 +115,13 @@ pub fn write_state(state: &State) -> Result<(), String> {
     std::fs::rename(&tmp, &path).map_err(|e| format!("couldn't write {}: {e}", path.display()))
 }
 
-/// The claude the contract is about: `explicit`, else `OTTO_CONTRACT_CLAUDE`, else `claude` on PATH.
+/// The claude the contract is about. Check d hands it the person's Keychain token, so it is `claude` on
+/// PATH whatever was asked: `explicit` (`--claude`), else `OTTO_CONTRACT_CLAUDE`, is taken only when the
+/// token is the tests' stand-in (`sandbox::stand_in_keychain`).
 pub fn claude_path(explicit: Option<&Path>) -> PathBuf {
+    if crate::sandbox::stand_in_keychain().is_none() {
+        return PathBuf::from("claude");
+    }
     if let Some(path) = explicit {
         return path.to_path_buf();
     }
@@ -123,6 +129,19 @@ pub fn claude_path(explicit: Option<&Path>) -> PathBuf {
         Some(v) if !v.is_empty() => PathBuf::from(v),
         _ => PathBuf::from("claude"),
     }
+}
+
+/// `otto contract run` is the person's alone: it reads their Keychain sign-in and hands it to claude, so it
+/// is refused (exit 2) from a wake or a chat, before anything is read or run.
+pub fn person_only() -> Result<(), OttoError> {
+    if crate::sandbox::inside_a_run_or_chat() {
+        return Err(OttoError::conflict(
+            "`otto contract run` is the person's to run: it reads your Keychain sign-in and hands it to claude, so it is \
+             refused from a wake or a chat, and nothing was run. Run it yourself from a terminal outside otto, or leave it \
+             to poke, which starts it when claude's version changes",
+        ));
+    }
+    Ok(())
 }
 
 fn bound() -> Duration {
@@ -169,6 +188,17 @@ fn failed_names(last: &Last) -> String {
         .map(|c| c.name.as_str())
         .collect();
     names.join(", ")
+}
+
+/// Why the checks that didn't run didn't: `d token-on-fd3: no sign-in …`, joined.
+fn not_run_why(last: &Last) -> String {
+    let why: Vec<String> = last
+        .checks
+        .iter()
+        .filter(|c| c.outcome == Outcome::NotRun)
+        .map(|c| format!("{}: {}", c.name, c.detail.strip_prefix("not run: ").unwrap_or(&c.detail)))
+        .collect();
+    why.join("; ")
 }
 
 /// `broken_line` for the installed claude, read with a short `--version`.
@@ -612,7 +642,8 @@ pub struct RunReport {
 }
 
 /// A whole contract run: version, `running` recorded, the checks, then `last` (and `passedOn` on a
-/// pass) recorded, and a notification when it didn't pass.
+/// pass) recorded, and a notification when it didn't pass. A run whose checks couldn't all run (NotRun)
+/// notifies that, and records no `last`, so poke starts it again.
 pub fn run(claude: &Path, exec: &mut dyn Exec, token: &mut dyn FnMut() -> Result<String, String>) -> RunReport {
     let version = version_with(exec, claude).unwrap_or_else(|| "unknown".to_string());
     let mut state = read_state();
@@ -635,19 +666,29 @@ pub fn run(claude: &Path, exec: &mut dyn Exec, token: &mut dyn FnMut() -> Result
         result,
         checks: checks.clone(),
     };
-    let notified = (result != Outcome::Pass).then(|| {
-        let message = format!("claude {version}: {} failed. otto contract status", failed_names(&last));
+    // NotRun is "couldn't check", not a verdict: `last` is left alone, so the next poke tries again.
+    let (title, message) = match result {
+        Outcome::Pass => (None, String::new()),
+        Outcome::Fail => (Some("claude contract failed"), format!("claude {version}: {} failed. otto contract status", failed_names(&last))),
+        Outcome::NotRun => (
+            Some("claude contract couldn't run"),
+            format!("claude {version}: couldn't run the claude contract check ({}). otto's next poke tries again", not_run_why(&last)),
+        ),
+    };
+    let notified = title.map(|title| {
         let off = std::env::var("OTTO_NOTIFY").is_ok_and(|v| v.trim().eq_ignore_ascii_case("off"));
         if off {
             format!("[not sent: OTTO_NOTIFY=off] {message}")
         } else {
-            match crate::notify::send(exec, "claude contract failed", &message) {
+            match crate::notify::send(exec, title, &message) {
                 Ok(()) => message,
                 Err(e) => format!("could not send ({e}): {message}"),
             }
         }
     });
-    state.last = Some(last);
+    if result != Outcome::NotRun {
+        state.last = Some(last);
+    }
     let _ = write_state(&state);
     RunReport {
         version,
@@ -894,6 +935,65 @@ echo "$word"
         let checks = with_bound(|| run_checks(&claude, &mut token_for_d));
         std::env::remove_var("OTTO_TEST_KEYCHAIN_JSON_FILE");
         assert_eq!(checks[3].outcome, Outcome::Pass, "{}", checks[3].detail);
+    }
+
+    /// R52: check d hands the person's Keychain token to the claude it runs, so outside the tests' stand-in
+    /// Keychain neither `--claude` nor `OTTO_CONTRACT_CLAUDE` picks it: only `claude` on PATH is executed.
+    #[test]
+    fn the_persons_token_goes_only_to_the_claude_on_path() {
+        let home = crate::paths::test_support::TempHome::new();
+        let elsewhere = home.path().join("x");
+        let prev = std::env::var_os("OTTO_TEST_KEYCHAIN_JSON_FILE");
+        std::env::remove_var("OTTO_TEST_KEYCHAIN_JSON_FILE");
+        std::env::set_var("OTTO_CONTRACT_CLAUDE", &elsewhere);
+        let asked = claude_path(Some(Path::new("./x")));
+        let from_env = claude_path(None);
+        let mut exec = version_exec();
+        version_with(&mut exec, &asked);
+        let ran = exec.calls.borrow()[0][0].clone();
+        // With the stand-in Keychain (tests only), the override is honoured.
+        let keychain = home.path().join("keychain.json");
+        std::env::set_var("OTTO_TEST_KEYCHAIN_JSON_FILE", &keychain);
+        let in_tests = (claude_path(Some(Path::new("./x"))), claude_path(None));
+        std::env::remove_var("OTTO_CONTRACT_CLAUDE");
+        match prev {
+            Some(v) => std::env::set_var("OTTO_TEST_KEYCHAIN_JSON_FILE", v),
+            None => std::env::remove_var("OTTO_TEST_KEYCHAIN_JSON_FILE"),
+        }
+        assert_eq!(asked, PathBuf::from("claude"), "--claude ./x is ignored with the real token");
+        assert_eq!(from_env, PathBuf::from("claude"), "so is OTTO_CONTRACT_CLAUDE");
+        assert_eq!(ran, "claude", "and the claude executed is the one on PATH");
+        assert_eq!(in_tests, (PathBuf::from("./x"), elsewhere));
+    }
+
+    /// R52: a run whose check couldn't run (here, no sign-in for d) says so, leaves `last` unset, and the next
+    /// poke starts it again — not "failed", and not held back until the next claude release.
+    #[test]
+    fn a_check_that_could_not_run_is_retried_at_the_next_poke() {
+        let home = crate::paths::test_support::TempHome::new();
+        std::env::set_var("OTTO_NOTIFY", "off");
+        let mut exec = crate::exec::RealExec;
+        let mut no_token = || Err("no sign-in for claude in the Keychain".to_string());
+        let report = with_bound(|| run(&stand_in(home.path(), "none"), &mut exec, &mut no_token));
+        std::env::remove_var("OTTO_NOTIFY");
+        assert_eq!(report.result, Outcome::NotRun);
+        let notified = report.notified.unwrap();
+        assert!(
+            notified.contains("couldn't run the claude contract check (d token-descriptor-sign-in: no sign-in for claude in the Keychain)"),
+            "{notified}"
+        );
+        assert!(!notified.contains("failed"), "{notified}");
+        let state = read_state();
+        assert!(state.last.is_none(), "no verdict is recorded for the version: {state:?}");
+        assert!(state.running.is_none());
+        assert_eq!(broken_line(&state, Some("9.9.9 (Claude Code)")), None, "nor is claude said to break the contract");
+        let mut spawned = 0;
+        let line = poke_check(&mut version_exec(), false, &mut || {
+            spawned += 1;
+            Ok(std::process::id())
+        });
+        assert!(line.is_some_and(|l| l.starts_with("contract: started the claude contract for 9.9.9")));
+        assert_eq!(spawned, 1, "the next poke starts it again");
     }
 
     #[test]

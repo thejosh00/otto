@@ -70,6 +70,8 @@ impl Scratch {
             .env_remove("TMUX")
             .env_remove("OTTO_RUN_ID")
             .env_remove("OTTO_RUN_DIR")
+            .env_remove("OTTO_STATE")
+            .env_remove("OTTO_CHAT")
             .output()
             .unwrap()
     }
@@ -111,7 +113,45 @@ fn no_token_leaves_d_not_run_and_the_run_not_a_pass() {
     let said = text(&out);
     assert_eq!(out.status.code(), Some(1), "{said}");
     assert!(said.contains("d token-descriptor-sign-in: not run — not run: couldn't read the stand-in Keychain item"), "{said}");
-    assert_eq!(s.state()["last"]["result"], "not-run");
+    // R52: a check that couldn't run is no verdict: nothing is recorded for the version, so poke retries it.
+    assert!(said.contains("couldn't run the claude contract check (d token-descriptor-sign-in: couldn't read the stand-in Keychain item"), "{said}");
+    assert!(s.state()["last"].is_null(), "{}", s.state());
+}
+
+/// R52: from a wake (`OTTO_RUN_ID`, `OTTO_STATE`) or a chat (`OTTO_CHAT`), `otto contract run` exits 2, says why
+/// and what to do instead, and runs nothing: no claude, no token, no `contract.json`.
+#[test]
+fn contract_run_is_refused_from_a_wake_or_a_chat() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Scratch::new();
+    let marker = s.root.join("claude-ran");
+    let claude = s.root.join("claude-marks");
+    std::fs::write(&claude, format!("#!/bin/sh\ntouch {}\necho '9.9.9 (Claude Code)'\n", marker.display())).unwrap();
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    for variable in ["OTTO_RUN_ID", "OTTO_CHAT", "OTTO_STATE"] {
+        for args in [vec!["contract", "run"], vec!["contract", "run", "--claude", claude.to_str().unwrap()], vec!["contract", "run", "--background"]] {
+            let out = support::otto_command()
+                .args(&args)
+                .env("OTTO_HOME", s.root.join("home"))
+                .env("OTTO_CONTRACT_CLAUDE", &claude)
+                .env("OTTO_TEST_KEYCHAIN_JSON_FILE", s.keychain())
+                .env("OTTO_NOTIFY", "off")
+                .env("OTTO_CLAUDE_PROJECTS_DIR", s.root.join("projects"))
+                .env("TMUX_TMPDIR", &s.root)
+                .env_remove("OTTO_RUN_ID")
+                .env_remove("OTTO_STATE")
+                .env_remove("OTTO_CHAT")
+                .env(variable, "11")
+                .output()
+                .unwrap();
+            let said = text(&out);
+            assert_eq!(out.status.code(), Some(2), "{variable} otto {args:?}: {said}");
+            assert!(said.contains("is the person's to run") && said.contains("refused from a wake or a chat"), "{said}");
+            assert!(said.contains("Run it yourself from a terminal outside otto"), "says what to do instead: {said}");
+            assert!(!marker.exists(), "{variable} otto {args:?}: the claude was run");
+            assert!(!s.root.join("home/contract.json").exists(), "nothing was recorded");
+        }
+    }
 }
 
 fn wait_for_last(s: &Scratch) -> serde_json::Value {

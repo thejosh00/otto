@@ -659,6 +659,12 @@ pub fn ensure_wrapper(otto: &Path) -> Result<PathBuf, OttoError> {
     Ok(path)
 }
 
+/// Whether this process was started from a wake (`OTTO_RUN_ID`, `OTTO_STATE`) or a chat (`OTTO_CHAT`): what is
+/// the person's alone — the sandbox switches, a chat's folders, `otto contract run` — is refused there.
+pub fn inside_a_run_or_chat() -> bool {
+    ["OTTO_RUN_ID", "OTTO_STATE", crate::wake::launcher::CHAT_ENV].iter().any(|v| std::env::var_os(v).is_some())
+}
+
 /// The run a wrapper was started for: a wake says `OTTO_RUN_ID`, a chat `OTTO_CHAT`.
 fn run_from_env() -> Option<String> {
     std::env::var("OTTO_RUN_ID").ok().or_else(|| std::env::var(crate::wake::launcher::CHAT_ENV).ok()).filter(|id| !id.is_empty())
@@ -706,14 +712,27 @@ fn read_token(deadline: Option<time::OffsetDateTime>) -> Result<String, String> 
 }
 
 /// The token for something otto starts from outside any sandbox (`live_tests`), lasting to `deadline`.
-/// `OTTO_TEST_KEYCHAIN_JSON_FILE` is test-only: a file standing in for claude's Keychain item, so the
-/// automated tests never touch the real Keychain. It goes through the same `lasting_token` check.
+/// `OTTO_TEST_KEYCHAIN_JSON_FILE` (`stand_in_keychain`) is test-only: a file standing in for claude's Keychain
+/// item, so the automated tests never touch the real Keychain. It goes through the same `lasting_token` check.
 pub fn token_lasting_to(deadline: time::OffsetDateTime) -> Result<String, String> {
-    if let Some(file) = std::env::var_os("OTTO_TEST_KEYCHAIN_JSON_FILE") {
+    if let Some(file) = stand_in_keychain() {
         let json = std::fs::read(&file).map_err(|e| format!("couldn't read the stand-in Keychain item: {e}"))?;
         return lasting_token(&json, crate::clock::now(), Some(deadline));
     }
     read_token(Some(deadline))
+}
+
+/// The file standing in for claude's Keychain item, `OTTO_TEST_KEYCHAIN_JSON_FILE`. Honoured only in tests
+/// and `test-support` builds: an installed otto always reads the real Keychain.
+#[cfg(any(test, feature = "test-support"))]
+pub fn stand_in_keychain() -> Option<std::ffi::OsString> {
+    std::env::var_os("OTTO_TEST_KEYCHAIN_JSON_FILE").filter(|v| !v.is_empty())
+}
+
+/// Never, outside tests: an installed otto always reads the real Keychain.
+#[cfg(not(any(test, feature = "test-support")))]
+pub fn stand_in_keychain() -> Option<std::ffi::OsString> {
+    None
 }
 
 /// How long before it runs out claude will renew its own sign-in, less a minute: claude renews in the last
