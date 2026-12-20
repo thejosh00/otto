@@ -76,7 +76,10 @@ impl crate::app::App for Changes {
     /// The backstop for the landing step: the lander asked for something to be landed and the
     /// wake's parent never got to it (it was killed).
     fn poke_pass(&self) -> Vec<String> {
-        landing::backstop()
+        let mut lines = landing::backstop();
+        // And for realdiff: a version whose wake's parent died before running it.
+        lines.extend(realdiff::backstop(&crate::liveness::LockLiveness, &realdiff::start_detached));
+        lines
     }
 
     fn grants(&self, state: &RunState) -> Vec<String> {

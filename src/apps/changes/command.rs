@@ -19,6 +19,10 @@ pub enum ChangeCommand {
     Due(DueArgs),
     /// The babysitter: every open pull request that has moved since it last looked
     Watch(WatchArgs),
+    /// otto's own: run the realdiff a run's change versions are waiting on, outside any wake (poke
+    /// starts it for a version whose wake's parent died before running it)
+    #[command(hide = true)]
+    Realdiff(RealdiffArgs),
     /// The babysitter: it changed the code on a pull request itself, as the person allowed — the
     /// lander pushes it
     Fix(FixArgs),
@@ -237,6 +241,12 @@ pub struct WithdrawArgs {
 }
 
 #[derive(clap::Args, Debug)]
+pub struct RealdiffArgs {
+    /// The run whose change versions are waiting on realdiff
+    pub id: String,
+}
+
+#[derive(clap::Args, Debug)]
 pub struct DueArgs {
     /// The lander run: its number or name
     pub lander: String,
@@ -331,6 +341,17 @@ pub fn run(command: ChangeCommand) -> Result<(), OttoError> {
         }
         ChangeCommand::Due(a) => due(a),
         ChangeCommand::Watch(a) => watch(a),
+        ChangeCommand::Realdiff(a) => {
+            if std::env::var_os("OTTO_RUN_ID").is_some() {
+                return Err(OttoError::usage("realdiff is otto's to run, after a wake and outside it, not from inside one"));
+            }
+            let id = crate::paths::resolve_run_id(&a.id)?;
+            let root = changes::realdiff::root();
+            for line in changes::realdiff::run_pending(&id, &root, &changes::realdiff::Bun) {
+                println!("{line}");
+            }
+            Ok(())
+        }
         ChangeCommand::Fix(a) => {
             let r = ChangeRef::parse(&a.change)?;
             let given = std::path::Path::new(&a.summary_file);

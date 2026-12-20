@@ -141,13 +141,49 @@ pub fn folder(run: &str, n: u32, k: u32) -> String {
     format!("{}-{n}/v{k}", crate::paths::short_id(run))
 }
 
-/// Claims the version: true once, ever, for a folder.
-pub fn claim(root: &Path, folder: &str) -> bool {
+/// A claim older than this whose run never finished is taken to have died with its process: the
+/// version may be claimed again. Far past any realdiff (lectio's takes minutes).
+pub const STALE_HOURS: i64 = 3;
+
+/// Claims the version at `now`: true once for a folder, unless that claim went stale (`STALE_HOURS`)
+/// without its run writing `done`. `claimed` holds the claiming process and when.
+pub fn claim(root: &Path, folder: &str, now: OffsetDateTime) -> bool {
     let dir = root.join(folder);
     if std::fs::create_dir_all(&dir).is_err() {
         return false;
     }
-    std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join("claimed")).is_ok()
+    let file = dir.join("claimed");
+    let take = || {
+        use std::io::Write;
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&file)
+            .and_then(|mut f| writeln!(f, "{} {}", std::process::id(), crate::clock::format_iso(now)))
+            .is_ok()
+    };
+    if take() {
+        return true;
+    }
+    if dir.join("done").exists() || !stale(&file, now) {
+        return false;
+    }
+    // Stale: whoever removes it first takes it again; a racer's create_new loses.
+    std::fs::remove_file(&file).is_ok() && take()
+}
+
+/// A claim made before `now - STALE_HOURS` (an unreadable one counts by its file's time).
+fn stale(file: &Path, now: OffsetDateTime) -> bool {
+    let at = std::fs::read_to_string(file)
+        .ok()
+        .and_then(|t| t.split_whitespace().nth(1).and_then(|w| crate::clock::parse_iso(w).ok()))
+        .or_else(|| std::fs::metadata(file).and_then(|m| m.modified()).ok().map(OffsetDateTime::from));
+    at.is_some_and(|at| at < now - time::Duration::hours(STALE_HOURS))
+}
+
+/// Marks a claimed version finished: its claim never goes stale.
+fn finish(root: &Path, folder: &str) {
+    let _ = std::fs::write(root.join(folder).join("done"), "");
 }
 
 fn last_lines(text: &str) -> Vec<String> {
@@ -250,10 +286,11 @@ pub fn run_pending(run_id: &str, root: &Path, runner: &dyn Runner) -> Vec<String
     let mut lines = Vec::new();
     for (n, k, repo, base_sha, sha) in pending {
         let folder = folder(run_id, n, k);
-        if !claim(root, &folder) {
+        if !claim(root, &folder, crate::clock::now()) {
             continue;
         }
         let got = run(root, &Job { repo: Path::new(&repo), base_sha: &base_sha, sha: &sha, folder: folder.clone() }, runner);
+        finish(root, &folder);
         let summary = root.join(&folder).join("out").join("summary.txt");
         let r = super::ChangeRef { run: run_id.to_string(), n };
         let written = super::with_change(&r, |path, _, c| {
@@ -273,6 +310,51 @@ pub fn run_pending(run_id: &str, root: &Path, runner: &dyn Runner) -> Vec<String
         });
     }
     lines
+}
+
+/// Runs with a version waiting on realdiff that nothing is running: unclaimed, or its claim stale.
+pub fn orphaned(root: &Path, now: OffsetDateTime) -> Vec<String> {
+    crate::paths::all_run_ids()
+        .into_iter()
+        .filter(|run| {
+            let Ok(dir) = crate::paths::run_dir(run) else { return false };
+            super::index_or_empty(&dir).changes.iter().any(|c| {
+                c.versions.iter().any(|v| {
+                    v.realdiff.as_ref().is_some_and(|r| r.verdict == Verdict::Pending) && {
+                        let at = root.join(folder(run, c.n, v.k));
+                        !at.join("done").exists() && (!at.join("claimed").exists() || stale(&at.join("claimed"), now))
+                    }
+                })
+            })
+        })
+        .collect()
+}
+
+/// Poke's pass: for each run with an orphaned version and no wake running, start
+/// `otto state change realdiff <run>` in the background, so poke doesn't wait minutes on it.
+pub fn backstop(liveness: &dyn crate::liveness::Liveness, start: &dyn Fn(&str) -> Result<(), String>) -> Vec<String> {
+    orphaned(&root(), crate::clock::now())
+        .into_iter()
+        .filter(|run| !liveness.probe(run).is_busy())
+        .map(|run| match start(&run) {
+            Ok(()) => format!("realdiff {}: started for a version its wake left waiting", crate::paths::short_id(&run)),
+            Err(e) => format!("realdiff {}: couldn't start: {e}", crate::paths::short_id(&run)),
+        })
+        .collect()
+}
+
+/// Starts `otto state change realdiff <run>` and doesn't wait for it.
+pub fn start_detached(run: &str) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    std::process::Command::new(exe)
+        .args(["state", "change", "realdiff", run])
+        .env_remove("OTTO_RUN_ID")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(drop)
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -354,16 +436,29 @@ mod tests {
     #[test]
     fn a_version_is_claimed_once() {
         let tmp = tempfile::tempdir().unwrap();
-        assert!(claim(tmp.path(), "r-1/v1"));
-        assert!(!claim(tmp.path(), "r-1/v1"), "never twice");
-        assert!(claim(tmp.path(), "r-1/v2"));
+        let now = OffsetDateTime::now_utc();
+        assert!(claim(tmp.path(), "r-1/v1", now));
+        assert!(!claim(tmp.path(), "r-1/v1", now), "never twice");
+        assert!(claim(tmp.path(), "r-1/v2", now));
+    }
+
+    #[test]
+    fn a_claim_whose_run_died_goes_stale_and_a_finished_one_never_does() {
+        let tmp = tempfile::tempdir().unwrap();
+        let now = OffsetDateTime::now_utc();
+        assert!(claim(tmp.path(), "r-1/v1", now));
+        assert!(!claim(tmp.path(), "r-1/v1", now + time::Duration::hours(STALE_HOURS - 1)), "still running, as far as anyone knows");
+        assert!(claim(tmp.path(), "r-1/v1", now + time::Duration::hours(STALE_HOURS + 1)), "died: claimable again");
+        assert!(!claim(tmp.path(), "r-1/v1", now + time::Duration::hours(STALE_HOURS + 1)), "and only once");
+        finish(tmp.path(), "r-1/v1");
+        assert!(!claim(tmp.path(), "r-1/v1", now + time::Duration::days(1)), "a finished run is never rerun");
     }
 
     #[test]
     fn folders_older_than_14_days_are_removed() {
         let tmp = tempfile::tempdir().unwrap();
-        assert!(claim(tmp.path(), "r-1/v1"));
         let now = OffsetDateTime::now_utc();
+        assert!(claim(tmp.path(), "r-1/v1", now));
         assert!(sweep(tmp.path(), now + time::Duration::days(13)).is_empty(), "13 days on, kept");
         assert_eq!(sweep(tmp.path(), now + time::Duration::days(15)).len(), 1, "15 days on, gone");
         assert!(!tmp.path().join("r-1").exists(), "and its empty change folder");
@@ -464,5 +559,39 @@ mod tests {
         assert_eq!(c.latest().realdiff.as_ref().unwrap().line(), "Your data: realdiff failed — lectio realdiff · broken run: no backup");
         assert_eq!(c.state, state);
         assert!(c.latest().evidence.is_empty(), "a failed run's summary isn't evidence");
+    }
+
+    #[test]
+    fn poke_starts_a_version_its_wake_left_waiting_and_nothing_else() {
+        use crate::apps::changes::tests::{repo, submit_fix};
+        use crate::liveness::fake::FakeLiveness;
+        let home = crate::paths::test_support::TempHome::new();
+        crate::state::commands::test_init("c-rd4", "a goal").unwrap();
+        let repo = repo();
+        std::fs::write(repo.main.join("package.json"), r#"{"scripts":{"realdiff":"x"}}"#).unwrap();
+        opt_in(&repo.main);
+        crate::apps::changes::submit("c-rd4", &submit_fix(&repo, "t")).unwrap();
+        let started = std::cell::RefCell::new(Vec::new());
+        let start = |run: &str| {
+            started.borrow_mut().push(run.to_string());
+            Ok(())
+        };
+        assert!(backstop(&FakeLiveness::with_running(&["c-rd4"]), &start).is_empty(), "not while its wake runs");
+        assert_eq!(backstop(&FakeLiveness::new(), &start).len(), 1);
+        assert_eq!(*started.borrow(), vec!["c-rd4".to_string()]);
+
+        // Claimed by a run in progress: left alone; once that claim is stale, started again.
+        let root = home.path().join("realdiff");
+        let now = OffsetDateTime::now_utc();
+        assert!(claim(&root, &folder("c-rd4", 1, 1), now));
+        assert!(orphaned(&root, now).is_empty(), "someone is running it");
+        assert_eq!(orphaned(&root, now + time::Duration::hours(STALE_HOURS + 1)), vec!["c-rd4".to_string()], "they died");
+
+        // Run to the end: nothing left waiting.
+        std::fs::remove_file(root.join(folder("c-rd4", 1, 1)).join("claimed")).unwrap();
+        assert_eq!(run_pending("c-rd4", &root, &script(home.path(), SUMMARY, 0)).len(), 1);
+        assert!(root.join(folder("c-rd4", 1, 1)).join("done").exists());
+        assert!(orphaned(&root, now + time::Duration::days(1)).is_empty(), "finished: never again");
+        let _ = &home;
     }
 }
