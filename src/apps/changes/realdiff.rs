@@ -205,6 +205,58 @@ pub fn sweep(root: &Path, now: OffsetDateTime) -> Vec<PathBuf> {
     removed
 }
 
+/// The wake's parent, after the wake: runs each pending version of the run's changes, once, and
+/// sweeps old folders. Prints a line per version it ran.
+pub fn after_wake(run_id: &str) {
+    for line in run_pending(run_id, &root(), &Bun) {
+        println!("{line}");
+    }
+    sweep(&root(), crate::clock::now());
+}
+
+/// Each pending version of `run_id`'s changes, claimed and run, its outcome written on the version
+/// with `summary.txt` kept as its text evidence. A version someone else claimed is left to them.
+pub fn run_pending(run_id: &str, root: &Path, runner: &dyn Runner) -> Vec<String> {
+    let Ok(dir) = crate::paths::run_dir(run_id) else { return Vec::new() };
+    let pending: Vec<(u32, u32, String, String, String)> = super::index_or_empty(&dir)
+        .changes
+        .iter()
+        .flat_map(|c| {
+            c.versions
+                .iter()
+                .filter(|v| v.realdiff.as_ref().is_some_and(|r| r.verdict == Verdict::Pending))
+                .map(|v| (c.n, v.k, c.repo.clone(), v.base_sha.clone(), v.sha.clone()))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let mut lines = Vec::new();
+    for (n, k, repo, base_sha, sha) in pending {
+        let folder = folder(run_id, n, k);
+        if !claim(root, &folder) {
+            continue;
+        }
+        let got = run(root, &Job { repo: Path::new(&repo), base_sha: &base_sha, sha: &sha, folder: folder.clone() }, runner);
+        let summary = root.join(&folder).join("out").join("summary.txt");
+        let r = super::ChangeRef { run: run_id.to_string(), n };
+        let written = super::with_change(&r, |path, _, c| {
+            let dir = c.dir();
+            let Some(v) = c.versions.iter_mut().find(|v| v.k == k) else { return Ok(()) };
+            if summary.is_file() && matches!(got.verdict, Verdict::Same | Verdict::Differs) {
+                let bytes = std::fs::metadata(&summary).map(|m| m.len()).unwrap_or_default();
+                let found = super::Found { from: summary.clone(), name: "realdiff/summary.txt".into(), bytes, kind: super::EvidenceKind::Text };
+                v.evidence.extend(super::keep_evidence(path, &dir, k, &[found])?);
+            }
+            v.realdiff = Some(got.clone());
+            Ok(())
+        });
+        lines.push(match written {
+            Ok(()) => format!("realdiff {}@v{k}: {}", r.display(), got.line()),
+            Err(e) => format!("realdiff {}@v{k}: couldn't write what it said: {}", r.display(), e.message),
+        });
+    }
+    lines
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -297,5 +349,103 @@ mod tests {
         assert!(sweep(tmp.path(), now + time::Duration::days(13)).is_empty(), "13 days on, kept");
         assert_eq!(sweep(tmp.path(), now + time::Duration::days(15)).len(), 1, "15 days on, gone");
         assert!(!tmp.path().join("r-1").exists(), "and its empty change folder");
+    }
+
+    /// Runs one script for every realdiff, wherever it is asked to.
+    struct At(PathBuf);
+    impl Runner for At {
+        fn run(&self, cwd: &Path, args: &[&str]) -> (Option<i32>, String) {
+            if args.first() == Some(&"install") {
+                return (Some(0), String::new());
+            }
+            let out = Command::new("sh").arg(&self.0).args(&args[2..]).current_dir(cwd).output().unwrap();
+            (out.status.code(), String::from_utf8_lossy(&out.stderr).to_string())
+        }
+    }
+
+    fn opt_in(repo: &Path) {
+        let repo = repo.display().to_string();
+        crate::config::edit(|m| {
+            m.insert("realdiff".into(), serde_json::json!([repo]));
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    /// A script that counts its runs beside itself and writes `summary` with `code`.
+    fn script(dir: &Path, summary: &str, code: i32) -> At {
+        let path = dir.join("rd.sh");
+        std::fs::write(&path, format!("echo x >> \"{}\"\nmkdir -p \"$3/detail\"\nprintf '%s' '{summary}' > \"$3/summary.txt\"\nexit {code}\n", dir.join("rd-runs.log").display())).unwrap();
+        At(path)
+    }
+
+    fn runs(dir: &Path) -> usize {
+        std::fs::read_to_string(dir.join("rd-runs.log")).map(|t| t.lines().count()).unwrap_or(0)
+    }
+
+    #[test]
+    fn a_submitted_version_on_an_opted_in_repo_gets_your_data_once() {
+        use crate::apps::changes::tests::{change, repo, sh, submit_fix};
+        let home = crate::paths::test_support::TempHome::new();
+        crate::state::commands::test_init("c-rd", "a goal").unwrap();
+        let repo = repo();
+        std::fs::write(repo.main.join("package.json"), r#"{"scripts":{"realdiff":"bun scripts/realdiff.ts"}}"#).unwrap();
+        opt_in(&repo.main);
+        let at = script(home.path(), SUMMARY, 1);
+        crate::apps::changes::submit("c-rd", &submit_fix(&repo, "t")).unwrap();
+        assert_eq!(change("c-rd", 1).latest().realdiff, Some(Realdiff::pending()), "marked on submit, run after the wake");
+        let state = change("c-rd", 1).state;
+
+        let root = home.path().join("realdiff");
+        let said = run_pending("c-rd", &root, &at);
+        assert_eq!(said.len(), 1, "{said:?}");
+        let c = change("c-rd", 1);
+        let v = c.latest();
+        let rd = v.realdiff.as_ref().unwrap();
+        assert_eq!(rd.verdict, Verdict::Differs);
+        assert!(rd.line().starts_with("Your data: reads: 41 compared"), "{}", rd.line());
+        assert_eq!(c.state, state, "exit 1 changes nothing about the version's state");
+        assert!(v.evidence.iter().any(|e| e.name == "realdiff/summary.txt"), "summary.txt is the version's text evidence");
+
+        // The same commit again: no new version, no rerun.
+        crate::apps::changes::submit("c-rd", &submit_fix(&repo, "t")).unwrap();
+        assert!(run_pending("c-rd", &root, &at).is_empty());
+        assert_eq!(runs(home.path()), 1, "ran once");
+
+        // A new commit is a new version, and runs again.
+        std::fs::write(repo.wt.join("b.txt"), "ALPHA\n").unwrap();
+        sh(&repo.wt, &["commit", "--quiet", "-am", "and alpha"]);
+        crate::apps::changes::submit("c-rd", &submit_fix(&repo, "t")).unwrap();
+        assert_eq!(run_pending("c-rd", &root, &at).len(), 1);
+        assert_eq!(runs(home.path()), 2);
+    }
+
+    #[test]
+    fn a_repo_not_opted_in_is_never_marked() {
+        use crate::apps::changes::tests::{change, repo, submit_fix};
+        let home = crate::paths::test_support::TempHome::new();
+        crate::state::commands::test_init("c-rd2", "a goal").unwrap();
+        let repo = repo();
+        std::fs::write(repo.main.join("package.json"), r#"{"scripts":{"realdiff":"x"}}"#).unwrap();
+        crate::apps::changes::submit("c-rd2", &submit_fix(&repo, "t")).unwrap();
+        assert_eq!(change("c-rd2", 1).latest().realdiff, None);
+        assert!(run_pending("c-rd2", &home.path().join("realdiff"), &script(home.path(), SUMMARY, 0)).is_empty());
+    }
+
+    #[test]
+    fn exit_2_on_a_version_says_failed_and_leaves_its_state() {
+        use crate::apps::changes::tests::{change, repo, submit_fix};
+        let home = crate::paths::test_support::TempHome::new();
+        crate::state::commands::test_init("c-rd3", "a goal").unwrap();
+        let repo = repo();
+        std::fs::write(repo.main.join("package.json"), r#"{"scripts":{"realdiff":"x"}}"#).unwrap();
+        opt_in(&repo.main);
+        crate::apps::changes::submit("c-rd3", &submit_fix(&repo, "t")).unwrap();
+        let state = change("c-rd3", 1).state;
+        run_pending("c-rd3", &home.path().join("realdiff"), &script(home.path(), "lectio realdiff · broken run: no backup", 2));
+        let c = change("c-rd3", 1);
+        assert_eq!(c.latest().realdiff.as_ref().unwrap().line(), "Your data: realdiff failed — lectio realdiff · broken run: no backup");
+        assert_eq!(c.state, state);
+        assert!(c.latest().evidence.is_empty(), "a failed run's summary isn't evidence");
     }
 }

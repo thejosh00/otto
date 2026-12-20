@@ -82,6 +82,11 @@ pub struct Config {
     /// here follows `standard`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub projects: BTreeMap<String, String>,
+    /// The repositories, by main checkout's absolute path, whose changes otto runs `bun run realdiff`
+    /// on: each new version of a change, on copies of the person's own data (the changes app's
+    /// `realdiff`). Off for a repository not here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub realdiff: Vec<String>,
 }
 
 /// The process every repository follows until it is given another: a pull request.

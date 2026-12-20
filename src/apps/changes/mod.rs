@@ -49,6 +49,8 @@ impl crate::app::App for Changes {
     fn after_wake(&self, run_id: &str) {
         // The lander asked for something to be landed: otto does it here, outside the wake.
         landing::after_wake(run_id);
+        // A version that asked for realdiff: here too, outside the wake and its sandbox.
+        realdiff::after_wake(run_id);
     }
     fn before_poke(&self) -> Result<Vec<String>, String> {
         // The system agents are made on poke because poke is the one thing sure to run.
@@ -307,6 +309,11 @@ pub struct ChangeVersion {
     /// neither does a babysitter's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_evidence: Option<String>,
+    /// What the repository's `realdiff` said about this version, for a repository that asked for it
+    /// (`realdiff`): pending from its submit until otto runs it after the wake. Only an author's
+    /// version is ever marked; the lander's and the babysitter's never are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub realdiff: Option<realdiff::Realdiff>,
 }
 
 /// One file of evidence: a screenshot, a transcript, tests failing before and passing after.
@@ -1323,6 +1330,7 @@ pub fn submit(run_id: &str, s: &Submit) -> Result<Submitted, OttoError> {
             why: None,
             evidence,
             no_evidence,
+            realdiff: realdiff::wanted(&crate::config::load().map(|c| c.realdiff).unwrap_or_default(), &repo).then(realdiff::Realdiff::pending),
         };
         let lines = version.stat.add + version.stat.del;
         let (c, was) = match existing {
@@ -2495,6 +2503,7 @@ pub fn rebased(lander: &str, r: &ChangeRef, head: &str) -> Result<Change, OttoEr
             why: None,
             evidence,
             no_evidence,
+            realdiff: None,
         });
         c.decision = None;
         c.enter(ChangeState::Review);
@@ -2779,6 +2788,7 @@ pub fn fix(babysitter: &str, r: &ChangeRef, f: &Fix) -> Result<Change, OttoError
             why: Some(why.clone()),
             evidence: Vec::new(),
             no_evidence: None,
+            realdiff: None,
         });
         let d = c.decision.as_mut().expect("checked");
         d.version = k;

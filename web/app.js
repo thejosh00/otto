@@ -1147,6 +1147,16 @@ function changesView(selected) {
 /** One change: what its author said, what to do about it, its files and patch, what happened. */
 // What its author showed it works with: pictures to look at, then transcripts to read. A picture
 // opens full size in a tab of its own; a text file small enough shows inline, the first one open.
+// "Your data": what the repository's realdiff said about this version, counts only (the changes app's realdiff).
+function yourData(r) {
+  const line = r.verdict === "pending" ? "realdiff not run yet"
+    : r.verdict === "failed" ? "realdiff failed" + (r.last && r.last.length ? " — " + r.last.join(" / ") : "")
+    : r.verdict === "cant-compare" ? "base can't be compared" + (r.last && r.last.length ? " — " + r.last[r.last.length - 1] : "")
+    : (r.counts || "no counts in summary.txt");
+  return h("p.your-data", h("span.label", "Your data "), line,
+    r.detail ? h("span.hint", " · detail on this machine: ", r.detail) : null);
+}
+
 function evidenceSection(l, v, evidence) {
   const url = (e) => `/api/changes/${enc(l.run)}/${l.n}/evidence/${v.k}/${e.name.split("/").map(enc).join("/")}`;
   const images = evidence.filter((e) => e.kind === "image");
@@ -1286,6 +1296,7 @@ function changeDetail(d, actions) {
   if (d.evidence.length) parts.push(evidenceSection(l, v, d.evidence));
   else if (v.noEvidence) parts.push(h("p.hint.no-evidence", "No evidence with this version — its agent says: ", v.noEvidence));
   else if (v.by === "author") parts.push(h("p.hint.no-evidence", "No evidence with this version — only its summary says it works."));
+  if (v.realdiff) parts.push(yourData(v.realdiff));
   if (yours) {
     const words = h("textarea.revise", { rows: 3, placeholder: "What to change — its agent reads your words (r)" });
     const p = d.process;

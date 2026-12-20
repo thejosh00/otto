@@ -410,6 +410,12 @@ fn changes_show(a: ChangesShowArgs) -> Result<(), OttoError> {
     } else if let Some(why) = &v.no_evidence {
         println!("no evidence: {why}");
     }
+    if let Some(r) = &v.realdiff {
+        println!("{}", r.line());
+        if let Some(detail) = &r.detail {
+            println!("  detail, on this machine only: {}", crate::apps::changes::home_relative(detail));
+        }
+    }
     println!(
         "{} commit{}, {} file{}, +{} −{}",
         v.commits,
