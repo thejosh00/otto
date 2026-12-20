@@ -33,6 +33,7 @@ pub mod decide;
 pub mod human;
 pub mod landing;
 pub mod projects;
+pub mod realdiff;
 
 use crate::clock::Timestamp;
 use crate::error::OttoError;
