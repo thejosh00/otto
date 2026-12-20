@@ -212,6 +212,8 @@ pub fn run(root: &Path, job: &Job, runner: &dyn Runner) -> Realdiff {
     let dir = root.join(&job.folder);
     let (base, head, out) = (dir.join("base"), dir.join("head"), dir.join("out"));
     let result = (|| {
+        // A dead run's checkouts and out/ must never fail or feed this run: start from nothing.
+        clear(job.repo, &[&base, &head, &out]);
         std::fs::create_dir_all(&out).map_err(|e| failed(None, vec![format!("couldn't make {}: {e}", out.display())]))?;
         for (path, sha) in [(&base, job.base_sha), (&head, job.sha)] {
             let p = path.display().to_string();
@@ -231,13 +233,19 @@ pub fn run(root: &Path, job: &Job, runner: &dyn Runner) -> Realdiff {
             (_, s) => failed(detail, last_lines(s.as_deref().filter(|s| !s.trim().is_empty()).unwrap_or(&said))),
         })
     })();
-    for path in [&base, &head] {
+    clear(job.repo, &[&base, &head]);
+    result.unwrap_or_else(|e| e)
+}
+
+/// Removes each path, as a registered worktree of `repo` if it is one, then prunes what's left registered.
+fn clear(repo: &Path, paths: &[&PathBuf]) {
+    for path in paths {
         if path.exists() {
-            let _ = git(job.repo, &["worktree", "remove", "--force", &path.display().to_string()]);
+            let _ = git(repo, &["worktree", "remove", "--force", &path.display().to_string()]);
+            let _ = std::fs::remove_dir_all(path);
         }
     }
-    let _ = git(job.repo, &["worktree", "prune"]);
-    result.unwrap_or_else(|e| e)
+    let _ = git(repo, &["worktree", "prune"]);
 }
 
 /// Removes each `<root>/<change>/v<k>` older than `KEEP_DAYS` at `now`, and a change folder left
@@ -452,6 +460,45 @@ mod tests {
         assert!(!claim(tmp.path(), "r-1/v1", now + time::Duration::hours(STALE_HOURS + 1)), "and only once");
         finish(tmp.path(), "r-1/v1");
         assert!(!claim(tmp.path(), "r-1/v1", now + time::Duration::days(1)), "a finished run is never rerun");
+    }
+
+    #[test]
+    fn a_stale_claim_retaken_over_a_dead_runs_leftovers_reruns_cleanly() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (repo, base, head) = fixture(tmp.path(), SUMMARY, 1);
+        let root = tmp.path().join("realdiff");
+        let now = OffsetDateTime::now_utc();
+        assert!(claim(&root, "r-1/v1", now));
+        // The first run died mid-way: both checkouts still registered and on disk, a half-written out/.
+        let dir = root.join("r-1/v1");
+        for (side, sha) in [("base", &base), ("head", &head)] {
+            sh(&repo, &["worktree", "add", "--detach", &dir.join(side).display().to_string(), sha]);
+        }
+        std::fs::write(dir.join("base/junk.txt"), "left behind").unwrap();
+        std::fs::create_dir_all(dir.join("out")).unwrap();
+        std::fs::write(dir.join("out/summary.txt"), "reads: 99 from the dead run\n").unwrap();
+        assert!(claim(&root, "r-1/v1", now + time::Duration::hours(STALE_HOURS + 1)), "retaken");
+        let got = run(&root, &Job { repo: &repo, base_sha: &base, sha: &head, folder: "r-1/v1".into() }, &Sh);
+        assert_eq!(got.verdict, Verdict::Differs, "{got:?}");
+        assert!(got.line().contains("reads: 41 compared"), "this run's counts, not the dead run's: {}", got.line());
+        assert!(!dir.join("base").exists() && !dir.join("head").exists(), "the worktrees go");
+        assert!(!sh(&repo, &["worktree", "list"]).contains("r-1/v1"), "and are unregistered");
+    }
+
+    #[test]
+    fn a_rerun_never_reports_the_dead_runs_summary() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (repo, base, _) = fixture(tmp.path(), SUMMARY, 2);
+        std::fs::write(repo.join("realdiff.sh"), "echo crashed before writing >&2\nexit 2\n").unwrap();
+        sh(&repo, &["commit", "-qam", "no summary"]);
+        let head2 = sh(&repo, &["rev-parse", "HEAD"]);
+        let root = tmp.path().join("realdiff");
+        std::fs::create_dir_all(root.join("r-1/v1/out")).unwrap();
+        std::fs::write(root.join("r-1/v1/out/summary.txt"), "reads: 99 from the dead run\n").unwrap();
+        let got = run(&root, &Job { repo: &repo, base_sha: &base, sha: &head2, folder: "r-1/v1".into() }, &Sh);
+        assert_eq!(got.verdict, Verdict::Failed, "{got:?}");
+        assert!(!got.line().contains("dead run"), "{}", got.line());
+        assert!(got.line().contains("crashed before writing"), "{}", got.line());
     }
 
     #[test]
