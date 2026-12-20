@@ -1623,6 +1623,11 @@ Options:
       --process <PROCESS>
           Have it follow this process; `standard` is the one every repository follows until told otherwise
 
+      --realdiff <REALDIFF>
+          `on`: run the repository's `bun run realdiff` on each new version of its changes, on copies of your data, and show what came out different on the change; `off` stops it. Off until turned on
+          
+          [possible values: on, off]
+
       --json
           Print it as JSON
 

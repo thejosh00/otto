@@ -83,6 +83,24 @@ pub fn wanted(opted_in: &[String], repo: &Path) -> bool {
     opted_in.iter().any(|r| Path::new(r) == repo) && has_script(repo)
 }
 
+/// Turn realdiff on or off for a repository (any checkout of it): returns its main checkout.
+pub fn save(repo: &str, on: bool) -> Result<String, crate::error::OttoError> {
+    let repo = super::resolve_project(repo)?;
+    crate::config::edit(|object| {
+        let list = object.entry("realdiff").or_insert_with(|| serde_json::json!([]));
+        let list = list.as_array_mut().ok_or_else(|| crate::error::OttoError::usage("\"realdiff\" in config.json is not a list"))?;
+        list.retain(|v| v.as_str() != Some(repo.as_str()));
+        if on {
+            list.push(serde_json::json!(repo));
+        }
+        if list.is_empty() {
+            object.remove("realdiff");
+        }
+        Ok(())
+    })?;
+    Ok(repo)
+}
+
 /// `package.json` has `scripts.realdiff`.
 pub fn has_script(repo: &Path) -> bool {
     std::fs::read_to_string(repo.join("package.json"))
@@ -364,12 +382,7 @@ mod tests {
     }
 
     fn opt_in(repo: &Path) {
-        let repo = repo.display().to_string();
-        crate::config::edit(|m| {
-            m.insert("realdiff".into(), serde_json::json!([repo]));
-            Ok(())
-        })
-        .unwrap();
+        save(repo.to_str().unwrap(), true).unwrap();
     }
 
     /// A script that counts its runs beside itself and writes `summary` with `code`.
@@ -430,6 +443,10 @@ mod tests {
         crate::apps::changes::submit("c-rd2", &submit_fix(&repo, "t")).unwrap();
         assert_eq!(change("c-rd2", 1).latest().realdiff, None);
         assert!(run_pending("c-rd2", &home.path().join("realdiff"), &script(home.path(), SUMMARY, 0)).is_empty());
+        // On, then off again: still untouched.
+        save(repo.main.to_str().unwrap(), true).unwrap();
+        save(repo.main.to_str().unwrap(), false).unwrap();
+        assert!(crate::config::load().unwrap().realdiff.is_empty());
     }
 
     #[test]

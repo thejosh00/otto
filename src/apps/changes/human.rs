@@ -548,6 +548,10 @@ pub struct ConfigProjectArgs {
     /// Have it follow this process; `standard` is the one every repository follows until told otherwise
     #[arg(long, requires = "repo")]
     pub process: Option<String>,
+    /// `on`: run the repository's `bun run realdiff` on each new version of its changes, on copies of
+    /// your data, and show what came out different on the change; `off` stops it. Off until turned on
+    #[arg(long, requires = "repo", value_parser = ["on", "off"])]
+    pub realdiff: Option<String>,
     /// Print it as JSON
     #[arg(long)]
     pub json: bool,
@@ -639,6 +643,22 @@ pub fn config_project(a: ConfigProjectArgs) -> Result<(), OttoError> {
         }
         return Ok(());
     };
+    if let Some(on) = &a.realdiff {
+        let repo = crate::apps::changes::realdiff::save(&repo, on == "on")?;
+        if !a.json {
+            println!(
+                "{}: realdiff {}",
+                crate::apps::changes::home_relative(&repo),
+                if on == "on" { "on — each new version of its changes runs `bun run realdiff` after its wake" } else { "off" }
+            );
+            if on == "on" && !crate::apps::changes::realdiff::has_script(std::path::Path::new(&repo)) {
+                println!("  its package.json has no realdiff script yet, so nothing runs until it has one");
+            }
+        }
+        if a.process.is_none() {
+            return Ok(());
+        }
+    }
     let (repo, process) = match &a.process {
         Some(name) => crate::apps::changes::save_project(&repo, Some(name))?,
         None => {
