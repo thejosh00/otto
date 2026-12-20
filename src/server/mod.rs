@@ -410,6 +410,20 @@ mod tests {
         assert_eq!(detail["version"]["noEvidence"], "plan only, no code", "{detail}");
     }
 
+    /// The review page's "Your data" line: the change JSON carries the version's realdiff.
+    #[test]
+    fn a_changes_page_is_given_its_versions_realdiff() {
+        use crate::apps::changes::tests::{repo, submit_fix};
+        let _h = TempHome::new();
+        test_init("2026-09-21-rd", "a goal").unwrap();
+        let repo = repo();
+        std::fs::write(repo.main.join("package.json"), r#"{"scripts":{"realdiff":"bun scripts/realdiff.ts"}}"#).unwrap();
+        crate::apps::changes::realdiff::save(repo.main.to_str().unwrap(), true).unwrap();
+        crate::apps::changes::submit("2026-09-21-rd", &submit_fix(&repo, "t")).unwrap();
+        let (_, detail) = rt().block_on(send(get_req("/api/changes/rd/1")));
+        assert_eq!(detail["version"]["realdiff"]["verdict"], "pending", "{detail}");
+    }
+
     /// A change's screenshot comes back as itself, and nothing the page didn't list comes back at all.
     #[test]
     fn a_changes_evidence_is_served_as_itself_and_inert() {

@@ -766,6 +766,8 @@ details.more fieldset { background: var(--bg); }
 .evidence-grid img { width: 100%; height: auto; max-height: 360px; object-fit: contain; object-position: top left; border: 1px solid var(--line); border-radius: var(--cut-sm); background: var(--surface); }
 .evidence-grid figcaption code { font-size: 12px; overflow-wrap: anywhere; }
 .evidence pre.code { max-height: 420px; overflow: auto; }
+.your-data { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.your-data .label { font-weight: 600; }
 .no-evidence { margin: 0; font-size: 13px; }
 
 /* ===========================================================================
