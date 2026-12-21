@@ -549,7 +549,9 @@ pub struct ConfigProjectArgs {
     #[arg(long, requires = "repo")]
     pub process: Option<String>,
     /// `on`: run the repository's `bun run realdiff` on each new version of its changes, on copies of
-    /// your data, and show what came out different on the change; `off` stops it. Off until turned on
+    /// your data, and show what came out different on the change; `off` stops it. Off until turned on.
+    /// The script that runs is the one on the repository's base branch, never the change's own, so a
+    /// change stacked on a branch that hasn't landed isn't compared until it sits on the base branch
     #[arg(long, requires = "repo", value_parser = ["on", "off"])]
     pub realdiff: Option<String>,
     /// Print it as JSON

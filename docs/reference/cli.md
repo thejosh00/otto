@@ -1666,7 +1666,7 @@ Options:
           Have it follow this process; `standard` is the one every repository follows until told otherwise
 
       --realdiff <REALDIFF>
-          `on`: run the repository's `bun run realdiff` on each new version of its changes, on copies of your data, and show what came out different on the change; `off` stops it. Off until turned on
+          `on`: run the repository's `bun run realdiff` on each new version of its changes, on copies of your data, and show what came out different on the change; `off` stops it. Off until turned on. The script that runs is the one on the repository's base branch, never the change's own, so a change stacked on a branch that hasn't landed isn't compared until it sits on the base branch
           
           [possible values: on, off]
 
