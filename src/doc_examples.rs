@@ -262,7 +262,8 @@ fn one_of_each_event() -> Vec<crate::event::Event> {
             tmux_killed: Some(false),
         },
         SpawnAbandoned { reason: s() },
-        CheckRan { result: CheckResult::Changed, consecutive_no_change: 0, note: some() },
+        CheckRan { result: CheckResult::Changed, consecutive_no_change: 0, note: some(), code: None, timed_out: false },
+        CheckRan { result: CheckResult::Error, consecutive_no_change: 0, note: None, code: Some(124), timed_out: true },
         NoteAdded { note: s(), file: s(), standing: false, from: None, about: None },
         NotesDelivered { notes: vec![], wake: 1 },
         NotesGivenLate { notes: vec![], wake: 1, before: String::new() },
@@ -402,10 +403,13 @@ fn every_app_golden_line_reads_back_as_an_app_event() {
 /// from it puts otto's bookkeeping in the feed, and a stale one hides a wake's line.
 #[test]
 fn every_event_otto_writes_is_named_as_otto_s() {
-    let names: Vec<String> = one_of_each_event()
+    let mut names: Vec<String> = one_of_each_event()
         .iter()
         .map(|event| serde_json::to_value(event).unwrap()["event"].as_str().unwrap().to_string())
         .collect();
+    // An event with two shapes worth pinning (`check-ran`: a change, an error) has two samples,
+    // side by side.
+    names.dedup();
     for name in &names {
         assert!(crate::apps::OTTO_EVENTS.contains(&name.as_str()), "`{name}` is missing from apps::OTTO_EVENTS");
     }

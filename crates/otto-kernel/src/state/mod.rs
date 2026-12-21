@@ -1296,6 +1296,22 @@ impl RunState {
         }
     }
 
+    /// The wake a check called for and that has not started yet: its last result was a change or
+    /// an error, and no wake has started since. Poke starts that wake without asking the script
+    /// again — a start put off (the pass's start limit, a backoff, a launcher that failed) is still
+    /// owed, and an error that has cleared since must not read as "nothing new". Derived from
+    /// what is already recorded, so there is nothing to clear: a wake starting ends it, and so
+    /// does a check being replaced (no last result).
+    pub fn check_owes_wake(&self) -> Option<CheckResult> {
+        let check = self.check.as_ref()?;
+        let result = check.last_result.filter(|r| matches!(r, CheckResult::Changed | CheckResult::Error))?;
+        let asked_at = check.last_at?;
+        match &self.wake {
+            Some(wake) if wake.started_at.dt() >= asked_at.dt() => None,
+            _ => Some(result),
+        }
+    }
+
     pub fn period_wake_at(&self) -> crate::clock::Timestamp {
         let now = crate::clock::Timestamp::now();
         let anchor = match &self.wake {

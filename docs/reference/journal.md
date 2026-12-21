@@ -65,7 +65,7 @@ the budget events, the wake failures, and `usage-limited`.
 | `policy-set` | `set`, `previous` | A person changed policy keys with `otto policy`: what each was set to, and what it was (`null` for none) |
 | `check-set` | `script`, `wakeAfter`, `by` | A standing check script was set, by a `person` (`otto check`) or a `wake` (`set-check`) |
 | `check-cleared` | `script`, `by` | The standing check was removed, by a `person` or a `wake` |
-| `check-ran` | `result`, `consecutiveNoChange`, `note` | A check script reported a change or an error. "Nothing new" is never journaled — see `check` in `run.json`, and `check-history.jsonl` for every pass |
+| `check-ran` | `result`, `consecutiveNoChange`, `note`, `code`, `timedOut` | A check script reported a change or an error. An error says why: `code` is what the script exited with (124 for a timeout) and `timedOut` is there, true, when it was stopped at its time limit; a change has neither. Written once per result: a wake it called for that could not start that pass is started on a later one without the script being asked again. "Nothing new" is never journaled — see `check` in `run.json`, and `check-history.jsonl` for every pass |
 
 ## People
 

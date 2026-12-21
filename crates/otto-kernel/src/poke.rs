@@ -179,7 +179,31 @@ pub fn decide(
         // Due, and a check script stands in front of the wake (§8.1): poke runs it directly, no
         // LLM involved, and only a real change, an error, or the safety net escalates to the
         // ordinary spawn path below.
+        //
+        // A check that already called for a wake is not asked again: that wake is owed until one
+        // starts (`RunState::check_owes_wake`). A start the pass's limit or a backoff put off would
+        // otherwise go back to the script, and an error that has cleared since reads "nothing new".
         Some(due) if state.check_gates_wake() => {
+            if let Some(owed) = state.check_owes_wake() {
+                let check = state.check.as_ref().expect("a wake is owed only by a check");
+                let asked_at = check.last_at.map(|at| at.to_string()).unwrap_or_default();
+                let (said, cause) = match owed {
+                    CheckResult::Error => ("errored", WakeCause::CheckError),
+                    _ => ("reported a change", WakeCause::CheckChanged),
+                };
+                let note = check.last_note.as_deref().map(|note| format!(" (it said: {note})")).unwrap_or_default();
+                return spawn_or_back_off(
+                    &run_id,
+                    format!(
+                        "its check {said} at {asked_at}{note} and the wake that called for has not started — starting it, without asking the script again"
+                    ),
+                    cause,
+                    attempts_now,
+                    last_at,
+                    now,
+                    max_attempts,
+                );
+            }
             return Decision::base(&run_id, Action::Check, format!("due at {due}; checking first"))
         }
         Some(_) => {}
@@ -435,6 +459,10 @@ pub fn prepare_check(run_id: &str, state: &RunState) -> Result<(String, Option<P
 /// path a due wake without a check takes: fail open to a real wake rather than trust a script
 /// that might be wrong. So does the safety net — `wakeAfter` no-change results in a row wake the
 /// run anyway, which is what catches a script that is wrong without failing.
+///
+/// A change or an error is asked for once. If the wake it called for doesn't start this pass (the
+/// start limit, a backoff, a launcher that failed), `decide` starts it on a later pass from what
+/// was recorded here and never comes back to the script first (`RunState::check_owes_wake`).
 fn run_check(
     entry: &RunEntry,
     decision: Decision,
@@ -487,7 +515,7 @@ fn run_check(
     if let Err(e) = crate::check_history::add(&run_id, &record) {
         eprintln!("otto poke: {run_id}: could not add to its check history: {e}");
     }
-    let _ = crate::state::commands::record_check(&run_id, result, note, !safety_net, at);
+    let _ = crate::state::commands::record_check(&run_id, result, note, code, timed_out, !safety_net, at);
 
     match result {
         CheckResult::NoChange if safety_net => spawn_or_back_off(
@@ -1451,6 +1479,155 @@ pub mod tests {
         assert_eq!(decisions[0].action, Action::Spawn, "fail open to a real wake, never fail closed into silence");
         let after = crate::state::read_run("p-check-error").unwrap();
         assert_eq!(after.check.unwrap().last_result, Some(CheckResult::Error));
+    }
+
+    // --- a wake a check called for is owed until one starts ---
+
+    /// Answers by what it was asked, not in order, so three runs can be checked and started in one
+    /// pass: a check script gets `code` (or the timeout), tmux's `has-session` says no, and
+    /// everything else succeeds.
+    struct Answering {
+        code: i32,
+        timed_out: bool,
+        calls: Vec<Vec<String>>,
+    }
+
+    impl Answering {
+        fn checks(code: i32, timed_out: bool) -> Self {
+            Self { code, timed_out, calls: Vec::new() }
+        }
+
+        /// How many times `run`'s check script was executed.
+        fn asked(&self, run: &str) -> usize {
+            let its = format!("OTTO_RUN_ID={run}");
+            self.calls.iter().filter(|argv| argv.iter().any(|a| a.ends_with("check.sh")) && argv.contains(&its)).count()
+        }
+
+        /// What the wake started for `run` was told is why, if one was started.
+        fn started_because(&self, run: &str) -> Option<String> {
+            let call = self.calls.iter().find(|c| c.contains(&"new-session".to_string()) && c.contains(&run.to_string()))?;
+            let flag = call.iter().position(|a| a == "--cause")?;
+            call.get(flag + 1).cloned()
+        }
+    }
+
+    impl Exec for Answering {
+        fn exec(
+            &mut self,
+            argv: &[&str],
+            _env: Option<&std::collections::HashMap<String, String>>,
+            _timeout: std::time::Duration,
+        ) -> Output {
+            self.calls.push(argv.iter().map(|a| a.to_string()).collect());
+            if argv.iter().any(|a| a.ends_with("check.sh")) {
+                return Output { code: self.code, timed_out: self.timed_out, ..Default::default() };
+            }
+            if argv.contains(&"has-session") {
+                return Output { code: 1, ..Default::default() };
+            }
+            Output::default()
+        }
+    }
+
+    /// Three due runs with checks and a start limit of two. Every script says `first` on pass one,
+    /// so the third run's wake is put off by the limit; on pass two every script would say "nothing
+    /// new". Hands back pass two's decision for the third run and what pass two executed.
+    fn the_third_of_three_after_the_start_limit(prefix: &str, first: (i32, bool)) -> (String, Decision, Answering) {
+        let ids: Vec<String> = (1..=3).map(|n| format!("{prefix}-{n}")).collect();
+        let runs: Vec<RunEntry> = ids.iter().map(|id| init_with_check(id, a_check(24))).collect();
+        let mut exec = Answering::checks(first.0, first.1);
+        let one = pass_once(&runs, now(), &idle(), &mut exec, 2, GRACE_MINUTES, false, MAX_SPAWN_ATTEMPTS, DEADLINE_GRACE_MINUTES);
+        assert_eq!(
+            one.iter().map(|d| d.action).collect::<Vec<_>>(),
+            vec![Action::Spawn, Action::Spawn, Action::Defer],
+            "pass one starts two and puts the third off: {one:?}"
+        );
+        assert!(one[2].reason.contains("start limit 2"), "{}", one[2].reason);
+        assert_eq!(exec.asked(&ids[2]), 1, "the third run's script was asked on pass one");
+
+        let runs: Vec<RunEntry> = ids.iter().map(|id| RunEntry::Readable(crate::state::read_run(id).unwrap())).collect();
+        let mut exec = Answering::checks(0, false);
+        let mut two = pass_once(&runs, now(), &idle(), &mut exec, 2, GRACE_MINUTES, false, MAX_SPAWN_ATTEMPTS, DEADLINE_GRACE_MINUTES);
+        (ids[2].clone(), two.remove(2), exec)
+    }
+
+    fn check_ran_lines(id: &str) -> usize {
+        let journal = std::fs::read_to_string(crate::paths::run_dir(id).unwrap().join("journal.jsonl")).unwrap();
+        journal.lines().filter(|line| line.contains("\"check-ran\"")).count()
+    }
+
+    /// Report 95: a check timed out, the wake that called for was put off by the pass's start
+    /// limit, and the next pass asked the script again — which by then said "nothing new", so the
+    /// run slept a day on an error nobody looked at.
+    #[test]
+    fn a_wake_a_check_error_called_for_is_started_next_pass_without_asking_the_script_again() {
+        let _h = crate::paths::test_support::TempHome::new();
+        let (id, decision, exec) = the_third_of_three_after_the_start_limit("o-err", (124, true));
+        assert_eq!(decision.action, Action::Spawn, "{decision:?}");
+        assert_eq!(decision.cause, Some(WakeCause::CheckError), "{decision:?}");
+        assert!(decision.reason.contains("its check errored at ") && decision.reason.contains("without asking the script again"), "{}", decision.reason);
+        assert_eq!(exec.asked(&id), 0, "the script was run again: {:?}", exec.calls);
+        assert_eq!(exec.started_because(&id).as_deref(), Some("check-error"), "{:?}", exec.calls);
+        assert_eq!(check_ran_lines(&id), 1, "check-ran is journaled once, by the pass that asked");
+        let after = crate::state::read_run(&id).unwrap().check.unwrap();
+        assert_eq!(after.last_result, Some(CheckResult::Error), "what the check said still stands");
+    }
+
+    /// The same for a change: asking again could find the script no longer sees it.
+    #[test]
+    fn a_wake_a_check_change_called_for_is_started_next_pass_without_asking_the_script_again() {
+        let _h = crate::paths::test_support::TempHome::new();
+        let (id, decision, exec) = the_third_of_three_after_the_start_limit("o-chg", (1, false));
+        assert_eq!(decision.action, Action::Spawn, "{decision:?}");
+        assert_eq!(decision.cause, Some(WakeCause::CheckChanged), "{decision:?}");
+        assert!(decision.reason.contains("its check reported a change at "), "{}", decision.reason);
+        assert_eq!(exec.asked(&id), 0, "the script was run again: {:?}", exec.calls);
+        assert_eq!(exec.started_because(&id).as_deref(), Some("check-changed"), "{:?}", exec.calls);
+        assert_eq!(check_ran_lines(&id), 1, "check-ran is journaled once, by the pass that asked");
+    }
+
+    /// Owed until a wake starts, not forever: once one has started after the check spoke, the next
+    /// due wake asks the script again. A wake from before it spoke settles nothing.
+    #[test]
+    fn a_wake_started_since_the_check_spoke_means_the_check_is_asked_again() {
+        let mut check = a_check(24);
+        check.last_result = Some(CheckResult::Error);
+        check.last_at = Some(at(now() - Duration::hours(2)));
+        check.last_note = Some("no answer from the forge".to_string());
+        let mut state = due_with_check("r", check);
+
+        let owed = decide_with(&state, &idle());
+        assert_eq!((owed.action, owed.cause), (Action::Spawn, Some(WakeCause::CheckError)), "{owed:?}");
+        assert!(owed.reason.contains("(it said: no answer from the forge)"), "{}", owed.reason);
+
+        let finished = |started: OffsetDateTime| Wake { outcome: Some(WakeOutcome::Complete), ..wake_with(1, at(started), 1) };
+        state.wake = Some(finished(now() - Duration::hours(3)));
+        assert_eq!(decide_with(&state, &idle()).action, Action::Spawn, "a wake from before the check spoke is not the one it called for");
+
+        state.wake = Some(finished(now() - Duration::hours(1)));
+        let asked = decide_with(&state, &idle());
+        assert_eq!(asked.action, Action::Check, "{asked:?}");
+    }
+
+    /// A check put in place since has said nothing yet, so nothing is owed on the old one's word;
+    /// nor on a check whose last word was "nothing new".
+    #[test]
+    fn a_check_replaced_since_is_asked_not_owed() {
+        let mut check = a_check(24);
+        check.last_result = Some(CheckResult::Changed);
+        check.last_at = Some(at(now() - Duration::hours(2)));
+        let mut state = due_with_check("r", check.clone());
+        let owed = decide_with(&state, &idle());
+        assert_eq!((owed.action, owed.cause), (Action::Spawn, Some(WakeCause::CheckChanged)), "{owed:?}");
+
+        state.check = Some(a_check(24));
+        assert_eq!(state.check_owes_wake(), None);
+        assert_eq!(decide_with(&state, &idle()).action, Action::Check);
+
+        check.last_result = Some(CheckResult::NoChange);
+        state.check = Some(check);
+        assert_eq!(state.check_owes_wake(), None);
+        assert_eq!(decide_with(&state, &idle()).action, Action::Check);
     }
 
     /// The safety net: a script that is wrong without failing would otherwise keep a run asleep

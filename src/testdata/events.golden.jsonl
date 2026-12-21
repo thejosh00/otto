@@ -38,6 +38,7 @@
 {"event":"wake-killed","reason":"x","wake":1,"pid":1,"deadlineAt":"2026-01-02T03:04:05Z","outcome":null,"holder":"this-wake","holderRecord":{"pid":1,"wake":1,"at":"2026-01-02T03:04:05Z"},"signalLanded":true,"tmuxKilled":false}
 {"event":"spawn-abandoned","reason":"x"}
 {"event":"check-ran","result":"changed","consecutiveNoChange":0,"note":"x"}
+{"event":"check-ran","result":"error","consecutiveNoChange":0,"code":124,"timedOut":true}
 {"event":"note-added","note":"x","file":"x","standing":false}
 {"event":"notes-delivered","notes":[],"wake":1}
 {"event":"notes-given-late","notes":[],"wake":1,"before":""}

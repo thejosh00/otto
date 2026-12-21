@@ -422,6 +422,13 @@ pub enum Event {
         consecutive_no_change: u32,
         #[serde(skip_serializing_if = "Option::is_none")]
         note: Option<String>,
+        /// Only on an `error`: what the script exited with (124 for a timeout), so the line says
+        /// why without `check-history.jsonl` open beside it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<i32>,
+        /// Only on an `error`: the script was stopped at its time limit.
+        #[serde(rename = "timedOut", default, skip_serializing_if = "std::ops::Not::not")]
+        timed_out: bool,
     },
     /// A person left a note for the run (`otto note`). The text is in `file`, verbatim.
     NoteAdded {
