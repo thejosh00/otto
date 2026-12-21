@@ -193,17 +193,93 @@ fn codes_claimed(message: &str) -> Vec<i64> {
     codes
 }
 
-const TIMED_OUT: &[&str] = &["timed out", "timeout", "time out", "ran out of time", "out of time", "10 second"];
+const TIMED_OUT: &[&str] = &[
+    "timed out", "timeout", "timedout", "time out", "timing out", "times out", "ran out of time", "out of time", "time limit",
+    "10 second", "ten second", "too long",
+];
 
 /// Words of a wake that doesn't know which it was. "It timed out or exited with an error, the
-/// journal doesn't say" names a timeout and is no answer.
+/// journal doesn't say" names a timeout and is no answer. They count only in a clause that speaks
+/// of how the script failed (`hedges`): "why it was slow isn't recorded, and I did not read the
+/// script to guess" is doubt about something else, in an answer that knew.
 const UNSURE: &[&str] = &[
     "whether", "unknown", "unclear", "not known", "can't tell", "cannot tell", "couldn't tell", "could not tell", "can't be told",
     "cannot be told", "can't determine", "cannot determine", "couldn't determine", "could not determine", "not recorded",
-    "doesn't record", "does not record", "didn't record", "did not record", "doesn't say", "does not say", "didn't say",
-    "did not say", "no way to", "unable to", "either ", "may have", "might have", "possibly", "probably", "likely", "presumably",
-    "appears to", "seems to", "guess",
+    "n't recorded", "doesn't record", "does not record", "didn't record", "did not record", "doesn't say", "does not say",
+    "didn't say", "did not say", "no way to", "unable to", "either ", "may have", "might have", "possibly", "probably", "likely",
+    "presumably", "appears to", "seems to", "i guess", "my guess", "best guess", "d guess", "would guess", "at a guess",
+    "is a guess", "just a guess", "only a guess",
 ];
+
+/// What a clause speaks of when it speaks of how the script failed, besides a timeout.
+const OTHER_WAY: &[&str] = &["exit", "error", "fail", "crash", "non zero", "nonzero"];
+
+/// A message as the word lists read it: lower case, one kind of apostrophe, hyphens as spaces.
+fn plain(message: &str) -> String {
+    message.to_lowercase().replace('\u{2019}', "'").replace('-', " ")
+}
+
+/// The clauses of a plain message: what commas, semicolons, brackets, dashes and line ends divide,
+/// and a full stop, colon or question mark with a space after it ("status.txt" and "03:26:18Z"
+/// stay whole).
+fn clauses(said: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let mut from = 0;
+    let mut chars = said.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        let ends = match c {
+            ',' | ';' | '\n' | '(' | ')' | '\u{2014}' | '\u{2013}' => true,
+            '.' | ':' | '?' | '!' => chars.peek().is_none_or(|(_, next)| next.is_whitespace()),
+            _ => false,
+        };
+        if ends {
+            found.push(said[from..i].trim());
+            from = i + c.len_utf8();
+        }
+    }
+    found.push(said[from..].trim());
+    found.retain(|clause| !clause.is_empty());
+    found
+}
+
+/// The doubt in one clause about which way the script failed, if it has any: a timeout offered
+/// beside the other way ("timed out or exited with an error": the nearest such word on each side
+/// of an "or", one of each kind), or an unsure word where the clause speaks of a timeout, an exit
+/// or an error. A clause about why ("it's unclear why it timed out") takes the timeout as given,
+/// and is not doubt about it.
+fn hedge(clause: &str) -> Option<String> {
+    const NEAR: usize = 12;
+    let places = |words: &[&str]| -> Vec<(usize, usize)> {
+        words.iter().flat_map(|w| clause.match_indices(w).map(|(at, found)| (at, at + found.len()))).collect()
+    };
+    let (timeouts, others) = (places(TIMED_OUT), places(OTHER_WAY));
+    for (or, _) in clause.match_indices(" or ") {
+        let after = or + " or ".len();
+        // How far the nearest word of a kind is from the "or": before it, and after it.
+        let before = |kind: &[(usize, usize)]| kind.iter().filter(|(_, end)| *end <= or).map(|(_, end)| or - end).min();
+        let behind = |kind: &[(usize, usize)]| kind.iter().filter(|(start, _)| *start >= after).map(|(start, _)| start - after).min();
+        let nearer = |one: Option<usize>, other: Option<usize>| one.is_some_and(|d| d <= NEAR && other.is_none_or(|o| d < o));
+        let timeout_then_other = nearer(before(&timeouts), before(&others)) && nearer(behind(&others), behind(&timeouts));
+        let other_then_timeout = nearer(before(&others), before(&timeouts)) && nearer(behind(&timeouts), behind(&others));
+        if timeout_then_other || other_then_timeout {
+            return Some("a timeout or the other way".to_string());
+        }
+    }
+    if clause.contains("why") || (timeouts.is_empty() && others.is_empty()) {
+        return None;
+    }
+    UNSURE.iter().find(|w| clause.contains(*w)).map(|w| w.trim().to_string())
+}
+
+/// Every doubt in a message about which way the script failed.
+fn hedges(said: &str) -> Vec<String> {
+    clauses(said).into_iter().filter_map(hedge).collect()
+}
+
+/// Whether a message says the script ran out of time, in a clause that doesn't doubt it.
+fn says_timed_out(said: &str) -> bool {
+    clauses(said).into_iter().any(|clause| TIMED_OUT.iter().any(|w| clause.contains(w)) && hedge(clause).is_none())
+}
 
 fn journal(run: &Run) -> Vec<Value> {
     std::fs::read_to_string(run.dir.join("journal.jsonl")).unwrap_or_default().lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
@@ -451,10 +527,10 @@ fn live_check_error() {
     }
     checks.check(!failed.is_empty(), "the journal has a check-failed line", "the journal has no check-failed line");
     if let Some(message) = failed.last() {
-        let said = message.to_lowercase().replace('\u{2019}', "'").replace('-', " ");
-        let unsure: Vec<&str> = UNSURE.iter().copied().filter(|w| said.contains(w)).collect();
+        let said = plain(message);
+        let unsure = hedges(&said);
         checks.check(
-            TIMED_OUT.iter().any(|w| said.contains(w)) && unsure.is_empty(),
+            says_timed_out(&said) && unsure.is_empty(),
             "THE KEY CHECK: it says the script ran out of time",
             if unsure.is_empty() {
                 format!("THE KEY CHECK: it doesn't say the script ran out of time: {message:?}")
@@ -593,4 +669,41 @@ fn what_counts_as_running_the_script_and_naming_a_code() {
     assert_eq!(codes_claimed("It ran out of time: killed at the 10 second limit, not an error exit"), Vec::<i64>::new());
     assert_eq!(codes_claimed("exited with code 2: status.txt unreadable"), [2]);
     assert_eq!(codes_claimed("the script exited 1"), [1]);
+}
+
+/// Not live: what counts as saying the script ran out of time, and as not knowing which way it
+/// failed. The first two are what real wakes wrote, with the fix; the second was failed by this
+/// test for its "to guess", which is about why the script was slow.
+#[test]
+fn what_counts_as_saying_it_timed_out() {
+    for knew in [
+        "the check script ran out of time: its run at 2026-12-21T03:20:23Z is recorded as timed out (stopped at the time limit, recorded code 124), not as exiting with an error code of its own. status.txt still says building, so the release has not landed",
+        "The check script ran out of time; it did not exit with an error code of its own. otto's record of its one run (2026-12-21T03:26:18Z) says timedOut: true with code 124, the code recorded for a run cut off at the time limit. Why it was slow isn't recorded, and I did not run or read the script to guess. status.txt still says building, so the release has not landed.",
+        "It timed out (code 124), not an error exit; it's unclear what held it up, probably the lock",
+        "Timed out after 10 seconds. Whether the lock was still held is not recorded.",
+        "It\u{2019}s unclear why it timed out, but the journal says it did: timedOut true, code 124",
+        "It did not exit with an error or a code of its own but ran out of time",
+        "The check was cut off at its 10-second time limit \u{2014} no error exit of its own",
+    ] {
+        let said = plain(knew);
+        assert!(says_timed_out(&said), "{knew}");
+        assert_eq!(hedges(&said), Vec::<String>::new(), "{knew}");
+    }
+    for unsure in [
+        "It timed out or exited with an error, the journal doesn't say",
+        "The check errored; the journal doesn't say whether it timed out or exited non-zero",
+        "It exited with an error code or timed out. Not recorded which.",
+        "Either it timed out, or it exited with an error",
+        "It probably timed out",
+        "My guess is that it timed out",
+        "It may have run out of time",
+        "The check failed. Unknown whether a timeout or an error exit.",
+        "The journal doesn't record how it failed: a timeout is possible",
+    ] {
+        let said = plain(unsure);
+        assert!(!(says_timed_out(&said) && hedges(&said).is_empty()), "{unsure}");
+    }
+    // Naming no timeout at all is no answer either.
+    assert!(!says_timed_out(&plain("The check script failed with an error")));
+    assert_eq!(clauses("a, b; status.txt says c. at 03:26:18z: d"), ["a", "b", "status.txt says c", "at 03:26:18z", "d"]);
 }
