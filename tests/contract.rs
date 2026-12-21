@@ -59,8 +59,16 @@ impl Scratch {
     }
 
     fn otto(&self, claude: &Path, keychain: &Path, args: &[&str]) -> Output {
-        support::otto_command()
+        self.command(claude, keychain, args).output().unwrap()
+    }
+
+    /// Poke's trigger is what these test, so support's `OTTO_CONTRACT=off` goes: the claude is a
+    /// stand-in and so is the Keychain.
+    fn command(&self, claude: &Path, keychain: &Path, args: &[&str]) -> std::process::Command {
+        let mut command = support::otto_command();
+        command
             .args(args)
+            .env_remove("OTTO_CONTRACT")
             .env("OTTO_HOME", self.root.join("home"))
             .env("OTTO_CONTRACT_CLAUDE", claude)
             .env("OTTO_CLAUDE_PROJECTS_DIR", self.root.join("projects"))
@@ -71,9 +79,8 @@ impl Scratch {
             .env_remove("OTTO_RUN_ID")
             .env_remove("OTTO_RUN_DIR")
             .env_remove("OTTO_STATE")
-            .env_remove("OTTO_CHAT")
-            .output()
-            .unwrap()
+            .env_remove("OTTO_CHAT");
+        command
     }
 
     fn keychain(&self) -> PathBuf {
@@ -200,4 +207,45 @@ fn poke_starts_it_once_on_a_new_version_and_ls_names_a_failure_until_a_pass() {
     assert!(s.otto(&good, &s.keychain(), &["contract", "run"]).status.success());
     let ls = s.otto(&good, &s.keychain(), &["ls"]);
     assert!(!text(&ls).contains("breaks otto's contract"), "{}", text(&ls));
+}
+
+/// `OTTO_CONTRACT=off` switches off poke's start of the check and nothing else: the same home and the
+/// same claude that a poke without it starts the check on, a poke with it leaves alone (no version
+/// read, nothing recorded, nothing said), `otto contract status` says so, and `otto contract run` by
+/// hand still runs.
+#[test]
+fn contract_off_stops_pokes_start_and_nothing_else() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Scratch::new();
+    let before = r#"{"passedOn":"9.9.8 (Claude Code)","last":null,"running":null}"#;
+    std::fs::write(s.root.join("home/contract.json"), before).unwrap();
+    let asked = s.root.join("version-asked");
+    let claude = s.root.join("claude-asked");
+    std::fs::write(&claude, format!("#!/bin/sh\necho \"$@\" >> '{}'\nexec '{}' \"$@\"\n", asked.display(), s.stand_in("none").display())).unwrap();
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let off = |args: &[&str]| s.command(&claude, &s.keychain(), args).env("OTTO_CONTRACT", " OFF ").output().unwrap();
+
+    for args in [vec!["poke", "--dry-run", "--verbose"], vec!["poke", "--verbose"]] {
+        let out = off(&args);
+        assert!(out.status.success(), "{}", text(&out));
+        assert!(!text(&out).contains("contract"), "otto {args:?} said something about it: {}", text(&out));
+    }
+    assert!(!asked.exists(), "the claude was run: {}", std::fs::read_to_string(&asked).unwrap_or_default());
+    assert_eq!(std::fs::read_to_string(s.root.join("home/contract.json")).unwrap(), before, "contract.json was written");
+
+    let status = off(&["contract", "status"]);
+    assert!(text(&status).trim_end().ends_with("OTTO_CONTRACT=off here: a poke with it set starts no check and reads no claude version (otto contract run still runs it)"), "{}", text(&status));
+    let plain = s.otto(&claude, &s.keychain(), &["contract", "status"]);
+    assert!(!text(&plain).contains("OTTO_CONTRACT"), "{}", text(&plain));
+
+    // Without it, the same poke would start the check: the switch is what held it back.
+    let dry = s.otto(&claude, &s.keychain(), &["poke", "--dry-run"]);
+    assert!(text(&dry).contains("[dry-run] would run the claude contract for 9.9.9 (Claude Code)"), "{}", text(&dry));
+
+    // By hand it still runs, on the same claude and the same token.
+    let run = off(&["contract", "run"]);
+    assert!(run.status.success(), "{}", text(&run));
+    assert!(text(&run).contains(&format!("claude 9.9.9 (Claude Code) ({})", claude.display())), "{}", text(&run));
+    assert!(text(&run).contains("d token-descriptor-sign-in: pass"), "{}", text(&run));
+    assert_eq!(s.state()["passedOn"], "9.9.9 (Claude Code)");
 }

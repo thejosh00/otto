@@ -15,6 +15,10 @@
 //! differs from the version the contract last passed on (and last ran on), starts
 //! `otto contract run --background` detached. The result lives in `$OTTO_HOME/contract.json`, not
 //! in config.json and not under runs/. The token is never printed, logged or written.
+//!
+//! `OTTO_CONTRACT=off` in poke's environment turns that automatic start off, and only that: poke
+//! then reads no version and starts nothing. It changes neither which claude a run by hand
+//! executes nor where its token comes from.
 
 use crate::error::OttoError;
 use crate::exec::Exec;
@@ -113,6 +117,17 @@ pub fn write_state(state: &State) -> Result<(), String> {
     let text = serde_json::to_string_pretty(state).map_err(|e| e.to_string())?;
     std::fs::write(&tmp, format!("{text}\n")).map_err(|e| format!("couldn't write {}: {e}", tmp.display()))?;
     std::fs::rename(&tmp, &path).map_err(|e| format!("couldn't write {}: {e}", path.display()))
+}
+
+/// The variable that turns poke's automatic start of the contract off (`OTTO_CONTRACT=off`).
+pub const SWITCH_ENV: &str = "OTTO_CONTRACT";
+
+/// Whether the environment says poke starts no contract check (`OTTO_CONTRACT=off`, read as
+/// `OTTO_NOTIFY=off` is). It can only switch the check off: `claude_path`, the token and
+/// `otto contract run` by hand don't read it. otto's tests set it, so a test's poke in a fresh home
+/// never runs the `claude` on PATH; a scratch home poked by hand should set it too.
+pub fn switched_off() -> bool {
+    std::env::var(SWITCH_ENV).is_ok_and(|v| v.trim().eq_ignore_ascii_case("off"))
 }
 
 /// The claude the contract is about. Check d hands it the person's Keychain token, so it is `claude` on
@@ -712,8 +727,9 @@ pub fn verdict_line(version: &str, result: Outcome) -> String {
     }
 }
 
-/// `otto contract status`, in words.
-pub fn status_lines(state: &State) -> Vec<String> {
+/// `otto contract status`, in words. `off`: `OTTO_CONTRACT=off` is in the asker's environment
+/// (`switched_off`), said in a last line so that a poke which starts nothing isn't silent about it.
+pub fn status_lines(state: &State, off: bool) -> Vec<String> {
     let mut lines = vec![match &state.passed_on {
         Some(v) => format!("last passed on claude {v}"),
         None => "never passed".to_string(),
@@ -727,6 +743,11 @@ pub fn status_lines(state: &State) -> Vec<String> {
     }
     if let Some(r) = &state.running {
         lines.push(format!("running: claude {} since {} (pid {})", r.version, r.started_at, r.pid));
+    }
+    if off {
+        lines.push(format!(
+            "{SWITCH_ENV}=off here: a poke with it set starts no check and reads no claude version (otto contract run still runs it)"
+        ));
     }
     lines
 }
@@ -773,7 +794,12 @@ pub fn spawn_background() -> Result<u32, String> {
 
 /// Poke's part, once per pass: read the version and, if the contract hasn't run on it, start a run.
 /// `spawn` starts it and returns its pid. A line for poke's report only when it starts (or would).
+/// With `OTTO_CONTRACT=off` (`switched_off`) nothing at all: no version read, so no `claude` executed,
+/// nothing started, nothing written and nothing said, in a dry run too.
 pub fn poke_check(exec: &mut dyn Exec, dry_run: bool, spawn: &mut dyn FnMut() -> Result<u32, String>) -> Option<String> {
+    if switched_off() {
+        return None;
+    }
     let version = version_with(exec, &claude_path(None))?;
     let mut state = read_state();
     if state.passed_on.as_deref() == Some(version.as_str()) || state.last.as_ref().is_some_and(|l| l.version == version) {
@@ -1055,7 +1081,10 @@ echo "$word"
         );
     }
 
+    /// A claude that answers `--version`. The switch goes too: these tests are about the trigger, and
+    /// the suite may be run from a shell that has `OTTO_CONTRACT=off` (each holds the `TempHome` lock).
     fn version_exec() -> FakeExec {
+        std::env::remove_var(SWITCH_ENV);
         let mut exec = FakeExec::new();
         for _ in 0..4 {
             exec.queue(Output {
@@ -1167,5 +1196,69 @@ echo "$word"
             "[dry-run] would run the claude contract for 9.9.9 (Claude Code) (last passed on none)"
         );
         assert_eq!(read_state(), State::default(), "and records nothing");
+    }
+
+    /// `OTTO_CONTRACT=off`: poke's part does nothing at all. No version is asked for (so nothing named
+    /// `claude` is executed), nothing is started, `contract.json` isn't written and nothing is said, in
+    /// a dry run too; and without it the same home starts the check.
+    #[test]
+    fn switched_off_poke_reads_no_version_and_starts_nothing() {
+        let _home = crate::paths::test_support::TempHome::new();
+        let mut never = || -> Result<u32, String> { panic!("OTTO_CONTRACT=off starts nothing") };
+        for value in ["off", " OFF\n", "Off"] {
+            for dry_run in [false, true] {
+                let mut exec = version_exec();
+                std::env::set_var(SWITCH_ENV, value);
+                let line = poke_check(&mut exec, dry_run, &mut never);
+                std::env::remove_var(SWITCH_ENV);
+                assert_eq!(line, None, "{value:?} dry_run={dry_run}: nothing is said");
+                assert!(exec.calls.borrow().is_empty(), "{value:?} dry_run={dry_run}: asked {:?}", exec.calls.borrow());
+                assert!(!crate::paths::contract_path().exists(), "{value:?} dry_run={dry_run}: contract.json was written");
+            }
+        }
+        // Anything but `off` leaves the trigger as it is.
+        for value in ["", "on", "0", "offf"] {
+            let mut exec = version_exec();
+            std::env::set_var(SWITCH_ENV, value);
+            let line = poke_check(&mut exec, true, &mut never);
+            std::env::remove_var(SWITCH_ENV);
+            assert!(line.is_some_and(|l| l.starts_with("[dry-run] would run the claude contract for 9.9.9")), "{value:?}");
+            assert_eq!(exec.calls.borrow().len(), 1, "{value:?}: the version is read");
+        }
+    }
+
+    /// It only switches poke's start off: which claude is run, and that a run by hand is the person's,
+    /// are as they were with it set.
+    #[test]
+    fn the_switch_changes_neither_the_claude_nor_who_may_run_it() {
+        let _home = crate::paths::test_support::TempHome::new();
+        let prev = std::env::var_os("OTTO_TEST_KEYCHAIN_JSON_FILE");
+        std::env::remove_var("OTTO_TEST_KEYCHAIN_JSON_FILE");
+        let without = (claude_path(None), claude_path(Some(Path::new("./x"))));
+        std::env::set_var(SWITCH_ENV, "off");
+        let with = (claude_path(None), claude_path(Some(Path::new("./x"))));
+        std::env::remove_var(SWITCH_ENV);
+        if let Some(v) = prev {
+            std::env::set_var("OTTO_TEST_KEYCHAIN_JSON_FILE", v);
+        }
+        assert_eq!(with, without);
+        assert_eq!(with, (PathBuf::from("claude"), PathBuf::from("claude")));
+    }
+
+    #[test]
+    fn status_says_when_the_switch_is_off_and_only_then() {
+        let state = State {
+            passed_on: Some("9.9.9 (Claude Code)".into()),
+            ..Default::default()
+        };
+        let plain = status_lines(&state, false);
+        assert_eq!(plain, vec!["last passed on claude 9.9.9 (Claude Code)".to_string(), "no run recorded".to_string()]);
+        let off = status_lines(&state, true);
+        assert_eq!(off[..2], plain[..]);
+        assert_eq!(off.len(), 3);
+        assert_eq!(
+            off[2],
+            "OTTO_CONTRACT=off here: a poke with it set starts no check and reads no claude version (otto contract run still runs it)"
+        );
     }
 }

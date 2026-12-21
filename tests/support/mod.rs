@@ -66,6 +66,9 @@ fn use_a_home_of_its_own() {
         // And no desktop notifications: a test's runs open gates and hand back changes, and poke
         // would tell you about every one. Recorded as usual, never sent. Wakes are handed it too.
         std::env::set_var("OTTO_NOTIFY", "off");
+        // And no claude contract: in a fresh home poke has no record for the installed claude, so it
+        // would start `otto contract run` on the real one, with your Keychain sign-in. Wakes are handed it too.
+        std::env::set_var("OTTO_CONTRACT", "off");
         std::fs::create_dir_all(root.join("home")).expect("create the test's otto home");
         // `otto run` asks where wakes run until the home's config says.
         let config = serde_json::json!({ "workdir": root.join("work") }).to_string();
@@ -81,6 +84,7 @@ pub struct RealHome(Vec<(&'static str, std::ffi::OsString)>);
 pub fn real_home() -> RealHome {
     use_a_home_of_its_own();
     // `OTTO_NOTIFY` too: a poke in your home that sends nothing would still mark your notices sent.
+    // `OTTO_CONTRACT=off` stays: no test needs the real contract started, in your home least of all.
     let own = ["OTTO_HOME", "TMUX_TMPDIR", "OTTO_NOTIFY"].into_iter().filter_map(|key| std::env::var_os(key).map(|value| (key, value))).collect();
     std::env::remove_var("OTTO_HOME");
     std::env::remove_var("TMUX_TMPDIR");
@@ -105,19 +109,22 @@ pub fn otto(args: &[&str]) -> Output {
         .unwrap_or_else(|e| panic!("could not run otto {args:?}: {e}"))
 }
 
-/// The otto under test, to add arguments and environment to, in this test's own home and with
-/// notifications off. Every test file runs otto through this or `otto` (`tests/quiet_notifications.rs`
-/// checks), so none can reach your notification centre. A test that sets its own `OTTO_HOME`
-/// keeps it: an `env` on the command wins over the process's.
+/// The otto under test, to add arguments and environment to, in this test's own home, with
+/// notifications off and poke's claude contract off. Every test file runs otto through this or `otto`
+/// (`tests/quiet_notifications.rs` checks), so none can reach your notification centre, and none's
+/// poke can start the real claude (`tests/contract_off.rs` checks). A test that sets its own
+/// `OTTO_HOME` keeps it: an `env` on the command wins over the process's.
 pub fn otto_command() -> Command {
     use_a_home_of_its_own();
     let mut command = Command::new(otto_bin());
     // On the command as well as the process, so a test's `env_clear` before its own settings is
     // the only way to lose it, and that is checked for too.
     command.env("OTTO_NOTIFY", "off");
-    // Poke's claude contract (5.3) reads `<claude> --version` and starts live sessions on a new
-    // one: a test's poke must never start the real claude, so it reads a claude that isn't there.
-    command.env("OTTO_CONTRACT_CLAUDE", "/nonexistent/otto-test-claude");
+    // The same for poke's claude contract (5.3): in a fresh home poke reads `claude --version` from
+    // PATH and starts live sessions on it, with the Keychain sign-in. `OTTO_CONTRACT=off` is the one
+    // thing that stops that in every build (`OTTO_CONTRACT_CLAUDE` is ignored without the stand-in
+    // Keychain). A test of the trigger itself removes it and brings its own claude and Keychain.
+    command.env("OTTO_CONTRACT", "off");
     command
 }
 

@@ -53,7 +53,7 @@ fn a_tests_poke_records_a_notice_but_never_sends_it() {
 
 /// Every test file runs otto through `support::otto_command` (or `support::otto`), which turns
 /// notifications off; none builds its own `Command` for the binary, and one that clears the
-/// environment says `OTTO_NOTIFY` again after.
+/// environment says `OTTO_NOTIFY` and `OTTO_CONTRACT` again after.
 #[test]
 fn every_test_runs_otto_through_support() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
@@ -73,6 +73,11 @@ fn every_test_runs_otto_through_support() {
         }
         if text.contains("otto_command()") && text.contains(".env_clear()") && !text.contains("OTTO_NOTIFY") {
             wrong.push(format!("{name}: clears the environment without setting OTTO_NOTIFY=off again"));
+        }
+        // The same for poke's claude contract (`tests/contract_off.rs`): `.env("OTTO_CONTRACT", "off")`.
+        // In its quotes, so `OTTO_CONTRACT_CLAUDE` and the like don't count.
+        if text.contains("otto_command()") && text.contains(".env_clear()") && !text.contains("\"OTTO_CONTRACT\"") {
+            wrong.push(format!("{name}: clears the environment without setting OTTO_CONTRACT=off again"));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));

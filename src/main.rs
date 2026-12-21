@@ -170,7 +170,7 @@ fn contract_command(command: cli::ContractCommand) -> Result<(), OttoError> {
             }
         }
         cli::ContractCommand::Status => {
-            for line in contract::status_lines(&contract::read_state()) {
+            for line in contract::status_lines(&contract::read_state(), contract::switched_off()) {
                 println!("{line}");
             }
             Ok(())

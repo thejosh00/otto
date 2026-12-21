@@ -78,8 +78,9 @@ pub fn kill_session(exec: &mut dyn Exec, name: &str) -> bool {
 /// anywhere. Found exactly that way.
 fn inherited_env() -> Vec<(String, String)> {
     let mut env = Vec::new();
-    // `OTTO_NOTIFY` too, so a test's wakes, and any poke they run, stay as quiet as the test.
-    for key in ["OTTO_HOME", "PATH", crate::notify::SWITCH_ENV] {
+    // `OTTO_NOTIFY` too, so a test's wakes, and any poke they run, stay as quiet as the test; and
+    // `OTTO_CONTRACT`, so such a poke starts no claude contract either.
+    for key in ["OTTO_HOME", "PATH", crate::notify::SWITCH_ENV, crate::contract::SWITCH_ENV] {
         if let Ok(value) = std::env::var(key) {
             if !value.is_empty() {
                 env.push((key.to_string(), value));

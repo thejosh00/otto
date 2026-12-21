@@ -52,6 +52,7 @@ exit 0
             .args(args)
             .env_clear()
             .env("OTTO_NOTIFY", "off")
+            .env("OTTO_CONTRACT", "off")
             .env("HOME", self.root.join("home"))
             .env("OTTO_HOME", self.root.join("home/.otto"))
             .env("PATH", format!("{}:/usr/bin:/bin", self.root.join("stubs").display()))
