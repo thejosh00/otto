@@ -488,9 +488,13 @@ mod tests {
     #[test]
     fn a_rerun_never_reports_the_dead_runs_summary() {
         let tmp = tempfile::tempdir().unwrap();
-        let (repo, base, _) = fixture(tmp.path(), SUMMARY, 2);
+        let (repo, _, _) = fixture(tmp.path(), SUMMARY, 2);
         std::fs::write(repo.join("realdiff.sh"), "echo crashed before writing >&2\nexit 2\n").unwrap();
         sh(&repo, &["commit", "-qam", "no summary"]);
+        // The crashing script is base's as well as head's: whichever checkout it is run from, it is this one.
+        let base = sh(&repo, &["rev-parse", "HEAD"]);
+        std::fs::write(repo.join("a.txt"), "y").unwrap();
+        sh(&repo, &["commit", "-qam", "head"]);
         let head2 = sh(&repo, &["rev-parse", "HEAD"]);
         let root = tmp.path().join("realdiff");
         std::fs::create_dir_all(root.join("r-1/v1/out")).unwrap();
@@ -527,6 +531,15 @@ mod tests {
         save(repo.to_str().unwrap(), true).unwrap();
     }
 
+    /// Commits what is in the fixture's main checkout on `main` and rebases its worktree onto it:
+    /// base has it too, not only the main checkout's working tree.
+    fn on_base(repo: &crate::apps::changes::tests::Repo) {
+        use crate::apps::changes::tests::sh;
+        sh(&repo.main, &["add", "."]);
+        sh(&repo.main, &["commit", "--quiet", "-m", "on base"]);
+        sh(&repo.wt, &["rebase", "--quiet", "main"]);
+    }
+
     /// A script that counts its runs beside itself and writes `summary` with `code`.
     fn script(dir: &Path, summary: &str, code: i32) -> At {
         let path = dir.join("rd.sh");
@@ -545,6 +558,7 @@ mod tests {
         crate::state::commands::test_init("c-rd", "a goal").unwrap();
         let repo = repo();
         std::fs::write(repo.main.join("package.json"), r#"{"scripts":{"realdiff":"bun scripts/realdiff.ts"}}"#).unwrap();
+        on_base(&repo);
         opt_in(&repo.main);
         let at = script(home.path(), SUMMARY, 1);
         crate::apps::changes::submit("c-rd", &submit_fix(&repo, "t")).unwrap();
@@ -598,6 +612,7 @@ mod tests {
         crate::state::commands::test_init("c-rd3", "a goal").unwrap();
         let repo = repo();
         std::fs::write(repo.main.join("package.json"), r#"{"scripts":{"realdiff":"x"}}"#).unwrap();
+        on_base(&repo);
         opt_in(&repo.main);
         crate::apps::changes::submit("c-rd3", &submit_fix(&repo, "t")).unwrap();
         let state = change("c-rd3", 1).state;
@@ -616,6 +631,7 @@ mod tests {
         crate::state::commands::test_init("c-rd4", "a goal").unwrap();
         let repo = repo();
         std::fs::write(repo.main.join("package.json"), r#"{"scripts":{"realdiff":"x"}}"#).unwrap();
+        on_base(&repo);
         opt_in(&repo.main);
         crate::apps::changes::submit("c-rd4", &submit_fix(&repo, "t")).unwrap();
         let started = std::cell::RefCell::new(Vec::new());
