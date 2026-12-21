@@ -19,6 +19,10 @@ When the run's wake comes due, poke runs your script **instead of** waking the r
 | exits `1` — something changed | A real wake, as if there were no check |
 | exits anything else, crashes, or runs past 10s | A real wake too — otto fails open rather than trust a broken script |
 
+A wake your script called for is started once, even if it can't start straight away (otto starts
+only a couple of wakes per pass): the next pass starts it without running the script again, so an
+error that has cleared by then is still looked at.
+
 So the run's **period is how often it looks**, and the check decides whether looking needs a
 model. To look every 15 minutes but only spend tokens when something changed:
 

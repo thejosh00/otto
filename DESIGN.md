@@ -673,6 +673,14 @@ is evidence and nothing else: a failed write changes no decision, it isn't part 
 run moving, a dry run or `otto check`'s trial adds nothing, and the script can't reach it by any
 channel it didn't already have.
 
+**A wake the check called for is owed until one starts.** A change or an error is asked for once.
+If that wake doesn't start in the same pass (the pass's start limit, a backoff, a launcher that
+failed), a later pass starts it for the reason the check gave and does not ask the script again: an
+error that has cleared since would read "nothing new", and the run would sleep on something nobody
+looked at. Nothing extra is stored: it is owed while `check.lastResult` is `changed` or `error` and
+no wake has started since `check.lastAt`. The `check-ran` line for an error carries the exit code
+and `timedOut`, so the journal says why without the history open beside it.
+
 **The safety net: `wakeAfter`.** With the check deciding every wake, a script that is wrong without
 failing — exits 0 when something did change — would keep a run asleep forever, and nothing would
 say so. So after `wakeAfter` "nothing new" results in a row (24 by default, `otto check
@@ -730,7 +738,7 @@ decision about the work** — only about whether a wake should exist:
 | A wake started and died without finishing | **record it incomplete**, so the backoff applies |
 | Nothing pending and no wake ever ran | spawn — the run is stranded |
 | `nextWakeAt` in the future | skip |
-| `nextWakeAt` passed, a check script (§8.1) stands in front of it | **run it directly, no LLM** — no change: sleep again, silently; change, error, or the safety net: fall into the row below |
+| `nextWakeAt` passed, a check script (§8.1) stands in front of it | **run it directly, no LLM** — no change: sleep again, silently; change, error, or the safety net: fall into the row below. A change or an error whose wake has not started yet is not asked again: straight to the row below |
 | `nextWakeAt` passed | spawn (with spawn-attempt backoff) — `GRACE_MINUTES` is 0; `--grace N` defers for N minutes |
 | More than `MAX_STARTS` spawned this pass | defer |
 
