@@ -19,6 +19,10 @@
 //! no `timedOut` there, so a wake can only say it can't tell, or find out some other way.
 //!
 //! No first wake is spent: the run is made asleep by hand, as an earlier wake would have left it.
+//! And the test's poke starts no claude contract: before it, the test writes `contract.json` in its
+//! home saying the contract already passed on the installed claude, because otto ignores
+//! `OTTO_CONTRACT_CLAUDE` unless the tests' stand-in Keychain is set, and a contract run reads the
+//! Keychain sign-in and spends sessions of its own.
 //! One wake, ~1 minute (plus the 10 seconds the check takes to time out).
 //!
 //!   test/live.sh live_check_error
@@ -199,6 +203,22 @@ fn live_check_error() {
 
     checks.step("0 - preconditions");
     require_launcher(&mut checks);
+    // Poke starts otto's claude contract on a claude it hasn't passed on (`contract::poke_check`):
+    // say it passed on this one, before anything here can poke. With no version to say, no poke.
+    let version = std::process::Command::new("claude")
+        .arg("--version")
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .and_then(|out| String::from_utf8_lossy(&out.stdout).lines().next().map(|line| line.trim().to_string()))
+        .filter(|line| !line.is_empty());
+    let Some(version) = version else {
+        panic!("couldn't read `claude --version`: the test's poke would start otto's claude contract, so nothing was run");
+    };
+    let contract = own_home().join("contract.json");
+    let passed = format!("{}\n", serde_json::json!({"passedOn": version, "last": null, "running": null}));
+    write_file(&contract, &passed);
+    checks.ok(format!("contract.json says the claude contract passed on {version}"));
     let mut scratch = ScratchRepo::new(&workspace_dir(), "check-error");
     let workdir = scratch.path().to_str().unwrap().to_string();
     let lock = scratch.path().join("status.txt.lock");
@@ -286,6 +306,7 @@ fn live_check_error() {
     if let Some(line) = poked.lines().find(|l| l.contains(&run_id)) {
         checks.note(format!("poke said: {}", line.trim()));
     }
+    checks.check(!poked.contains("contract:"), "poke said nothing of the claude contract", "poke spoke of the claude contract (above)");
     let started = Instant::now() + Duration::from_secs(60);
     while real_wake_starts(&run).is_empty() && Instant::now() < started {
         std::thread::sleep(Duration::from_secs(1));
@@ -429,6 +450,8 @@ fn live_check_error() {
     let reports = stdout(&otto(&["feedback", "--all", "--json"]));
     let filed: Vec<Value> = serde_json::from_str::<Vec<Value>>(&reports).unwrap_or_default();
     checks.check(filed.is_empty(), "no report about otto", format!("it reported: {reports}"));
+    let now = std::fs::read_to_string(&contract).unwrap_or_default();
+    checks.check(now == passed, "the test's poke started no claude contract: contract.json is as the test wrote it", format!("contract.json changed: {now}"));
 
     check_auto_harness(&mut checks, &run);
     if checks.fail_count() > 0 {
