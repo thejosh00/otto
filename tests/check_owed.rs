@@ -38,6 +38,10 @@ impl Scratch {
             serde_json::json!({"launchers": [{"name": "claude", "command": stub.display().to_string()}]}).to_string(),
         )
         .unwrap();
+        // A stand-in for claude's Keychain item, as tests/contract.rs has: only with one is
+        // `OTTO_CONTRACT_CLAUDE` honoured, and without that a real `otto poke` reads the real
+        // claude's version and starts `otto contract run` on it.
+        std::fs::write(root.join("keychain.json"), r#"{"claudeAiOauth":{"accessToken":"tok","expiresAt":4102444800000}}"#).unwrap();
         Scratch { _dir: dir, root }
     }
 
@@ -48,7 +52,8 @@ impl Scratch {
             .env("OTTO_HOME", self.root.join("home"))
             .env("TMUX_TMPDIR", &self.root)
             .env("OTTO_BIN", support::OTTO)
-            .env("OTTO_CONTRACT_CLAUDE", "/nonexistent")
+            .env("OTTO_CONTRACT_CLAUDE", "/nonexistent/otto-test-claude")
+            .env("OTTO_TEST_KEYCHAIN_JSON_FILE", self.root.join("keychain.json"))
             .env_remove("TMUX")
             .env_remove("OTTO_RUN_ID")
             .env_remove("OTTO_RUN_DIR")
@@ -195,4 +200,7 @@ fn a_wake_the_start_limit_put_off_is_started_next_pass_for_the_check_s_reason_wi
     assert_eq!(wakes[1]["cause"], "check-error", "started for the reason the check gave: {}", wakes[1]);
     assert_eq!(s.of(id, "check-ran").len(), 1, "check-ran is not journaled again: {:#?}", s.journal(id));
     assert_eq!(s.history(id).len(), 1, "one record, for the one time it was asked: {:#?}", s.history(id));
+
+    // Neither pass found a claude to read a version from, so no contract run was started.
+    assert!(!s.root.join("home/contract.json").exists(), "a pass here started the claude contract");
 }
