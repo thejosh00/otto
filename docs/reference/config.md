@@ -140,3 +140,4 @@ repository's process changes only what is approved after. It is recorded on the
 | `OTTO_BIN_DIR` | Where `./install.sh` puts the binary, instead of `~/.local/bin` |
 | `OTTO_REPO` | The otto checkout `otto install` symlinks skills from, when not run inside it |
 | `OTTO_NOTIFY` | `off`: poke records its notifications but doesn't post them, and detached wakes inherit it. For tests; see [notifications](../guides/running-as-a-service.md#notifications) |
+| `OTTO_CONTRACT` | `off`: poke doesn't start the claude contract check (no `claude --version` read, nothing started, no `contract.json` written), and detached wakes inherit it. It never changes which claude or token `otto contract run` uses. For tests and scratch homes; see [notifications](../guides/running-as-a-service.md#notifications) |

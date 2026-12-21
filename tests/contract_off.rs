@@ -25,7 +25,7 @@ pid=$PPID
 for level in 1 2 3; do
   command=$(ps -o command= -p "$pid" 2>/dev/null)
   case "$command" in
-    *" contract run"*) kill -9 "$pid"; echo "stopped: $command" >> "$calls"; exit 1 ;;
+    *" contract run --background") kill -9 "$pid"; echo "stopped: $command" >> "$calls"; exit 1 ;;
   esac
   pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
   [ -n "$pid" ] && [ "$pid" -gt 1 ] || break

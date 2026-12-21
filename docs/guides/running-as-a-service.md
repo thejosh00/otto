@@ -118,6 +118,16 @@ sent, and poke's report marks it `[not sent: OTTO_NOTIFY=off]`. otto's tests set
 scratch runs stay out of your notification centre. Don't set it for the reviver itself; a notice
 it records but doesn't post is not posted later.
 
+Poke also starts the claude contract check (`otto contract run`: live sessions on the installed
+`claude`, one of them with your Keychain sign-in) whenever `$OTTO_HOME/contract.json` has no record
+for the installed `claude --version`, which is always so in a fresh home. With `OTTO_CONTRACT=off`
+in poke's environment it doesn't: poke reads no version, starts nothing, writes no `contract.json`
+and says nothing about it, in a dry run too, and `otto contract status` run with it set says so in
+its last line. otto's tests set it, and a scratch `OTTO_HOME` you poke by hand should have it set
+too. It only switches that start off: it never changes which `claude` is run or where the token
+comes from, and `otto contract run` by hand runs as ever. Don't set it for the reviver itself, or
+a new claude goes unchecked.
+
 ## Troubleshooting
 
 | Symptom | Look at |
