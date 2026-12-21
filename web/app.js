@@ -1162,6 +1162,7 @@ function yourData(r) {
   const line = r.verdict === "pending" ? "realdiff not run yet"
     : r.verdict === "failed" ? "realdiff failed" + (r.last && r.last.length ? " — " + r.last.join(" / ") : "")
     : r.verdict === "cant-compare" ? "base can't be compared" + (r.last && r.last.length ? " — " + r.last[r.last.length - 1] : "")
+    : r.verdict === "not-run" ? "not run" + (r.last && r.last.length ? " — " + r.last[r.last.length - 1] : "")
     : (r.counts || "no counts in summary.txt");
   return h("p.your-data", h("span.label", "Your data "), line,
     r.detail ? h("span.hint", " · detail on this machine: ", r.detail) : null);

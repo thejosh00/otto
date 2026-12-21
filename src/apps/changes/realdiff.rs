@@ -11,6 +11,14 @@
 //! - **Outside the builder's sandbox, after its wake.** Submitting only marks the version pending
 //!   (`pending_for`); otto runs it in the wake's parent once the wake is over, with poke as the
 //!   backstop. A run takes minutes, and the author's submit shouldn't wait on it.
+//! - **Only reviewed code runs there.** Which repository and which base come from the run's index,
+//!   which its wake can write, so otto asks again when it runs one (`run_pending`, `run`): the
+//!   repository must be listed in config.json now, and the base must be a commit on the
+//!   repository's own base branch as otto resolves it (`reviewed_base`). Then the script is
+//!   **base's**, run from base's checkout; a base with no `realdiff` script runs nothing. Head is
+//!   only ever an argument to it, and both installs are `--ignore-scripts`. So a change stacked on
+//!   an unlanded branch isn't compared until it sits on the base branch, the change that first adds
+//!   a `realdiff` script isn't compared, and one that edits the script is compared by the old one.
 //! - **Once per version.** A version is claimed by creating `<root>/<change>/v<k>/claimed`; a
 //!   re-submission of the same commit makes no new version, and the lander's rebase versions are
 //!   never marked.
@@ -37,8 +45,11 @@ pub enum Verdict {
     Differs,
     /// Exit 2, or anything else otto couldn't make sense of.
     Failed,
-    /// Exit 3: base can't be compared.
+    /// Exit 3: base can't be compared. Also otto's own refusals before anything runs: a base that
+    /// isn't on the base branch, or one with no `realdiff` script.
     CantCompare,
+    /// Nothing ran: when otto came to run it, the repository wasn't turned on for realdiff.
+    NotRun,
 }
 
 /// On a change version: what its realdiff said.
@@ -68,6 +79,7 @@ impl Realdiff {
             Verdict::Pending => "Your data: realdiff not run yet".to_string(),
             Verdict::Same | Verdict::Differs => format!("Your data: {}", self.counts.as_deref().unwrap_or("no counts in summary.txt")),
             Verdict::CantCompare => format!("Your data: base can't be compared{}", self.last.last().map(|l| format!(" — {l}")).unwrap_or_default()),
+            Verdict::NotRun => format!("Your data: not run{}", self.last.last().map(|l| format!(" — {l}")).unwrap_or_default()),
             Verdict::Failed => format!("Your data: realdiff failed{}", if self.last.is_empty() { String::new() } else { format!(" — {}", self.last.join(" / ")) }),
         }
     }
@@ -80,7 +92,12 @@ pub fn root() -> PathBuf {
 
 /// Whether `repo` (a main checkout) asked for realdiff and has the script for it.
 pub fn wanted(opted_in: &[String], repo: &Path) -> bool {
-    opted_in.iter().any(|r| Path::new(r) == repo) && has_script(repo)
+    listed(opted_in, repo).is_some() && has_script(repo)
+}
+
+/// The main checkout config.json's `realdiff` lists that `repo` names, in config.json's own words.
+fn listed<'a>(opted_in: &'a [String], repo: &Path) -> Option<&'a Path> {
+    opted_in.iter().map(Path::new).find(|r| *r == repo)
 }
 
 /// Turn realdiff on or off for a repository (any checkout of it): returns its main checkout.
@@ -201,29 +218,64 @@ fn failed(detail: Option<String>, last: Vec<String>) -> Realdiff {
     Realdiff { verdict: Verdict::Failed, counts: None, detail, last }
 }
 
+/// otto's own refusal, before anything is run: why base can't be compared.
+fn cant_compare(why: String) -> Realdiff {
+    Realdiff { verdict: Verdict::CantCompare, counts: None, detail: None, last: vec![why] }
+}
+
+/// Both installs: the lockfile as committed, and no lifecycle script (`preinstall`, `postinstall`)
+/// of the package or of anything it depends on.
+const INSTALL: &[&str] = &["install", "--frozen-lockfile", "--ignore-scripts"];
+
+/// `base_sha` as a commit id, when it is on the repository's base branch (the commit itself or one
+/// behind it); else why it can't be compared. The branch and where it is are otto's to say
+/// (`default_base`, `base_ref`), read in `repo`; `base_sha` comes from the run's index, which a
+/// wake can write, so it only ever picks among commits that are already on the base branch.
+fn reviewed_base(repo: &Path, base_sha: &str) -> Result<String, String> {
+    let branch = super::default_base(repo).ok_or_else(|| "this repository has no base branch".to_string())?;
+    let not_on = || format!("base isn't on {branch}");
+    let sha = super::rev(repo, base_sha).map_err(|_| not_on())?;
+    if super::ok(repo, &["merge-base", "--is-ancestor", &sha, &super::base_ref(repo, &branch)]) { Ok(sha) } else { Err(not_on()) }
+}
+
 fn git(dir: &Path, args: &[&str]) -> Result<(), String> {
     let out = std::process::Command::new("git").args(args).current_dir(dir).output().map_err(|e| e.to_string())?;
     if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
 }
 
-/// Runs one version's realdiff: base and head worktrees, an install in each, the script, and what
-/// `summary.txt` says. The worktrees are removed after; `out/` (summary and detail) stays.
+/// Runs one version's realdiff: base and head worktrees, an install in each, **base's** script run
+/// from base's checkout, and what `summary.txt` says. The worktrees are removed after; `out/`
+/// (summary and detail) stays.
+///
+/// Nothing of the version under review runs here outside that script: a base that isn't on the
+/// repository's base branch, or that has no `realdiff` script, stops it before any install; head is
+/// checked out and installed without lifecycle scripts, and is otherwise only an argument.
 pub fn run(root: &Path, job: &Job, runner: &dyn Runner) -> Realdiff {
     let dir = root.join(&job.folder);
     let (base, head, out) = (dir.join("base"), dir.join("head"), dir.join("out"));
     let result = (|| {
+        let base_sha = reviewed_base(job.repo, job.base_sha).map_err(cant_compare)?;
         // A dead run's checkouts and out/ must never fail or feed this run: start from nothing.
         clear(job.repo, &[&base, &head, &out]);
         std::fs::create_dir_all(&out).map_err(|e| failed(None, vec![format!("couldn't make {}: {e}", out.display())]))?;
-        for (path, sha) in [(&base, job.base_sha), (&head, job.sha)] {
-            let p = path.display().to_string();
-            git(job.repo, &["worktree", "add", "--detach", "--force", &p, sha]).map_err(|e| failed(None, last_lines(&format!("couldn't check out {sha}: {e}"))))?;
-            let (code, said) = runner.run(path, &["install", "--frozen-lockfile"]);
-            if code != Some(0) {
-                return Err(failed(None, last_lines(&format!("bun install failed in {p}\n{said}"))));
-            }
+        let check_out = |path: &Path, sha: &str| {
+            git(job.repo, &["worktree", "add", "--detach", "--force", &path.display().to_string(), sha]).map_err(|e| failed(None, last_lines(&format!("couldn't check out {sha}: {e}"))))
+        };
+        let install = |path: &Path| match runner.run(path, INSTALL) {
+            (Some(0), _) => Ok(()),
+            (_, said) => Err(failed(None, last_lines(&format!("bun install failed in {}\n{said}", path.display())))),
+        };
+        check_out(&base, &base_sha)?;
+        // The script is base's, which is reviewed code. Without one, nothing runs: not head's, not an install.
+        if !has_script(&base) {
+            return Err(cant_compare("base has no realdiff script".to_string()));
         }
-        let (code, said) = runner.run(&head, &["run", "realdiff", &base.display().to_string(), &head.display().to_string(), &out.display().to_string()]);
+        install(&base)?;
+        // Head as a commit id, never a word git could take for an option.
+        let head_sha = super::rev(job.repo, job.sha).map_err(|e| failed(None, last_lines(&format!("couldn't check out {}: {}", job.sha, e.message))))?;
+        check_out(&head, &head_sha)?;
+        install(&head)?;
+        let (code, said) = runner.run(&base, &["run", "realdiff", &base.display().to_string(), &head.display().to_string(), &out.display().to_string()]);
         let summary = std::fs::read_to_string(out.join("summary.txt")).ok();
         let detail = Some(out.join("detail").display().to_string());
         Ok(match (code, summary) {
@@ -278,8 +330,14 @@ pub fn after_wake(run_id: &str) {
 
 /// Each pending version of `run_id`'s changes, claimed and run, its outcome written on the version
 /// with `summary.txt` kept as its text evidence. A version someone else claimed is left to them.
+///
+/// The index says which versions are pending and in which repository, and a wake can write the
+/// index; the opt-in was only checked at submit, inside the wake. So it is asked again here, of
+/// config.json, which a sandboxed wake can't write: a repository not listed now runs nothing, and
+/// its version is settled as not run rather than left pending.
 pub fn run_pending(run_id: &str, root: &Path, runner: &dyn Runner) -> Vec<String> {
     let Ok(dir) = crate::paths::run_dir(run_id) else { return Vec::new() };
+    let opted_in = crate::config::load().map(|c| c.realdiff).unwrap_or_default();
     let pending: Vec<(u32, u32, String, String, String)> = super::index_or_empty(&dir)
         .changes
         .iter()
@@ -297,7 +355,10 @@ pub fn run_pending(run_id: &str, root: &Path, runner: &dyn Runner) -> Vec<String
         if !claim(root, &folder, crate::clock::now()) {
             continue;
         }
-        let got = run(root, &Job { repo: Path::new(&repo), base_sha: &base_sha, sha: &sha, folder: folder.clone() }, runner);
+        let got = match listed(&opted_in, Path::new(&repo)) {
+            Some(repo) => run(root, &Job { repo, base_sha: &base_sha, sha: &sha, folder: folder.clone() }, runner),
+            None => Realdiff { verdict: Verdict::NotRun, counts: None, detail: None, last: vec!["this repository isn't turned on for realdiff".to_string()] },
+        };
         finish(root, &folder);
         let summary = root.join(&folder).join("out").join("summary.txt");
         let r = super::ChangeRef { run: run_id.to_string(), n };
@@ -656,5 +717,174 @@ mod tests {
         assert!(root.join(folder("c-rd4", 1, 1)).join("done").exists());
         assert!(orphaned(&root, now + time::Duration::days(1)).is_empty(), "finished: never again");
         let _ = &home;
+    }
+
+    // R55: realdiff runs only reviewed code. Each of these fails on the code before it.
+
+    /// Records every call it gets, then does what `Sh` does: an install succeeds, and a `run` is
+    /// the `realdiff.sh` in the checkout it was asked to run in.
+    #[derive(Default)]
+    struct Rec(std::cell::RefCell<Vec<(PathBuf, Vec<String>)>>);
+    impl Runner for Rec {
+        fn run(&self, cwd: &Path, args: &[&str]) -> (Option<i32>, String) {
+            self.0.borrow_mut().push((cwd.to_path_buf(), args.iter().map(|a| a.to_string()).collect()));
+            Sh.run(cwd, args)
+        }
+    }
+
+    const WITH_SCRIPT: &str = r#"{"scripts":{"realdiff":"sh realdiff.sh"}}"#;
+    const BASES_SCRIPT: &str = "mkdir -p \"$3/detail\"\nprintf 'reads: 1 compared, 0 differ' > \"$3/summary.txt\"\nexit 0\n";
+
+    /// What a version under review might bring: a script that leaves `marker` and says 99 differ.
+    fn heads_script(marker: &Path) -> String {
+        format!("echo ran > \"{}\"\nmkdir -p \"$3/detail\"\nprintf 'reads: 99 compared, 99 differ' > \"$3/summary.txt\"\nexit 1\n", marker.display())
+    }
+
+    fn latest_realdiff(run: &str) -> Realdiff {
+        crate::apps::changes::tests::change(run, 1).latest().realdiff.clone().expect("the version has a realdiff")
+    }
+
+    #[test]
+    fn heads_own_realdiff_script_never_runs_and_bases_does() {
+        use crate::apps::changes::tests::{repo, sh, submit_fix};
+        let home = crate::paths::test_support::TempHome::new();
+        crate::state::commands::test_init("c-rd5", "a goal").unwrap();
+        let repo = repo();
+        let marker = home.path().join("heads-script-ran");
+        std::fs::write(repo.main.join("package.json"), WITH_SCRIPT).unwrap();
+        std::fs::write(repo.main.join("realdiff.sh"), BASES_SCRIPT).unwrap();
+        on_base(&repo);
+        // The version under review rewrites the script.
+        std::fs::write(repo.wt.join("realdiff.sh"), heads_script(&marker)).unwrap();
+        sh(&repo.wt, &["commit", "--quiet", "-am", "my own realdiff"]);
+        opt_in(&repo.main);
+        crate::apps::changes::submit("c-rd5", &submit_fix(&repo, "t")).unwrap();
+        assert_eq!(latest_realdiff("c-rd5"), Realdiff::pending());
+
+        let rec = Rec::default();
+        run_pending("c-rd5", &home.path().join("realdiff"), &rec);
+        assert!(!marker.exists(), "head's own script ran, outside any sandbox");
+        let rd = latest_realdiff("c-rd5");
+        assert_eq!(rd.line(), "Your data: reads: 1 compared, 0 differ", "base's counts, not head's");
+        assert_eq!(rd.verdict, Verdict::Same);
+        let calls = rec.0.borrow();
+        let ran: Vec<_> = calls.iter().filter(|(_, args)| args[0] == "run").collect();
+        assert_eq!(ran.len(), 1, "{calls:?}");
+        assert!(ran[0].0.ends_with("base"), "the script is run from base's checkout: {}", ran[0].0.display());
+        assert!(ran[0].1[2].ends_with("/base") && ran[0].1[3].ends_with("/head"), "head is only an argument: {:?}", ran[0].1);
+    }
+
+    #[test]
+    fn both_installs_are_asked_to_ignore_lifecycle_scripts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (repo, base, head) = fixture(tmp.path(), SUMMARY, 0);
+        let rec = Rec::default();
+        let got = run(&tmp.path().join("rd"), &Job { repo: &repo, base_sha: &base, sha: &head, folder: "r-1/v1".into() }, &rec);
+        assert_eq!(got.verdict, Verdict::Same, "{got:?}");
+        let calls = rec.0.borrow();
+        let installs: Vec<_> = calls.iter().filter(|(_, args)| args[0] == "install").collect();
+        assert_eq!(installs.len(), 2, "one in base, one in head: {calls:?}");
+        assert!(installs[0].0.ends_with("base") && installs[1].0.ends_with("head"), "{calls:?}");
+        for (cwd, args) in installs {
+            assert_eq!(args, &["install", "--frozen-lockfile", "--ignore-scripts"], "in {}", cwd.display());
+        }
+    }
+
+    #[test]
+    fn a_base_with_no_realdiff_script_runs_nothing_of_heads() {
+        let tmp = tempfile::tempdir().unwrap();
+        let marker = tmp.path().join("heads-script-ran");
+        // Base has a package.json and no realdiff script; the version under review adds one.
+        let repo = tmp.path().join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        sh(&repo, &["init", "-q", "-b", "main"]);
+        sh(&repo, &["config", "user.email", "t@t"]);
+        sh(&repo, &["config", "user.name", "t"]);
+        std::fs::write(repo.join("package.json"), r#"{"scripts":{"test":"x"}}"#).unwrap();
+        sh(&repo, &["add", "."]);
+        sh(&repo, &["commit", "-qm", "base"]);
+        let base = sh(&repo, &["rev-parse", "HEAD"]);
+        std::fs::write(repo.join("package.json"), WITH_SCRIPT).unwrap();
+        std::fs::write(repo.join("realdiff.sh"), heads_script(&marker)).unwrap();
+        sh(&repo, &["add", "."]);
+        sh(&repo, &["commit", "-qm", "head brings a realdiff script"]);
+        let head = sh(&repo, &["rev-parse", "HEAD"]);
+
+        let root = tmp.path().join("rd");
+        let rec = Rec::default();
+        let got = run(&root, &Job { repo: &repo, base_sha: &base, sha: &head, folder: "r-1/v1".into() }, &rec);
+        assert!(!marker.exists(), "head's script ran");
+        assert_eq!(got.line(), "Your data: base can't be compared — base has no realdiff script");
+        assert!(rec.0.borrow().is_empty(), "nothing is installed or run: {:?}", rec.0.borrow());
+        assert!(!root.join("r-1/v1/base").exists() && !root.join("r-1/v1/head").exists(), "the worktrees go");
+    }
+
+    #[test]
+    fn a_repository_not_turned_on_when_otto_runs_it_runs_nothing_and_is_settled() {
+        use crate::apps::changes::tests::{r, repo, sh, submit_fix};
+        let home = crate::paths::test_support::TempHome::new();
+        crate::state::commands::test_init("c-rd6", "a goal").unwrap();
+        let repo = repo();
+        std::fs::write(repo.main.join("package.json"), WITH_SCRIPT).unwrap();
+        std::fs::write(repo.main.join("realdiff.sh"), BASES_SCRIPT).unwrap();
+        on_base(&repo);
+        let root = home.path().join("realdiff");
+        let not_on = "Your data: not run — this repository isn't turned on for realdiff";
+
+        // Never turned on: "pending" written straight into the index, as a wake could.
+        crate::apps::changes::submit("c-rd6", &submit_fix(&repo, "t")).unwrap();
+        crate::apps::changes::with_change(&r("c-rd6", 1), |_, _, c| {
+            c.versions.last_mut().unwrap().realdiff = Some(Realdiff::pending());
+            Ok(())
+        })
+        .unwrap();
+        let rec = Rec::default();
+        run_pending("c-rd6", &root, &rec);
+        assert!(rec.0.borrow().is_empty(), "the runner was called for a repository nobody turned on: {:?}", rec.0.borrow());
+        assert_ne!(latest_realdiff("c-rd6").verdict, Verdict::Pending, "settled, not left waiting");
+        assert_eq!(latest_realdiff("c-rd6").line(), not_on);
+        assert!(orphaned(&root, OffsetDateTime::now_utc() + time::Duration::days(1)).is_empty(), "and never retried");
+
+        // Turned on at submit, off again by the time otto runs it.
+        opt_in(&repo.main);
+        std::fs::write(repo.wt.join("b.txt"), "ALPHA\n").unwrap();
+        sh(&repo.wt, &["commit", "--quiet", "-am", "and alpha"]);
+        crate::apps::changes::submit("c-rd6", &submit_fix(&repo, "t")).unwrap();
+        assert_eq!(latest_realdiff("c-rd6"), Realdiff::pending(), "marked on submit");
+        save(repo.main.to_str().unwrap(), false).unwrap();
+        run_pending("c-rd6", &root, &rec);
+        assert!(rec.0.borrow().is_empty(), "the runner was called after it was turned off: {:?}", rec.0.borrow());
+        assert_ne!(latest_realdiff("c-rd6").verdict, Verdict::Pending);
+        assert_eq!(latest_realdiff("c-rd6").line(), not_on);
+        assert!(orphaned(&root, OffsetDateTime::now_utc() + time::Duration::days(1)).is_empty());
+    }
+
+    #[test]
+    fn a_base_that_isnt_on_the_base_branch_runs_nothing() {
+        use crate::apps::changes::tests::{r, repo, sh, submit_fix};
+        let home = crate::paths::test_support::TempHome::new();
+        crate::state::commands::test_init("c-rd7", "a goal").unwrap();
+        let repo = repo();
+        let marker = home.path().join("heads-script-ran");
+        std::fs::write(repo.main.join("package.json"), WITH_SCRIPT).unwrap();
+        std::fs::write(repo.main.join("realdiff.sh"), BASES_SCRIPT).unwrap();
+        on_base(&repo);
+        std::fs::write(repo.wt.join("realdiff.sh"), heads_script(&marker)).unwrap();
+        sh(&repo.wt, &["commit", "--quiet", "-am", "my own realdiff"]);
+        opt_in(&repo.main);
+        crate::apps::changes::submit("c-rd7", &submit_fix(&repo, "t")).unwrap();
+        // The index names the head's own commit as base, as a wake could write it: "base's script" would be head's.
+        crate::apps::changes::with_change(&r("c-rd7", 1), |_, _, c| {
+            let v = c.versions.last_mut().unwrap();
+            v.base_sha = v.sha.clone();
+            Ok(())
+        })
+        .unwrap();
+        let rec = Rec::default();
+        run_pending("c-rd7", &home.path().join("realdiff"), &rec);
+        assert!(!marker.exists(), "head's script ran as base's");
+        assert!(rec.0.borrow().is_empty(), "nothing is installed or run: {:?}", rec.0.borrow());
+        assert_ne!(latest_realdiff("c-rd7").verdict, Verdict::Pending);
+        assert_eq!(latest_realdiff("c-rd7").line(), "Your data: base can't be compared — base isn't on main");
     }
 }
