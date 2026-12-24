@@ -120,6 +120,8 @@ fn run(command: Command) -> Result<(), OttoError> {
         },
         Command::Config { command } => match command {
             ConfigCommand::Workdir { dir } => human::config_workdir(dir),
+            ConfigCommand::Model { model, off } => human::config_model(model, off),
+            ConfigCommand::Effort { effort, off } => human::config_effort(effort, off),
             ConfigCommand::Lander { run, off } => crate::apps::changes::human::config_lander(run, off),
             ConfigCommand::Process(args) => crate::apps::changes::human::config_process(args),
             ConfigCommand::Project(args) => crate::apps::changes::human::config_project(args),

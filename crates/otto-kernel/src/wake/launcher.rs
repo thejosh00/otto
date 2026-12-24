@@ -32,10 +32,13 @@ use crate::state::RunState;
 /// The runner's flags every wake gets, whatever launcher carries them.
 ///
 /// Flags only — the prompt is placed by `launch`, ahead of these (`runner::Claude` says why).
-fn runner_tail(state: &RunState, session_id: &str) -> Vec<String> {
+fn runner_tail(state: &RunState, launcher: &LauncherDef, session_id: &str) -> Vec<String> {
+    let (model, effort) = crate::config::model_for(launcher);
     crate::runner::current().flags(&crate::runner::Flags {
         session_id,
         mode: state.permission.mode,
+        model: model.as_deref(),
+        effort,
         system_prompt: &super::select::harness_for(state),
         allowed: &state.permission.allowed_tools,
         disallowed: &state.permission.disallowed_tools,
@@ -119,7 +122,7 @@ pub fn resolve(state: &RunState) -> Result<LauncherDef, OttoError> {
 pub fn argv(state: &RunState, launcher: &LauncherDef, prompt: &str, session_id: &str) -> Vec<String> {
     let mut argv = sleep_guard();
     argv.extend(launch(state, launcher, &wake_env(state, session_id), prompt, &[]));
-    argv.extend(runner_tail(state, session_id));
+    argv.extend(runner_tail(state, launcher, session_id));
     argv
 }
 
@@ -267,6 +270,23 @@ pub mod tests {
         let line = joined(&argv);
         assert!(line.contains("--permission-mode acceptEdits"));
         assert!(line.contains(&format!("--session-id {SID}")), "usage is read back by session id");
+    }
+
+    /// The config's model and effort reach claude whatever the launcher, after the prompt, so a
+    /// wake doesn't follow the person's own `/model` and `/effort`.
+    #[test]
+    fn a_wake_runs_on_the_configs_model_and_effort() {
+        let _home = crate::paths::test_support::TempHome::new();
+        let without = joined(&argv(&state(), &claude(), "wake r1", SID));
+        assert!(!without.contains("--model") && !without.contains("--effort"), "{without}");
+        crate::config::save_model(Some("opus")).unwrap();
+        crate::config::save_effort(Some(crate::config::Effort::Medium)).unwrap();
+        for launcher in all() {
+            let argv = argv(&state(), &launcher, "wake r1", SID);
+            let model = argv.iter().position(|a| a == "--model").expect("a model is passed");
+            assert_eq!(argv[model..model + 4], ["--model", "opus", "--effort", "medium"], "{}", launcher.name);
+            assert!(argv.iter().position(|a| a == "wake r1").unwrap() < model, "{}", launcher.name);
+        }
     }
 
     /// The reason this whole change exists: print mode bills SDK credits, and every flag that only

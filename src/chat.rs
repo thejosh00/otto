@@ -698,9 +698,12 @@ pub fn chat_argv(state: &RunState, launcher: &crate::config::LauncherDef, prompt
         let otto = std::env::current_exe().unwrap_or_else(|_| "otto".into());
         crate::chat_edits::guard_settings(&otto)
     });
+    let (model, effort) = crate::config::model_for(launcher);
     argv.extend(crate::runner::current().flags(&crate::runner::Flags {
         session_id,
         mode,
+        model: model.as_deref(),
+        effort,
         system_prompt: HARNESS,
         allowed: &allowed,
         disallowed: &refused,
@@ -721,6 +724,7 @@ mod argv_tests {
     /// already the working directory told once, a new one after it), then the flags, settings last.
     #[test]
     fn a_chat_s_argv_through_the_runner_is_exactly_as_before() {
+        let _home = crate::paths::test_support::TempHome::new();
         let mut s = state();
         s.permission.disallowed_tools = vec!["WebFetch".into()];
         let edits = [std::path::PathBuf::from("/w/work"), std::path::PathBuf::from("/work/threads/srx")];
@@ -739,6 +743,16 @@ mod argv_tests {
             .map(String::from),
         );
         assert_eq!(argv, expected);
+    }
+
+    /// A chat runs on the config's model and effort, as a wake does.
+    #[test]
+    fn a_chat_runs_on_the_configs_model_and_effort() {
+        let _home = crate::paths::test_support::TempHome::new();
+        crate::config::save_model(Some("opus")).unwrap();
+        crate::config::save_effort(Some(crate::config::Effort::Medium)).unwrap();
+        let line = joined(&chat_argv(&state(), &claude(), "about r1", SID, true, &[]));
+        assert!(line.contains(" --model opus --effort medium "), "{line}");
     }
 
     /// The sandbox wrapper names each session's profile by it, and reads nothing past

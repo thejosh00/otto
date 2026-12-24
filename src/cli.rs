@@ -147,6 +147,22 @@ pub enum ConfigCommand {
         /// Set it to this directory (`~` is expanded; it must exist). Omit to print it
         dir: Option<String>,
     },
+    /// The model wakes and chats run on. Unset, each takes claude's own default, which changes with `/model`
+    Model {
+        /// Set it: an alias (`opus`) or a full name, as `claude --model` takes it. Omit to print it
+        model: Option<String>,
+        /// Go back to claude's own default
+        #[arg(long, conflicts_with = "model")]
+        off: bool,
+    },
+    /// The effort level wakes and chats run at. Unset, each takes claude's own default, which changes with `/effort`
+    Effort {
+        /// Set it. Omit to print it
+        effort: Option<crate::config::Effort>,
+        /// Go back to claude's own default
+        #[arg(long, conflicts_with = "effort")]
+        off: bool,
+    },
     /// The run that lands approved changes — the only one that pushes them
     Lander {
         /// Make this run the lander. Omit to print which run is

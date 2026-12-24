@@ -33,6 +33,30 @@ pub enum LandMode {
     Pr,
 }
 
+/// How hard the model thinks: claude's `--effort` levels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "kebab-case")]
+#[clap(rename_all = "kebab-case")]
+pub enum Effort {
+    Low,
+    Medium,
+    High,
+    Xhigh,
+    Max,
+}
+
+impl Effort {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Effort::Low => "low",
+            Effort::Medium => "medium",
+            Effort::High => "high",
+            Effort::Xhigh => "xhigh",
+            Effort::Max => "max",
+        }
+    }
+}
+
 /// The launcher every machine has, and the default for a new run.
 pub const DEFAULT_LAUNCHER: &str = "claude";
 
@@ -62,6 +86,11 @@ impl LauncherDef {
     pub fn command_words(&self) -> Vec<String> {
         self.command.split_whitespace().map(str::to_string).collect()
     }
+
+    /// Whether the command sets `flag` itself, as `--flag value` or `--flag=value`.
+    pub fn sets(&self, flag: &str) -> bool {
+        self.command.split_whitespace().any(|w| w == flag || w.strip_prefix(flag).is_some_and(|rest| rest.starts_with('=')))
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -70,6 +99,13 @@ pub struct Config {
     /// Where a wake runs when its run didn't say (`otto run --workdir`). `~` is expanded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workdir: Option<String>,
+    /// The model every wake and chat runs on, as claude's `--model` takes it (`opus`, or a full
+    /// name). Unset, each session takes claude's own default, which moves with `/model`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// The effort level every wake and chat runs at. Unset, claude's own default, as `model`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<Effort>,
     #[serde(default)]
     pub launchers: Vec<LauncherDef>,
     /// The run that lands approved changes — the only one that pushes them (the changes app).
@@ -190,6 +226,9 @@ pub fn parse(text: &str) -> Result<Config, OttoError> {
         if l.name.trim().is_empty() || l.command.trim().is_empty() {
             return Err(OttoError::usage("every launcher needs a name and a command"));
         }
+    }
+    if let Some(model) = &config.model {
+        check_model(model)?;
     }
     for (i, p) in config.processes.iter().enumerate() {
         if p.name.trim().is_empty() || p.name != p.name.trim() {
@@ -312,6 +351,48 @@ pub fn save_workdir(text: &str) -> Result<PathBuf, OttoError> {
         Ok(())
     })?;
     Ok(resolved)
+}
+
+/// A model name goes on claude's command line as one word, so it can't be empty or read as a flag.
+fn check_model(model: &str) -> Result<(), OttoError> {
+    if model.is_empty() || model.starts_with('-') || model.contains(char::is_whitespace) {
+        return Err(OttoError::usage(format!("{model:?} is not a model name — use an alias (opus) or a full name")));
+    }
+    Ok(())
+}
+
+/// Set the model wakes and chats run on, or (`None`) leave it to claude's own default, keeping
+/// everything else in the file as it was. claude is what knows which names exist, so any word is taken.
+pub fn save_model(model: Option<&str>) -> Result<Option<String>, OttoError> {
+    let model = model.map(str::trim);
+    Ok(edit(|object| {
+        match model {
+            Some(model) => object.insert("model".to_string(), serde_json::json!(model)),
+            None => object.remove("model"),
+        };
+        Ok(())
+    })?
+    .model)
+}
+
+/// Set the effort wakes and chats run at, or (`None`) leave it to claude's own default.
+pub fn save_effort(effort: Option<Effort>) -> Result<Option<Effort>, OttoError> {
+    Ok(edit(|object| {
+        match effort {
+            Some(effort) => object.insert("effort".to_string(), serde_json::json!(effort)),
+            None => object.remove("effort"),
+        };
+        Ok(())
+    })?
+    .effort)
+}
+
+/// The model and effort to pass a session under `launcher`: the config's, but for whichever the
+/// launcher's own command sets. Nothing from a config that can't be read: whoever resolved the
+/// launcher from it has already refused.
+pub fn model_for(launcher: &LauncherDef) -> (Option<String>, Option<Effort>) {
+    let config = load().unwrap_or_default();
+    (config.model.filter(|_| !launcher.sets("--model")), config.effort.filter(|_| !launcher.sets("--effort")))
 }
 
 /// Change `config.json` as JSON, keeping everything else in the file as it was, and save it only if
@@ -514,6 +595,27 @@ mod tests {
         let config = load().unwrap();
         assert_eq!(config.launchers.len(), 1, "the launchers survive");
         assert_eq!(default_workdir().unwrap(), Some(work.canonicalize().unwrap()));
+    }
+
+    #[test]
+    fn the_model_and_effort_are_set_cleared_and_checked() {
+        let _h = crate::paths::test_support::TempHome::new();
+        std::fs::write(config_path(), r#"{"launchers":[{"name":"nono","command":"nono -- claude"}]}"#).unwrap();
+        assert_eq!(model_for(&def("claude", "claude")), (None, None));
+        save_model(Some(" opus ")).unwrap();
+        save_effort(Some(Effort::Medium)).unwrap();
+        assert_eq!(model_for(&def("claude", "claude")), (Some("opus".into()), Some(Effort::Medium)));
+        assert_eq!(model_for(&def("own", "claude --model haiku")), (None, Some(Effort::Medium)), "a launcher's own model stands");
+        assert_eq!(model_for(&def("own", "claude --effort=max")), (Some("opus".into()), None));
+        for bad in ["", "--print", "opus medium"] {
+            assert!(save_model(Some(bad)).is_err(), "{bad:?}");
+        }
+        assert!(parse(r#"{"effort":"huge"}"#).is_err());
+        save_model(None).unwrap();
+        save_effort(None).unwrap();
+        let config = load().unwrap();
+        assert_eq!((config.model, config.effort), (None, None));
+        assert_eq!(config.launchers.len(), 1, "the launchers survive");
     }
 
     #[test]

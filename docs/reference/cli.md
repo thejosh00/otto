@@ -1520,6 +1520,8 @@ Usage: otto config <COMMAND>
 
 Commands:
   workdir  The default directory wakes run in, for runs that don't pass --workdir
+  model    The model wakes and chats run on. Unset, each takes claude's own default, which changes with `/model`
+  effort   The effort level wakes and chats run at. Unset, each takes claude's own default, which changes with `/effort`
   lander   The run that lands approved changes — the only one that pushes them
   process  How a change goes from started to landed: make one, change one, or list them
   project  Which process a repository follows: what approving its changes does
@@ -1542,6 +1544,46 @@ Arguments:
           Set it to this directory (`~` is expanded; it must exist). Omit to print it
 
 Options:
+  -h, --help
+          Print help
+```
+
+### `otto config model`
+
+```text
+The model wakes and chats run on. Unset, each takes claude's own default, which changes with `/model`
+
+Usage: otto config model [OPTIONS] [MODEL]
+
+Arguments:
+  [MODEL]
+          Set it: an alias (`opus`) or a full name, as `claude --model` takes it. Omit to print it
+
+Options:
+      --off
+          Go back to claude's own default
+
+  -h, --help
+          Print help
+```
+
+### `otto config effort`
+
+```text
+The effort level wakes and chats run at. Unset, each takes claude's own default, which changes with `/effort`
+
+Usage: otto config effort [OPTIONS] [EFFORT]
+
+Arguments:
+  [EFFORT]
+          Set it. Omit to print it
+          
+          [possible values: low, medium, high, xhigh, max]
+
+Options:
+      --off
+          Go back to claude's own default
+
   -h, --help
           Print help
 ```

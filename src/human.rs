@@ -435,6 +435,33 @@ pub fn config_workdir(dir: Option<String>) -> Result<(), OttoError> {
     Ok(())
 }
 
+/// `otto config model [MODEL] [--off]` — see, set or clear the model wakes and chats run on.
+pub fn config_model(model: Option<String>, off: bool) -> Result<(), OttoError> {
+    let changed = off || model.is_some();
+    let now = if changed { crate::config::save_model(model.as_deref())? } else { crate::config::load()?.model };
+    print_session_default("model", now.as_deref(), changed);
+    Ok(())
+}
+
+/// `otto config effort [LEVEL] [--off]` — the same, for the effort they run at.
+pub fn config_effort(effort: Option<crate::config::Effort>, off: bool) -> Result<(), OttoError> {
+    let changed = off || effort.is_some();
+    let now = if changed { crate::config::save_effort(effort)? } else { crate::config::load()?.effort };
+    print_session_default("effort", now.map(|e| e.as_str()), changed);
+    Ok(())
+}
+
+fn print_session_default(what: &str, now: Option<&str>, changed: bool) {
+    match now {
+        Some(value) if changed => {
+            println!("{what}: {value}");
+            println!("  every run's wakes and chats use it from the next one, unless the run's launcher sets its own");
+        }
+        Some(value) => println!("{value}"),
+        None => println!("not set — wakes and chats use claude's own default (`otto config {what} <{what}>` to set it)"),
+    }
+}
+
 /// `otto wake <id>` — force one wake now, backgrounded however the run asks for.
 ///
 /// Same detach behaviour as `otto run` and `otto answer`, and for the same reason: where a run's

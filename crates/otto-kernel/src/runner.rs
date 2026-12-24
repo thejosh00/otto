@@ -14,6 +14,7 @@
 //! `Claude` is the only implementation, and the only place outside tests that names claude's flags
 //! and where its sessions are written (`wake::transcript` is its reading half).
 
+use crate::config::Effort;
 use crate::state::PermissionMode;
 use crate::wake::transcript::{self, Activity, Usage, UsageLimit};
 use std::path::{Path, PathBuf};
@@ -23,6 +24,9 @@ pub struct Flags<'a> {
     /// The session id, from `session_id` or `chat_session_id`: what it is read back by.
     pub session_id: &'a str,
     pub mode: PermissionMode,
+    /// The model and effort to run at. `None` leaves each to the model program's own default.
+    pub model: Option<&'a str>,
+    pub effort: Option<Effort>,
     /// Appended to the model's system prompt: the harness.
     pub system_prompt: &'a str,
     /// Tools it may use without asking, and tools it may not use. Either may be empty.
@@ -82,6 +86,8 @@ pub trait Runner: Send + Sync {
 /// - `--permission-mode` — the run's recorded posture, and now the only thing standing between an
 ///   unattended wake and a tool it should not run. Passed whatever the launcher, so the run's
 ///   posture is what takes effect even under a sandbox that would otherwise supply its own.
+/// - `--model` and `--effort` — from `config.json`, when set there. Without them claude uses the
+///   person's own defaults, which change whenever they pick another in a session of theirs.
 ///
 /// Four flags that used to be here are gone with `-p`, because each one is documented as working
 /// only with `--print` and is silently ignored otherwise: `--output-format json`,
@@ -115,6 +121,14 @@ impl Runner for Claude {
             "--append-system-prompt".to_string(),
             flags.system_prompt.to_string(),
         ];
+        if let Some(model) = flags.model {
+            argv.push("--model".to_string());
+            argv.push(model.to_string());
+        }
+        if let Some(effort) = flags.effort {
+            argv.push("--effort".to_string());
+            argv.push(effort.as_str().to_string());
+        }
         if !flags.allowed.is_empty() {
             argv.push("--allowed-tools".to_string());
             argv.push(flags.allowed.join(","));
@@ -243,6 +257,8 @@ pub mod tests {
         let flags = Flags {
             session_id: &sid,
             mode: PermissionMode::Auto,
+            model: None,
+            effort: None,
             system_prompt: "you are a chat",
             allowed: &allowed,
             disallowed: &disallowed,

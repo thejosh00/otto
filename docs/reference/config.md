@@ -7,6 +7,8 @@ silently does nothing.
 ```json
 {
   "workdir": "~/work",
+  "model": "opus",
+  "effort": "medium",
   "launchers": [
     { "name": "nono (sandbox)", "command": "nono run --profile nolabs-ai/claude -- claude", "grantFlag": "--allow" }
   ],
@@ -33,6 +35,22 @@ A run records its working directory, resolved to an absolute path, when it is cr
 changing the default affects new runs only. Every wake of a run starts there, whoever starts it:
 the reviver, the web UI, or a terminal. With neither a default nor `--workdir`, `otto run` refuses
 off a terminal, and the web form asks for one.
+
+## `model` and `effort`
+
+The model every wake and chat runs on, and the effort level it runs at — each optional. Without
+them a session takes claude's own defaults, which change whenever you pick another model or effort
+in a Claude Code session of yours.
+
+```bash
+otto config model opus         # an alias or a full name, as `claude --model` takes it
+otto config effort medium      # low, medium, high, xhigh or max
+otto config model              # print it
+otto config model --off        # back to claude's own default
+```
+
+A change applies from the next wake or chat of every run. A launcher whose `command` has its own
+`--model` or `--effort` keeps it, which is how one run gets a different model from the rest.
 
 ## `launchers`
 
