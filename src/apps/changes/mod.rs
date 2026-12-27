@@ -2187,22 +2187,47 @@ pub fn due() -> Result<Vec<Due>, OttoError> {
 
 /// Changes the landing step put on their base branch and otto is still installing: not in `due`,
 /// because there is nothing for the lander to do about them, and said beside it so that isn't a puzzle.
-pub fn installing() -> Result<Vec<(String, String)>, OttoError> {
+pub fn installing() -> Result<Vec<Installing>, OttoError> {
     let mut out = Vec::new();
     for entry in crate::state::read_all_runs()? {
         let crate::state::RunEntry::Readable(state) = entry else { continue };
         let Ok(dir) = crate::paths::run_dir(&state.id) else { continue };
         for c in index_or_empty(&dir).changes {
-            if c.state == ChangeState::Landing && on_record(&state, &c).is_some() && crate::apps::changes::landing::installing(&state.id, c.n) {
-                out.push((format!("{}/{}", crate::paths::short_id(&state.id), c.n), c.title.clone()));
+            if c.state != ChangeState::Landing || on_record(&state, &c).is_none() {
+                continue;
+            }
+            if let Some(stage) = crate::apps::changes::landing::install_stage(&state.id, c.n) {
+                out.push(Installing { reference: format!("{}/{}", crate::paths::short_id(&state.id), c.n), title: c.title.clone(), stage });
             }
         }
     }
     Ok(out)
 }
 
-/// What `due` says of a change otto is installing.
-pub const INSTALLING: &str = "it landed, and otto is installing it. Nothing for you to do about it yet: you are woken to clean up once the install is over";
+/// A change in `installing`, and where its install has got to.
+pub struct Installing {
+    pub reference: String,
+    pub title: String,
+    pub stage: crate::apps::changes::landing::InstallStage,
+}
+
+impl Installing {
+    /// What `due` says of it.
+    pub fn said(&self) -> &'static str {
+        use crate::apps::changes::landing::InstallStage;
+        match self.stage {
+            InstallStage::Running => "it landed, and otto is installing it. Nothing for you to do about it yet: you are woken to clean up once the install is over",
+            InstallStage::Waiting => {
+                "it landed, and waits for otto to finish installing another landing: one at a time. Nothing for you to do about it yet: \
+                 you are woken to clean up once it is installed"
+            }
+            InstallStage::Finished => {
+                "it landed, and its install has finished: otto records how it went on its next pass. Nothing for you to do about it yet: \
+                 you are woken to clean up then"
+            }
+        }
+    }
+}
 
 /// What the change says, once, when it waits for a lander that can do a pull request.
 pub const NEEDS_GH: &str = "needs a lander with `gh`: it is approved as a pull request, and the lander runs in a sandbox, where there is no `gh` and \

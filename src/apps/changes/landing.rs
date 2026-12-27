@@ -105,13 +105,13 @@ impl LandResult {
         self.verdict != PUSHING
     }
 
-    /// Landed, and the install that follows it hasn't finished.
+    /// Landed, and the install that follows it hasn't finished, or waits for another's to.
     pub fn is_installing(&self) -> bool {
         self.verdict == LANDED
             && self
                 .install
                 .as_ref()
-                .is_some_and(|i| i.state == install::PENDING)
+                .is_some_and(|i| i.state == install::PENDING || i.state == install::WAITING)
     }
 
     /// `landed at <sha>`, `base moved`, `remote refused: <why>`, `refused: <why>`.
@@ -158,6 +158,24 @@ pub fn read_result(run: &str, n: u32) -> Option<LandResult> {
 /// nothing for the lander to do about it.
 pub fn installing(run: &str, n: u32) -> bool {
     read_result(run, n).is_some_and(|l| l.is_installing())
+}
+
+/// Where the install of a landing `installing` is true of has got to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallStage {
+    Running,
+    /// Another landing is being installed; this one is next, or is in the one that is.
+    Waiting,
+    /// It has said how it went, and otto's next pass records it.
+    Finished,
+}
+
+pub fn install_stage(run: &str, n: u32) -> Option<InstallStage> {
+    let result = read_result(run, n).filter(|l| l.is_installing())?;
+    if result.install.as_ref().is_some_and(|i| i.state == install::WAITING) {
+        return Some(InstallStage::Waiting);
+    }
+    Some(if install::is_over(&result) { InstallStage::Finished } else { InstallStage::Running })
 }
 
 fn write_result(result: &LandResult) -> Result<(), OttoError> {
@@ -470,9 +488,15 @@ fn finish_landed(lander: &str, r: &ChangeRef, mut result: LandResult) -> LandRes
     match install::decide(
         Path::new(&repo),
         install::linked_checkout().as_deref(),
-        env!("OTTO_BUILD_COMMIT"),
+        &install::current_build(),
         &sha,
     ) {
+        // One at a time: `install::finish_pending` gives it its turn.
+        install::Decision::Install { .. } if install::under_way() => {
+            result.install = Some(install::wait(updated));
+            let _ = write_result(&result);
+            return result;
+        }
         install::Decision::Install { dirty } => {
             let started = install::start(&result, Path::new(&repo), &sha, dirty, updated);
             let pending = started.state == install::PENDING;
@@ -491,6 +515,7 @@ fn finish_landed(lander: &str, r: &ChangeRef, mut result: LandResult) -> LandRes
                 why: Some("the installed otto already has this commit".to_string()),
                 pid: None,
                 replaced_dirty: None,
+                left: None,
                 local_base: updated,
             });
         }

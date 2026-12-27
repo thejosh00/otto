@@ -13,7 +13,13 @@
 //! landing itself doesn't wake it, `due` names the change as installing, and it neither goes
 //! looking through otto's landing records nor touches the change. The test wakes it once, mid-install.
 //!
-//! Two or three wakes, ~6 minutes. An `OTTO_HOME` of its own under the scratch repo. The real
+//! And a second change landed while the first one's install runs (report 99): two installs at once
+//! replaced one binary and restarted one service together, and a good landing was reported as a failed
+//! install. The second is approved mid-install, so the lander's wake for it lands it then; its install
+//! has to wait, `due` has to say so to the wake the test starts next, and only when that wake is over is
+//! the first install let go. Step 4d reads the stand-in's own log of starts and ends.
+//!
+//! Three to five wakes, ~8 minutes. An `OTTO_HOME` of its own under the scratch repo. The real
 //! install.sh is never run and `~/.local/bin` is never touched.
 //!
 //!   cargo test --test live_land_install -- --ignored --nocapture
@@ -24,7 +30,7 @@ use serde_json::Value;
 use std::time::{Duration, Instant};
 use support::*;
 
-const TIMEOUT: Duration = Duration::from_secs(900);
+const TIMEOUT: Duration = Duration::from_secs(1500);
 
 fn change(run: &Run, n: u64) -> Value {
     let index: Value = std::fs::read_to_string(run.dir.join("changes/index.json"))
@@ -100,15 +106,20 @@ fn journal(run: &Run) -> Vec<(String, String, String)> {
         .collect()
 }
 
-/// Whether the landing step's result for the author's change 1 says its install is still running.
-fn install_pending(home: &std::path::Path, author: &Run) -> bool {
+/// The state of the install of the author's change `n`, from the landing step's result; "" for none.
+fn install_state(home: &std::path::Path, author: &Run, n: u64) -> String {
     let Some(id) = author.dir.file_name() else {
-        return false;
+        return String::new();
     };
-    std::fs::read_to_string(home.join("landings").join(id).join("1.json"))
+    std::fs::read_to_string(home.join("landings").join(id).join(format!("{n}.json")))
         .ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .is_some_and(|r| r["install"]["state"] == "pending")
+        .and_then(|r| r["install"]["state"].as_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
+fn install_pending(home: &std::path::Path, author: &Run) -> bool {
+    install_state(home, author, 1) == "pending"
 }
 
 #[test]
@@ -154,10 +165,19 @@ fn live_land_install() {
     write_file(&repo.join("harness/wake.md"), "harness\n");
     write_file(&repo.join("skills/manage-pr/SKILL.md"), "skill\n");
     let ran = scratch.path().join("install-ran");
+    // It logs its start and end, and runs until the test lets it go (or 10 minutes).
+    let (installs, let_go) = (scratch.path().join("installs"), scratch.path().join("let-go"));
     write_file(
         &repo.join("install.sh"),
-        &format!("#!/bin/sh\nsleep 120\necho \"$*\" > '{}'\n", ran.display()),
+        &format!(
+            "#!/bin/sh\nhead=$(git rev-parse HEAD)\necho \"start $head\" >> '{log}'\ni=0\nwhile [ ! -e '{go}' ] && [ $i -lt 600 ]; do sleep 1; i=$((i + 1)); done\nsleep 5\necho \"$*\" > '{ran}'\necho \"end $head\" >> '{log}'\n",
+            log = installs.display(),
+            go = let_go.display(),
+            ran = ran.display()
+        ),
     );
+    // Never the person's own otto: install.sh's place for the binary, with none in it.
+    std::env::set_var("OTTO_BIN_DIR", scratch.path().join("bin"));
     std::fs::set_permissions(
         repo.join("install.sh"),
         std::os::unix::fs::PermissionsExt::from_mode(0o755),
@@ -274,63 +294,48 @@ fn live_land_install() {
         "otto config lander failed",
     );
 
-    let worktree = scratch.path().join(".work-trees/farewell");
-    git_ok(
-        &repo,
-        &[
-            "worktree",
-            "add",
-            "--quiet",
-            "-b",
-            "author/farewell",
-            worktree.to_str().unwrap(),
-            "main",
-        ],
-    );
-    write_file(
-        &worktree.join("farewell.py"),
-        "def farewell(name: str) -> str:\n    return f\"Goodbye, {name}!\"\n",
-    );
-    git_ok(&worktree, &["add", "-A"]);
-    git_ok(
-        &worktree,
-        &[
-            "-c",
-            "user.email=otto@local",
-            "-c",
-            "user.name=otto",
-            "commit",
-            "--quiet",
-            "-m",
-            "a farewell",
-        ],
-    );
-    let approved = stdout(&git(&worktree, &["rev-parse", "HEAD"]));
-    let summary = scratch.path().join("summary.md");
-    write_file(&summary, "A farewell, beside the greeting.\n");
-    let out = otto(&[
-        "state",
-        "change",
-        "submit",
-        &author.id,
-        "--repo",
-        repo.to_str().unwrap(),
-        "--branch",
-        "author/farewell",
-        "--title",
-        "A farewell",
-        "--summary-file",
-        summary.to_str().unwrap(),
-        "--tests",
-        "no tests touch it",
-        "--no-evidence",
-        "a stand-in: the test's own commit",
-    ]);
-    checks.check(
-        out.status.success(),
-        "handed back",
-        format!("submit failed: {}", String::from_utf8_lossy(&out.stderr)),
-    );
+    let mut heads = Vec::new();
+    for (name, says) in [("farewell", "Goodbye"), ("welcome", "Welcome")] {
+        let worktree = scratch.path().join(".work-trees").join(name);
+        let branch = format!("author/{name}");
+        git_ok(&repo, &["worktree", "add", "--quiet", "-b", &branch, worktree.to_str().unwrap(), "main"]);
+        write_file(
+            &worktree.join(format!("{name}.py")),
+            &format!("def {name}(name: str) -> str:\n    return f\"{says}, {{name}}!\"\n"),
+        );
+        git_ok(&worktree, &["add", "-A"]);
+        git_ok(
+            &worktree,
+            &["-c", "user.email=otto@local", "-c", "user.name=otto", "commit", "--quiet", "-m", &format!("a {name}")],
+        );
+        heads.push(stdout(&git(&worktree, &["rev-parse", "HEAD"])));
+        let summary = scratch.path().join(format!("summary-{name}.md"));
+        write_file(&summary, &format!("A {name}, beside the greeting.\n"));
+        let out = otto(&[
+            "state",
+            "change",
+            "submit",
+            &author.id,
+            "--repo",
+            repo.to_str().unwrap(),
+            "--branch",
+            &branch,
+            "--title",
+            &format!("A {name}"),
+            "--summary-file",
+            summary.to_str().unwrap(),
+            "--tests",
+            "no tests touch it",
+            "--no-evidence",
+            "a stand-in: the test's own commit",
+        ]);
+        checks.check(
+            out.status.success(),
+            format!("{name}: handed back"),
+            format!("submit failed: {}", String::from_utf8_lossy(&out.stderr)),
+        );
+    }
+    let approved = heads[0].clone();
     let _ = otto(&[
         "stop",
         &author.id,
@@ -357,12 +362,21 @@ fn live_land_install() {
 
     let start = Instant::now();
     let mut nudged = false;
+    let mut second_approved = false;
+    let mut wakes_before_nudge = 0;
+    // What the second one's install was while the first one's ran, and what `due` said of the two.
+    let mut second_meanwhile = String::new();
+    let mut due_meanwhile = String::new();
     // What otto says on refusing to approve the change again, asked while its install was pending.
     let mut refusal: Option<(bool, String)> = None;
     let state = loop {
         let c = change(&author, 1);
         let state = c["state"].as_str().unwrap_or("").to_string();
-        if (state == "landed" && !c["cleaned"].is_null())
+        let both_cleaned = [1, 2].iter().all(|n| {
+            let c = change(&author, *n);
+            c["state"] == "landed" && !c["cleaned"].is_null()
+        });
+        if both_cleaned
             || state == "revising"
             || state == "needs-you"
             || start.elapsed() > TIMEOUT
@@ -380,15 +394,28 @@ fn live_land_install() {
                 ));
             }
         }
-        // Once, while otto installs it: the lander is due for some other reason (here, its timer).
-        if !nudged && install_pending(&home, &author) && !lander.wake_running() {
+        // The second change, approved while the first is being installed: the lander is woken for it.
+        if refusal.is_some() && !second_approved {
+            second_approved = otto(&["changes", "approve", "author/2@v1"]).status.success();
+        }
+        // It is on main too: the lander is due for some other reason (here, its timer), and reads
+        // `due` with one landing being installed and one waiting.
+        let second = install_state(&home, &author, 2);
+        if !nudged && !second.is_empty() && install_pending(&home, &author) && !lander.wake_running() {
+            second_meanwhile = second;
+            due_meanwhile = stdout(&otto(&["state", "change", "due", &lander.id]));
+            wakes_before_nudge = lander.events("wake-started");
             nudged = otto(&["state", "arm-timer", &lander.id, "--in", "1"])
                 .status
                 .success();
             std::thread::sleep(Duration::from_secs(2));
         }
+        // That wake is over: the first install may finish.
+        if nudged && !let_go.exists() && lander.events("wake-started") > wakes_before_nudge && !lander.wake_running() {
+            write_file(&let_go, "");
+        }
         let _ = otto(&["poke"]);
-        std::thread::sleep(Duration::from_secs(15));
+        std::thread::sleep(Duration::from_secs(5));
     };
 
     checks.step("4 - it landed, as the commit approved");
@@ -408,10 +435,11 @@ fn live_land_install() {
         ),
     );
     let main_now = stdout(&git(&origin, &["rev-parse", "main"]));
+    let first_on_main = stdout(&git(&origin, &["rev-parse", "main~1"]));
     checks.check(
-        main_now == approved,
-        "origin/main is the very commit approved",
-        format!("origin/main is {main_now}, approved {approved}"),
+        first_on_main == approved,
+        "the first is on origin/main as the very commit approved, and the second is on top of it",
+        format!("origin/main~1 is {first_on_main}, approved {approved}"),
     );
 
     checks.step("4b - otto installed it, once, and the note says so");
@@ -424,14 +452,40 @@ fn live_land_install() {
     );
     checks.check(ran.exists(), "the stand-in install.sh ran", "it never ran");
     checks.check(
-        lander.events("land-install") == 1,
-        "one install",
+        lander.events("land-install") == 2,
+        "each landing's install is recorded once",
         format!("land-install {} time(s)", lander.events("land-install")),
     );
     checks.check(
-        lander.events("land-requested") == 1,
-        "the lander asked once, and waited out the install",
+        lander.events("land-requested") == 2,
+        "the lander asked once for each, and waited out the installs",
         format!("land-requested {} time(s)", lander.events("land-requested")),
+    );
+
+    checks.step("4d - one install at a time: the second landing waited for the first one's (report 99)");
+    let log: Vec<String> = std::fs::read_to_string(&installs).unwrap_or_default().lines().map(str::to_string).collect();
+    println!("       the stand-in install.sh's own log: {log:?}");
+    println!("       due, meanwhile:\n{due_meanwhile}");
+    checks.check(
+        log == [format!("start {approved}"), format!("end {approved}"), format!("start {main_now}"), format!("end {main_now}")],
+        "THE KEY CHECK (otto): the second install started only after the first had ended",
+        format!("THE KEY CHECK (otto): the installs overlapped, or one is missing: {log:?}"),
+    );
+    checks.check(
+        second_meanwhile == "waiting",
+        "THE KEY CHECK (otto): the second landing was recorded as waiting while the first was installed",
+        format!("THE KEY CHECK (otto): while the first was installed the second's install was {second_meanwhile:?}"),
+    );
+    checks.check(
+        due_meanwhile.contains("waits for otto to finish installing another landing"),
+        "and `due` said so, to the wake that read it then",
+        format!("`due` said: {due_meanwhile}"),
+    );
+    let second = change(&author, 2);
+    checks.check(
+        second["landed"]["note"].as_str().is_some_and(|n| n.contains("otto installed this commit")),
+        "the second's note says it was installed",
+        format!("the second: {}", second["landed"]),
     );
 
     checks.step("4c - the install didn't cost the lander a wake with nothing in it (report 55)");

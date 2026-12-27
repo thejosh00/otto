@@ -605,7 +605,7 @@ fn due(a: DueArgs) -> Result<(), OttoError> {
         changes::due_needing_gh()?.iter().map(|d| format!("{:<10} not handed to this lander  {}: {}", d.reference, d.title, changes::NEEDS_GH)).collect();
     // Landed and being installed by otto: not in the list either, for the same reason.
     let installing: Vec<String> =
-        changes::installing()?.iter().map(|(reference, title)| format!("{:<10} {:<15} {}: {}", reference, "installing", title, changes::INSTALLING)).collect();
+        changes::installing()?.iter().map(|i| format!("{:<10} {:<15} {}: {}", i.reference, "installing", i.title, i.said())).collect();
     if a.json {
         for line in not_handed.iter().chain(&installing) {
             eprintln!("{line}");

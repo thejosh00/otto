@@ -1076,8 +1076,13 @@ fn the_lander_saying_it_landed_is_refused_and_told_to_ask() {
 
 /// A stand-in for install.sh: it says what it was given, and on request does what `otto agent
 /// start` does to the job that started it (kills its process group), waits to be let go, fails, or dies.
+/// `installs` has a line for each start and end. With `puts-in-place` it replaces the otto in
+/// `~/.local/bin` (one that only answers `--version`), as the real one does before its last steps.
+/// `want-fail` fails every install, or only that of the commit it names.
 const STAND_IN: &str = r#"#!/bin/sh
 root="$OTTO_HOME/.."
+head=$(git rev-parse HEAD)
+echo "start $head" >>"$root/installs"
 {
 	echo "args: $*"
 	echo "target: ${CARGO_TARGET_DIR-unset}"
@@ -1097,7 +1102,15 @@ if [ -f "$root/want-die" ]; then
 fi
 i=0
 while [ -f "$root/hold" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
-[ -f "$root/want-fail" ] && { echo "the build broke"; touch "$root/install-done"; exit 3; }
+if [ -f "$root/puts-in-place" ]; then
+	mkdir -p "$HOME/.local/bin"
+	printf '#!/bin/sh\necho "otto 0.1.0 (%s)"\n' "$(git rev-parse --short=7 HEAD)" >"$HOME/.local/bin/otto"
+	chmod +x "$HOME/.local/bin/otto"
+fi
+echo "end $head" >>"$root/installs"
+if [ -f "$root/want-fail" ] && { [ ! -s "$root/want-fail" ] || [ "$(cat "$root/want-fail")" = "$head" ]; }; then
+	echo "the build broke"; touch "$root/install-done"; exit 3
+fi
 touch "$root/install-done"
 "#;
 
@@ -1538,4 +1551,200 @@ fn clean_up_names_the_authors_worktree_and_the_landers() {
     assert!(due.contains(&format!("yours: {}", mine.display())), "{due}");
     let again = s.ok(&["state", "change", "due", &s.lander]);
     assert_eq!(due, again, "the same paths every time");
+}
+
+// ---- One install at a time (report 99) ----
+
+impl Scratch {
+    /// Changes on these branches, each on the one before, landed in that order by one wake of the
+    /// lander. The first one's install is held open. Their commits.
+    fn landed_together(&self, branches: &[&str]) -> Vec<String> {
+        self.flag("hold");
+        let repo = self.repo();
+        let approved: Vec<_> = branches.iter().map(|b| self.approved(b)).collect();
+        let mut heads = Vec::new();
+        for (i, (r, sha)) in approved.iter().enumerate() {
+            let head = if i == 0 {
+                sha.clone()
+            } else {
+                git(&repo, &["rebase", "-q", branches[i - 1], branches[i]]);
+                git(&repo, &["checkout", "-q", "main"]);
+                git(&repo, &["rev-parse", branches[i]])
+            };
+            self.request(r, &head);
+            heads.push(head);
+        }
+        self.wake();
+        assert_eq!(self.remote("main"), *heads.last().unwrap(), "all of them are on main");
+        // The first install writes its line as it starts, a moment after the step that started it.
+        for _ in 0..100 {
+            if self.root.join("installs").exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        heads
+    }
+
+    /// Every install's start and end, in the order they happened.
+    fn installs(&self) -> Vec<String> {
+        std::fs::read_to_string(self.root.join("installs")).unwrap_or_default().lines().map(str::to_string).collect()
+    }
+
+    fn install_states(&self, n: u32) -> Vec<String> {
+        (1..=n).map(|i| self.result(i)["install"]["state"].as_str().unwrap_or("none").to_string()).collect()
+    }
+
+    /// Passes of poke, until no install is under way or waiting.
+    fn poke_until_installed(&self, n: u32) {
+        for _ in 0..100 {
+            self.ok(&["poke"]);
+            if !self.install_states(n).iter().any(|s| s == "pending" || s == "waiting") {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        panic!("still installing: {:?}, {:?}", self.install_states(n), self.installs());
+    }
+
+    /// An otto in `~/.local/bin` that says it was built from this commit.
+    fn installed_otto(&self, commit: &str) {
+        let bin = self.root.join("userhome/.local/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("otto"), format!("#!/bin/sh\necho 'otto 0.1.0 ({})'\n", &commit[..7])).unwrap();
+        std::fs::set_permissions(bin.join("otto"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    fn messages(&self) -> usize {
+        self.lander_events("message-sent").iter().filter(|e| e["title"] == "Installing otto after a landing failed").count()
+    }
+}
+
+/// Report 99: two landings seconds apart ran two installs at once, over one binary and one service.
+/// The second waits for the first, `due` says which is which, and then it has its turn.
+#[test]
+fn a_landing_made_while_another_is_installed_waits_its_turn() {
+    let s = Scratch::otto_repo(true, true);
+    let heads = s.landed_together(&["a", "b"]);
+    assert_eq!(s.installs(), [format!("start {}", heads[0])], "one install is running, not two");
+    assert_eq!(s.install_states(2), ["pending", "waiting"]);
+    assert_eq!((s.state_of(1).as_str(), s.state_of(2).as_str()), ("landing", "landing"));
+    let due = s.ok(&["state", "change", "due", &s.lander]);
+    let of = |n: u32| due.lines().find(|l| l.contains(&format!("/{n} "))).unwrap_or_else(|| panic!("{n} isn't in: {due}")).to_string();
+    assert!(of(1).contains("otto is installing it"), "{due}");
+    assert!(of(2).contains("waits for otto to finish installing another landing"), "{due}");
+    // A pass while the first still runs starts nothing.
+    s.ok(&["poke"]);
+    assert_eq!(s.installs().len(), 1, "{:?}", s.installs());
+
+    s.let_the_install_finish();
+    let due = s.ok(&["state", "change", "due", &s.lander]);
+    assert!(due.contains("its install has finished: otto records how it went on its next pass"), "{due}");
+    s.poke_until_installed(2);
+
+    let (a, b) = (&heads[0], &heads[1]);
+    assert_eq!(s.installs(), [format!("start {a}"), format!("end {a}"), format!("start {b}"), format!("end {b}")]);
+    assert_eq!(s.install_states(2), ["installed", "installed"]);
+    assert_eq!((s.state_of(1).as_str(), s.state_of(2).as_str()), ("landed", "landed"));
+    assert_eq!(s.messages(), 0, "nothing failed");
+}
+
+/// Of several waiting, only the newest is installed: it has the others' commits, and they are
+/// landed with it, their notes saying which otto has them.
+#[test]
+fn of_the_landings_waiting_only_the_newest_is_installed() {
+    let s = Scratch::otto_repo(true, true);
+    s.flag("puts-in-place");
+    let heads = s.landed_together(&["a", "b", "c"]);
+    assert_eq!(s.install_states(3), ["pending", "waiting", "waiting"]);
+    s.let_the_install_finish();
+    s.poke_until_installed(3);
+    let started: Vec<String> = s.installs().into_iter().filter(|l| l.starts_with("start")).collect();
+    assert_eq!(started, [format!("start {}", heads[0]), format!("start {}", heads[2])], "the middle one has no install of its own");
+    assert_eq!(s.install_states(3), ["installed", "installed", "installed"]);
+    assert!((1..=3).all(|n| s.state_of(n) == "landed"));
+    let note = s.landed_note(2);
+    assert!(note.contains(&format!("the installed otto is {}, which has this commit", &heads[2][..7])), "{note}");
+    assert!(s.landed_note(3).contains("otto installed this commit"), "{}", s.landed_note(3));
+}
+
+/// The newest one's install fails and replaces nothing: the one before it still gets its turn.
+#[test]
+fn a_waiting_landing_is_installed_when_the_newer_one_fails() {
+    let s = Scratch::otto_repo(true, true);
+    s.installed_otto(&git(&s.repo(), &["rev-parse", "main"]));
+    let heads = s.landed_together(&["a", "b", "c"]);
+    std::fs::write(s.root.join("want-fail"), &heads[2]).unwrap();
+    s.let_the_install_finish();
+    s.poke_until_installed(3);
+    let started: Vec<String> = s.installs().into_iter().filter(|l| l.starts_with("start")).collect();
+    assert_eq!(started, [0, 2, 1].map(|i| format!("start {}", heads[i])));
+    assert_eq!(s.install_states(3), ["installed", "installed", "failed"]);
+    assert_eq!(s.messages(), 1, "one failed, and the person is told of one");
+}
+
+/// Never backwards: the binary was replaced by a newer commit's before that install failed, so the
+/// older one waiting is not installed over it.
+#[test]
+fn an_older_landing_is_not_installed_over_a_newer_otto() {
+    let s = Scratch::otto_repo(true, true);
+    s.flag("puts-in-place");
+    let heads = s.landed_together(&["a", "b", "c"]);
+    std::fs::write(s.root.join("want-fail"), &heads[2]).unwrap();
+    s.let_the_install_finish();
+    s.poke_until_installed(3);
+    assert!(!s.installs().contains(&format!("start {}", heads[1])), "{:?}", s.installs());
+    assert_eq!(s.install_states(3), ["installed", "installed", "failed"]);
+    let installed = std::fs::read_to_string(s.root.join("userhome/.local/bin/otto")).unwrap();
+    assert!(installed.contains(&heads[2][..7]), "{installed}");
+}
+
+/// What a failed install left is asked, not assumed: install.sh replaces the binary partway, and a
+/// restart that failed after it was reported as "the installed otto is the one from before".
+#[test]
+fn a_failed_install_says_which_otto_is_in_place() {
+    for replaced in [true, false] {
+        let s = Scratch::otto_repo(true, true);
+        let old = git(&s.repo(), &["rev-parse", "main"]);
+        s.installed_otto(&old);
+        if replaced {
+            s.flag("puts-in-place");
+        }
+        let (r, sha) = s.approved("a");
+        s.request(&r, &sha);
+        s.flag("want-fail");
+        s.wake();
+        s.wait_for("install-done");
+        s.ok(&["poke"]);
+        assert_eq!(s.install_states(1), ["failed"]);
+        let expected = if replaced {
+            format!("the installed otto is {}, which has this commit", &sha[..7])
+        } else {
+            format!("the installed otto is still {}, without this commit", &old[..7])
+        };
+        assert!(s.landed_note(1).contains(&expected), "replaced {replaced}: {}", s.landed_note(1));
+        assert!(s.lander_files().contains(&expected), "replaced {replaced}: and the person's message says it");
+        assert!(!s.landed_note(1).contains("the one from before"), "{}", s.landed_note(1));
+    }
+}
+
+/// A waiting landing whose record can't be written is not installed, unrecorded, once a pass; and
+/// the pass ends, rather than going round with the landing lock held.
+#[test]
+fn a_waiting_landing_that_cannot_be_recorded_is_not_started() {
+    let s = Scratch::otto_repo(true, true);
+    let heads = s.landed_together(&["a", "b"]);
+    s.let_the_install_finish();
+    let dir = s.root.join("home/landings").join(&s.author);
+    let allow = |mode| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
+    allow(0o555);
+    s.ok(&["poke"]);
+    s.ok(&["poke"]);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let started = s.installs();
+    allow(0o755);
+    assert!(!started.contains(&format!("start {}", heads[1])), "{started:?}");
+    s.poke_until_installed(2);
+    assert_eq!(s.install_states(2), ["installed", "installed"]);
 }
