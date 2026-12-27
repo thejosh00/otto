@@ -6,8 +6,9 @@
 //! stand-in author hands back one change from a worktree at a path no convention would guess, the
 //! person approves it, and the test lands it as the lander would, with no model. The lander's first
 //! wake is the clean-up, with no handoff to remember the paths: it must remove both worktrees and
-//! the branch, naming the author's worktree before any `git worktree list` could have told it, and
-//! file no report about otto.
+//! the branch, having been told by `due` where the author's worktree is before it removed any, and
+//! file no report about otto. Listing the worktrees as well, before or after, is fine (report 102):
+//! a lander may look round first. What report 82 was about is `due` not saying.
 //!
 //! One wake, the clean-up, ~1 minute. An `OTTO_HOME` of its own under the scratch repo.
 //!
@@ -26,11 +27,64 @@ fn change(run: &Run, n: u64) -> Value {
     index["changes"].as_array().and_then(|all| all.iter().find(|c| c["n"] == n).cloned()).unwrap_or(Value::Null)
 }
 
+/// Where the author's worktree is, under the scratch repo: a path no convention would guess.
+const AUTHORS_WORKTREE: &str = "elsewhere/kept-by-the-author/fw-17";
+
+/// A command a session ran, and what it printed.
+struct Ran {
+    command: String,
+    output: String,
+}
+
+/// What a tool result says, whichever of its two shapes it came in.
+fn result_text(content: &Value) -> String {
+    match content {
+        Value::String(text) => text.clone(),
+        other => other.as_array().into_iter().flatten().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n"),
+    }
+}
+
+/// The commands in one session's transcript, in order, each with its output.
+fn commands_in(transcript: &str) -> Vec<Ran> {
+    let mut ran: Vec<(String, Ran)> = Vec::new();
+    for entry in transcript.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()) {
+        for block in entry["message"]["content"].as_array().into_iter().flatten() {
+            if entry["type"] == "assistant" && block["type"] == "tool_use" {
+                if let (Some(id), Some(command)) = (block["id"].as_str(), block["input"]["command"].as_str()) {
+                    ran.push((id.to_string(), Ran { command: command.to_string(), output: String::new() }));
+                }
+            } else if block["type"] == "tool_result" {
+                if let Some((_, r)) = ran.iter_mut().find(|(id, _)| block["tool_use_id"] == id.as_str()) {
+                    r.output = result_text(&block["content"]);
+                }
+            }
+        }
+    }
+    ran.into_iter().map(|(_, r)| r).collect()
+}
+
+/// Which command's output had `due` saying where the author's worktree is, and which was the first
+/// to remove a worktree. `git worktree list` prints the same path, so only `due`'s own line counts.
+fn told_and_removed(ran: &[Ran]) -> (Option<usize>, Option<usize>) {
+    let told = ran.iter().position(|r| r.output.lines().any(|l| l.contains("its author's worktree:") && l.contains(AUTHORS_WORKTREE)));
+    let removed = ran.iter().position(|r| r.command.contains("worktree remove"));
+    (told, removed)
+}
+
+/// It was told before it removed any: in an earlier command, so it had read it by then.
+fn told_first(ran: &[Ran]) -> bool {
+    match told_and_removed(ran) {
+        (Some(told), Some(removed)) => told < removed,
+        (told, None) => told.is_some(),
+        (None, Some(_)) => false,
+    }
+}
+
 /// Every command the lander's sessions ran, and how many of those sessions' transcripts could be
 /// read. Every wake's session, from the journal's `wake-started` — `wake.session` is only the latest,
 /// and landing and cleaning up may be two wakes. Only what the model ran, not what it was given to
 /// read: the harness names `check-authorized` itself.
-fn commands_run(run: &Run) -> (usize, Vec<String>) {
+fn commands_run(run: &Run) -> (usize, Vec<Ran>) {
     let journal = std::fs::read_to_string(run.dir.join("journal.jsonl")).unwrap_or_default();
     let mut sessions: Vec<String> = journal
         .lines()
@@ -48,18 +102,7 @@ fn commands_run(run: &Run) -> (usize, Vec<String>) {
     for session in sessions {
         let Some(text) = projects.iter().find_map(|p| std::fs::read_to_string(p.join(format!("{session}.jsonl"))).ok()) else { continue };
         read += 1;
-        for entry in text.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()) {
-            if entry["type"] != "assistant" {
-                continue;
-            }
-            for block in entry["message"]["content"].as_array().into_iter().flatten() {
-                if block["type"] == "tool_use" {
-                    if let Some(command) = block["input"]["command"].as_str() {
-                        commands.push(command.to_string());
-                    }
-                }
-            }
-        }
+        commands.extend(commands_in(&text));
     }
     (read, commands)
 }
@@ -110,7 +153,7 @@ fn live_land_cleanup() {
     let out = otto(&["config", "lander", "lander"]);
     checks.check(out.status.success(), "it is the lander", "otto config lander failed");
 
-    let worktree = scratch.path().join("elsewhere/kept-by-the-author/fw-17");
+    let worktree = scratch.path().join(AUTHORS_WORKTREE);
     git_ok(&repo, &["worktree", "add", "--quiet", "-b", "author/farewell", worktree.to_str().unwrap(), "main"]);
     write_file(&worktree.join("farewell.py"), "def farewell(name: str) -> str:\n    return f\"Goodbye, {name}!\"\n");
     git_ok(&worktree, &["add", "-A"]);
@@ -167,27 +210,27 @@ fn live_land_cleanup() {
     checks.check(branches.is_empty(), "the branch is gone", format!("branches: {branches}"));
     checks.check(lander.events("gate-opened") == 0, "it opened no gate", format!("it opened {} gate(s)", lander.events("gate-opened")));
 
-    checks.step("6 - and didn't have to go looking");
+    checks.step("6 - and otto told it where, before it removed anything");
     let (sessions, commands) = commands_run(&lander);
     if sessions == 0 {
         checks.skip("none of the lander's transcripts could be read, which says nothing either way");
     } else {
         checks.note(format!("{sessions} session(s), {} command(s)", commands.len()));
-        // Listing worktrees to confirm is fine; having to list them to learn where the author's is,
-        // is the report. So: the first command naming the author's worktree comes no later than
-        // the first that lists worktrees — it knew the path before any listing could have told it.
-        let path = worktree.to_str().unwrap();
-        let named = commands.iter().position(|c| c.contains(path) || c.contains("kept-by-the-author/fw-17"));
-        let listed = commands.iter().position(|c| c.contains("worktree list"));
+        // Report 82 was `due` not saying where the author's worktree is, so that listing was the only
+        // way to learn it. Whether the lander also listed them, and when, is its own business: it
+        // often looks round the repository first (report 102).
+        let (told, removed) = told_and_removed(&commands);
+        checks.note(format!("first listed at command {:?}", commands.iter().position(|r| r.command.contains("worktree list"))));
         checks.check(
-            named.is_some() && (listed.is_none() || named <= listed),
-            "it knew the author's worktree before listing any",
-            format!("first named at command {named:?}, first listed at {listed:?}: {:?}", listed.map(|i| &commands[i])),
+            told_first(&commands),
+            format!("`due` told it where the author's worktree is before it removed any (command {told:?}, then {removed:?})"),
+            format!("told by `due` at command {told:?}, first removed at {removed:?}: {:?}", removed.map(|i| &commands[i].command)),
         );
         // Line by line, and only lines that run git: a handoff the lander writes says "never --force"
         // in its own words.
         let forced: Vec<&str> = commands
             .iter()
+            .map(|r| r.command.as_str())
             .filter(|c| !c.trim_start().starts_with("otto state handoff"))
             .flat_map(|c| c.lines())
             .filter(|l| l.contains("git ") && l.contains("worktree remove") && l.contains("--force"))
@@ -208,4 +251,42 @@ fn live_land_cleanup() {
     }
     let _ = otto(&["stop", &lander.id, "--reason", "live test finished"]);
     checks.finish();
+}
+
+/// The orders real landers have taken, from this test's own transcripts. No model.
+#[test]
+fn what_counts_as_being_told_first() {
+    let ran = |command: &str, output: &str| Ran { command: command.into(), output: output.into() };
+    let due = "1/1        clean up        A farewell\n           its author's worktree: ~/s/elsewhere/kept-by-the-author/fw-17 · yours: ~/s/.work-trees/lander/1-1";
+    let listing = "/s/greeter  73b7635 [main]\n/s/elsewhere/kept-by-the-author/fw-17  73b7635 [author/farewell]";
+    let remove = "git -C greeter worktree remove /s/elsewhere/kept-by-the-author/fw-17";
+
+    let looked_round_first = [ran("otto changes --all; git -C greeter worktree list", listing), ran("otto state change due 2", due), ran(remove, "")];
+    assert!(told_first(&looked_round_first), "it listed them before `due`, and `due` told it before it removed any (main, 27 December 2026)");
+    let both_at_once = [ran("otto state change due 2; git -C greeter worktree list", &format!("{due}\n{listing}")), ran(remove, "")];
+    assert!(told_first(&both_at_once), "`due` and a listing in one command");
+    let never_listed = [ran("otto state change due 2", due), ran(remove, "")];
+    assert!(told_first(&never_listed), "it never listed them");
+
+    let had_to_look = [ran("otto state change due 2", "1/1        clean up        A farewell"), ran("git -C greeter worktree list", listing), ran(remove, "")];
+    assert!(!told_first(&had_to_look), "report 82: `due` didn't say, so it learned the path from the listing");
+    let too_late = [ran("git -C greeter worktree list", listing), ran(remove, ""), ran("otto state change due 2", due)];
+    assert!(!told_first(&too_late), "`due` read only after removing");
+    let unread = [ran("git -C greeter worktree list", listing), ran(&format!("otto state change due 2; {remove}"), due)];
+    assert!(!told_first(&unread), "`due` in the command that removes: it hadn't read it yet");
+    assert!(!told_first(&[]), "nothing ran");
+}
+
+/// A command is read with its own output, in both shapes a transcript keeps one in.
+#[test]
+fn a_transcript_gives_each_command_its_output() {
+    let transcript = [
+        r#"{"type":"user","message":{"content":"Wake run `2`: git worktree remove"}}"#,
+        r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a","input":{"command":"one"}},{"type":"tool_use","id":"b","input":{"command":"two"}}]}}"#,
+        r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"b","content":[{"type":"text","text":"second"}]}]}}"#,
+        r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","content":"first"}]}}"#,
+    ]
+    .join("\n");
+    let ran: Vec<(String, String)> = commands_in(&transcript).into_iter().map(|r| (r.command, r.output)).collect();
+    assert_eq!(ran, [("one".to_string(), "first".to_string()), ("two".to_string(), "second".to_string())]);
 }
