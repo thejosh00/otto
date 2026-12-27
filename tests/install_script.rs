@@ -501,6 +501,84 @@ fn a_build_that_only_prints_differently_installs_and_logs_the_diff() {
     assert!(sandbox.tmp_is_empty(), "the copy of the home was left in TMPDIR");
 }
 
+fn unreadable(path: &Path) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, "x").unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+}
+
+/// Report 100: another landing's build tree, its files coming and going, stopped an install whose
+/// build was fine. It is left out of the copy, as the runs' caches are; the rest of the landing's
+/// folder isn't. A file that can't be read stands in for one that vanishes: rsync exits 23 for both.
+#[test]
+fn another_landings_build_tree_and_the_runs_caches_are_not_copied() {
+    let sandbox = Sandbox::new(Service::NeverInstalled);
+    sandbox.with_runs();
+    let home = sandbox.otto_home();
+    let landing = home.join("landings/11/74.install");
+    unreadable(&landing.join("otto/target/release/otto.o"));
+    fs::write(landing.join("log"), "building").unwrap();
+    unreadable(&home.join("sandbox/caches/1/uv/wheel"));
+    // Only that `otto`: a run's own folder of the name is copied.
+    fs::create_dir_all(home.join("runs/7/artifacts/x.install/otto")).unwrap();
+    fs::write(home.join("runs/7/artifacts/x.install/otto/kept"), "x").unwrap();
+    sandbox.new_build(r#"[ "$1" = ls ] && (cd "$OTTO_HOME" && find landings sandbox runs/7/artifacts -type f)"#);
+    let (ok, out) = sandbox.run(&[]);
+    assert!(ok, "{out}");
+    let log = sandbox.rehearsal_log();
+    for copied in ["landings/11/74.install/log", "runs/7/artifacts/x.install/otto/kept"] {
+        assert!(log.contains(copied), "{copied}: {log}");
+    }
+    assert!(!log.contains("otto.o") && !log.contains("wheel"), "{log}");
+}
+
+/// A file vanishing elsewhere in the live home: the copy is made again, and is whole.
+#[test]
+fn a_file_vanishing_mid_copy_does_not_stop_the_install() {
+    let sandbox = Sandbox::new(Service::NeverInstalled);
+    sandbox.with_runs();
+    let gone = sandbox.otto_home().join("runs/7/wake.tmp");
+    fs::write(&gone, "x").unwrap();
+    // The first copy has the file, which then goes, and exits as macOS's rsync does for it.
+    stand_in(
+        &sandbox.root.join("stubs/rsync"),
+        &format!("/usr/bin/rsync \"$@\" || exit\n[ -f '{0}' ] || exit 0\nrm '{0}'\nexit 23", gone.display()),
+    );
+    sandbox.new_build(r#"[ "$1" = ls ] && ls "$OTTO_HOME/runs/7""#);
+    let (ok, out) = sandbox.run(&[]);
+    assert!(ok, "{out}");
+    let log = sandbox.rehearsal_log();
+    assert!(log.contains("journal.jsonl") && !log.contains("wake.tmp"), "{log}");
+}
+
+/// A home that can't be copied stops the install, and isn't called the build's fault: the person was
+/// pointed at --skip-rehearsal for a build nothing had tried. The last line is what a landing reports.
+#[test]
+fn a_home_that_cannot_be_copied_stops_the_install_without_blaming_the_build() {
+    let sandbox = Sandbox::new(Service::NeverInstalled);
+    sandbox.with_runs();
+    unreadable(&sandbox.otto_home().join("runs/7/secret"));
+    let config = fs::read(sandbox.config()).unwrap();
+    let (ok, out) = sandbox.run(&[]);
+    sandbox.assert_refused(ok, &out, &config);
+    assert!(out.contains("rsync exit 23") && out.contains("runs/7/secret"), "{out}");
+    let last = out.lines().last().unwrap();
+    assert!(last.contains("couldn't be made") && last.contains("run ./install.sh again"), "{out}");
+    assert!(!out.contains("--skip-rehearsal") && !out.contains("refused"), "{out}");
+    assert!(!fs::read_to_string(sandbox.root.join("calls.log")).unwrap_or_default().contains("new"), "the build was tried");
+}
+
+/// A refused build still says so last, after how to install it anyway.
+#[test]
+fn a_refused_build_is_reported_as_refused() {
+    let sandbox = Sandbox::new(Service::NeverInstalled);
+    sandbox.with_runs();
+    sandbox.new_build(r#"[ "$1" = ls ] && exit 3"#);
+    let (ok, out) = sandbox.run(&[]);
+    assert!(!ok && out.contains("--skip-rehearsal"), "{out}");
+    assert!(out.lines().last().unwrap().contains("the rehearsal refused this build"), "{out}");
+}
+
 /// The previous log is kept once, like logs/poke.log.
 #[test]
 fn the_previous_rehearsal_log_is_kept() {

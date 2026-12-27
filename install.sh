@@ -28,8 +28,9 @@
 # Before an install over an existing one, scripts/rehearse.sh runs the new build and the installed
 # one on a copy of the otto home (ls, state list, changes, poke --dry-run) and runs
 # scripts/migration-check.sh on it. If the new build can't read a run, fails where the installed one
-# didn't, or changes something that must survive, the install stops before anything is replaced; the
-# log is <otto home>/logs/rehearsal.log. Differences in output are only shown there.
+# didn't, or changes something that must survive, the install stops before anything is replaced. It
+# stops too when the home can't be copied, and says that instead. The log is
+# <otto home>/logs/rehearsal.log. Differences in output are only shown there.
 # --skip-rehearsal is for a release that changes a recorded fact on purpose, once you have read that
 # log; it still checks the new build's `otto ls`. Landings never pass it.
 set -euo pipefail
@@ -116,11 +117,17 @@ else
 	# every agent run the installed binary, and none of them could say what went wrong.
 	if [ -x "$bin_dir/otto" ] && [ -d "$otto_home" ] && [ "$skip_rehearsal" = 0 ]; then
 		echo "==> rehearsing the new build on a copy of $otto_home (scripts/rehearse.sh)"
-		if ! scripts/rehearse.sh --new target/release/otto --installed "$bin_dir/otto" --home "$otto_home"; then
-			echo "==> install stopped: the rehearsal refused this build (see above)." >&2
+		rehearsed=0
+		scripts/rehearse.sh --new target/release/otto --installed "$bin_dir/otto" --home "$otto_home" || rehearsed=$?
+		if [ "$rehearsed" != 0 ]; then
 			echo "    $bin_dir/otto (the old otto) and $config are untouched." >&2
-			echo "    The full log is $otto_home/logs/rehearsal.log." >&2
-			echo "    If the change it names is intended, read the log, then run ./install.sh --skip-rehearsal." >&2
+			# The last line is what a failed landing is reported with, so it says which of the two it was.
+			if [ "$rehearsed" = 1 ]; then
+				echo "    If the change it names is intended, read the log, then run ./install.sh --skip-rehearsal." >&2
+				echo "==> install stopped: the rehearsal refused this build (why is in $otto_home/logs/rehearsal.log)" >&2
+			else
+				echo "==> install stopped: the rehearsal couldn't be made, which says nothing against this build; run ./install.sh again (why is in $otto_home/logs/rehearsal.log)" >&2
+			fi
 			exit 1
 		fi
 	else

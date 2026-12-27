@@ -5,8 +5,10 @@
 #
 #   scripts/rehearse.sh --new <bin> [--installed <bin>] [--home <otto-home>] [--log <file>] [--snapshot <phase>]
 #
-# The home is copied to a fresh temp dir; the real one is only read. On the copy, the installed
-# binary and then the new one each run `otto ls`, `otto state list --json`, `otto changes --all
+# The home is copied to a fresh temp dir; the real one is only read. Two things that only take room
+# are left out, and neither build reads them: the build trees of landings being installed
+# (landings/<run>/<n>.install/otto) and the runs' download caches (sandbox/caches). On the copy, the
+# installed binary and then the new one each run `otto ls`, `otto state list --json`, `otto changes --all
 # --json` and `otto poke --dry-run --verbose`, and scripts/migration-check.sh records the copy
 # between them and after, then compares the two records.
 #
@@ -17,6 +19,7 @@
 #   - a run the installed build's `state list --json` has is missing from the new build's;
 #   - migration-check compare fails: the new build changed or lost something that must survive.
 # The diff of each command's output between the two builds is only shown, never a stop.
+# Exit 3 is no verdict: the home couldn't be copied, so neither build was tried. Exit 2 is a wrong call.
 #
 # Everything goes to the log (default <home>/logs/rehearsal.log, the previous one kept as
 # rehearsal.log.1): the only write to the real home, in logs/, which migration-check doesn't record.
@@ -93,7 +96,7 @@ else
 fi
 : >"$log"
 
-scratch=$(mktemp -d "${TMPDIR:-/tmp}/otto-rehearsal.XXXXXX") || { echo "rehearse: mktemp failed" >&2; exit 2; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/otto-rehearsal.XXXXXX") || { echo "rehearse: mktemp failed" >&2; exit 3; }
 trap 'rm -rf "$scratch"' EXIT
 trap 'exit 130' INT TERM
 copy="$scratch/home"
@@ -107,14 +110,24 @@ logonly "  home:      $home"
 logonly "  installed: $installed"
 logonly "  new:       $new"
 
-# The home is live: a file vanishing mid-copy (rsync exit 24) is fine.
+# The home is live, so files vanish mid-copy. GNU rsync says so with exit 24; macOS's says 23, which is
+# also what an unreadable file gets. So on either the copy is brought up to date again, which takes a
+# moment: what vanished is gone from the list by then, and what can't be read fails every time.
 if command -v rsync >/dev/null 2>&1; then
-	rsync -a "$home/" "$copy/" >>"$log" 2>&1
-	rc=$?
-	[ $rc -eq 0 ] || [ $rc -eq 24 ] || { say "rehearse: copying $home failed (rsync exit $rc)"; exit 1; }
+	for try in 1 2 3; do
+		rsync -a --delete --exclude '/landings/*/*.install/otto' --exclude '/sandbox/caches' "$home/" "$copy/" >"$scratch/rsync.out" 2>&1
+		rc=$?
+		cat "$scratch/rsync.out" >>"$log"
+		[ $rc -eq 23 ] || [ $rc -eq 24 ] || break
+		logonly "copy $try: rsync exit $rc"
+	done
+	if [ $rc -ne 0 ] && [ $rc -ne 24 ]; then
+		say "rehearse: copying $home failed (rsync exit $rc): $(grep -v '^$' "$scratch/rsync.out" | head -1)"
+		exit 3
+	fi
 else
 	cp -Rp "$home" "$copy" >>"$log" 2>&1 || logonly "cp reported errors (a live home); carrying on"
-	[ -d "$copy" ] || { say "rehearse: copying $home failed"; exit 1; }
+	[ -d "$copy" ] || { say "rehearse: copying $home failed"; exit 3; }
 fi
 # migration-check needs runs/ to call it a home; a home without one still has its config to keep.
 [ -d "$copy/runs" ] || { mkdir "$copy/runs"; logonly "  (no runs/ in the home; an empty one made in the copy)"; }

@@ -32,7 +32,10 @@ runs `otto ls`, `otto state list --json`, `otto changes --all --json` and `otto 
 `migration-check.sh` between the two and after, and compares. The install **stops**, before anything
 is replaced, if the new build's `otto ls` fails, another of those commands fails with the new build
 but not the installed one, a run the installed build lists is missing from the new build's list, or
-migration-check finds something lost or rewritten. The old `otto` and `config.json` are left as
+migration-check finds something lost or rewritten. It also stops if the home can't be copied (three
+tries, since files come and go in a live one), and then says the build wasn't tried, not that it was
+refused. The copy leaves out the build trees of landings being installed and the runs' download
+caches (`sandbox/caches`). The old `otto` and `config.json` are left as
 they were. Differences in output are **only shown**, as are commands that fail with both builds.
 Everything, diffs included, goes to `~/.otto/logs/rehearsal.log` (the previous one is kept as
 `rehearsal.log.1`), and that log is all it writes to the real home. For a release that changes a
