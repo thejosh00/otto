@@ -16,7 +16,8 @@
 //!   repository must be listed in config.json now, and the base must be a commit on the
 //!   repository's own base branch as otto resolves it (`reviewed_base`). Then the script is
 //!   **base's**, run from base's checkout; a base with no `realdiff` script runs nothing. Head is
-//!   only ever an argument to it, and both installs are `--ignore-scripts`. So a change stacked on
+//!   only ever an argument to it, and both installs are `--ignore-scripts` and see only
+//!   `INSTALL_ENV` of otto's environment. So a change stacked on
 //!   an unlanded branch isn't compared until it sits on the base branch, the change that first adds
 //!   a `realdiff` script isn't compared, and one that edits the script is compared by the old one.
 //! - **Once per version.** A version is claimed by creating `<root>/<change>/v<k>/claimed`; a
@@ -132,12 +133,18 @@ pub trait Runner {
     fn run(&self, cwd: &Path, args: &[&str]) -> (Option<i32>, String);
 }
 
-/// Runs `bun …` with the environment otto has (outside any wake's sandbox).
+/// Runs `bun …` outside any wake's sandbox: an install (`INSTALL`) with only `INSTALL_ENV` of otto's
+/// environment, anything else (base's own `realdiff` script) with all of it.
 pub struct Bun;
 
 impl Runner for Bun {
     fn run(&self, cwd: &Path, args: &[&str]) -> (Option<i32>, String) {
-        match std::process::Command::new("bun").args(args).current_dir(cwd).stdin(std::process::Stdio::null()).output() {
+        let mut bun = std::process::Command::new("bun");
+        bun.args(args).current_dir(cwd).stdin(std::process::Stdio::null());
+        if args == INSTALL {
+            bun.env_clear().envs(INSTALL_ENV.iter().filter_map(|name| Some((name, std::env::var_os(name)?))));
+        }
+        match bun.output() {
             Ok(out) => (out.status.code(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))),
             Err(e) => (None, format!("couldn't run bun: {e}")),
         }
@@ -226,6 +233,12 @@ fn cant_compare(why: String) -> Realdiff {
 /// Both installs: the lockfile as committed, and no lifecycle script (`preinstall`, `postinstall`)
 /// of the package or of anything it depends on.
 const INSTALL: &[&str] = &["install", "--frozen-lockfile", "--ignore-scripts"];
+
+/// All an install is given of otto's environment, each when it is set. bun expands variables in a
+/// checkout's `bunfig.toml` and `.npmrc`, with scripts off too, so a change could name its own
+/// registry and have any variable sent there as the token. A list of what is kept, never of what is
+/// taken out: whatever the shell that started tmux exported is in otto's environment.
+const INSTALL_ENV: &[&str] = &["HOME", "PATH", "TMPDIR", "USER", "LOGNAME", "BUN_INSTALL", "BUN_INSTALL_CACHE_DIR"];
 
 /// `base_sha` as a commit id, when it is on the repository's base branch (the commit itself or one
 /// behind it); else why it can't be compared. The branch and where it is are otto's to say
