@@ -283,7 +283,7 @@ mod tests {
     #[test]
     fn the_harness_id_is_the_whole_module_set_and_did_not_move() {
         assert_eq!(harness_id(), crate::fnv::hex(HARNESS.as_bytes()));
-        assert_eq!(harness_id(), "fa4996b81f84832e");
+        assert_eq!(harness_id(), "c1d54f4db8dc6e0d");
         let all: std::collections::BTreeSet<&str> = crate::wake::select::all_modules();
         // An auto wake given every module still has a line saying so: its text isn't the id either.
         assert_ne!(crate::fnv::hex(compose_selected(&all).as_bytes()), harness_id());
@@ -307,8 +307,8 @@ mod tests {
     /// The composition is pinned: what every wake is given changes only on purpose.
     #[test]
     fn the_composed_harness_is_pinned() {
-        assert_eq!(HARNESS.len(), 50149);
-        assert_eq!(crate::fnv::hex(HARNESS.as_bytes()), "fa4996b81f84832e");
+        assert_eq!(HARNESS.len(), 50344);
+        assert_eq!(crate::fnv::hex(HARNESS.as_bytes()), "c1d54f4db8dc6e0d");
     }
 
     /// The core's index lists every topic, once, in the words `otto state guide` lists them in;

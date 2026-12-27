@@ -160,9 +160,11 @@ fn is_assignment(word: &str) -> bool {
 /// reading or listing it: the script is the command's first word, or what a shell is handed.
 fn runs_the_check(command: &str) -> bool {
     const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "source", ".", "exec", "/bin/sh", "/bin/bash", "/bin/zsh", "/bin/dash"];
-    const BEFORE: &[&str] = &["time", "env", "command", "nohup", "timeout", "gtimeout"];
+    const BEFORE: &[&str] = &["time", "env", "command", "nohup", "timeout", "gtimeout", "{"];
     let command = outside_prose(command);
-    let found = command.split(['\n', ';', '|', '&', '(', ')', '{', '}']).any(|part| {
+    // Not split at braces: a shell's `{ …; }` has its brace as a word of its own (skipped, above),
+    // and `{status.txt,check.sh}` is a list of files.
+    let found = command.split(['\n', ';', '|', '&', '(', ')']).any(|part| {
         let mut words = part
             .split_whitespace()
             .map(|w| w.trim_matches(['"', '\'', '`']))
@@ -656,12 +658,14 @@ fn what_counts_as_running_the_script_and_naming_a_code() {
         "OTTO_WORKDIR=/tmp/w sh \"$OTTO_RUN_DIR/check.sh\"",
         "timeout 15 bash -x ~/.otto/runs/x/check.sh",
         "echo \"exit: $(\"$OTTO_RUN_DIR\"/check.sh)\"",
+        "{ ./check.sh; echo $?; } 2>&1",
     ] {
         assert!(runs_the_check(ran), "{ran}");
     }
     for read in [
         "cat \"$OTTO_RUN_DIR/check.sh\"",
         "ls -la $OTTO_RUN_DIR && head -20 $OTTO_RUN_DIR/check.sh",
+        "head -50 /tmp/w/{status.txt,check.sh}; cat check.sh",
         "otto state log \"$OTTO_RUN_ID\" --event check-failed --message \"it timed out; check.sh ran past 10 seconds\"",
         "cat <<'EOF' | otto state handoff \"$OTTO_RUN_ID\" --stdin\n## Needs\n./check.sh hangs; sh check.sh to see\nEOF\notto state tail \"$OTTO_RUN_ID\"",
     ] {
