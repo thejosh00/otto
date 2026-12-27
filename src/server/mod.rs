@@ -810,6 +810,19 @@ mod tests {
         assert!(chip.contains(r#"l.installing ? "Installing" : l.state === "landing" ? "Landing""#), "{chip}");
     }
 
+    /// Opening a change is a route, which builds the changes view again: ticks kept inside the view
+    /// were lost to any click on a row. And a tick is for the version it was put on.
+    #[test]
+    fn changes_ticked_to_approve_stay_ticked_when_one_is_opened() {
+        let js = include_str!("../../web/app.js");
+        let kept = js.find("\nconst pickedChanges = new Map();").expect("the ticks, outside any view");
+        let at = js.find("function changesView").unwrap();
+        assert!(kept < at);
+        let view = &js[at..at + js[at..].find("\n}\n").unwrap()];
+        assert!(view.contains("const picked = pickedChanges;"), "the view uses the ones that outlive it");
+        assert!(view.contains("if (l && l.version === version) continue;"), "a newer version isn't approved on an older one's tick");
+    }
+
     /// The reason the guard exists: another site in the same browser must not be able to stop,
     /// wake or start anything.
     #[test]

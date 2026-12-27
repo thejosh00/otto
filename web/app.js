@@ -1002,10 +1002,14 @@ function changeFlags(l) {
 
 const lineCount = (l) => h("span.pm", h("span.plus", `+${l.add}`), " ", h("span.minus", `−${l.del}`));
 
+// The changes ticked to approve together, each with the version it was ticked at. Kept outside the
+// view: opening a change is a route of its own, which builds the view again.
+const pickedChanges = new Map();
+
 function changesView(selected) {
   const listBox = h("div.mail-list.changes-list");
   const pane = h("div.mail-pane");
-  const picked = new Set();
+  const picked = pickedChanges;
   let data = null;
   let shownKey = null;
   const keyOf = (l) => `${l.run}/${l.n}`;
@@ -1020,8 +1024,8 @@ function changesView(selected) {
     batch.hidden = picked.size === 0;
     batch.replaceChildren(
       h("span", `${picked.size} picked`),
-      h("button.small.primary", { title: "Each as its repository's process says", onclick: (e) => land([...picked], e.currentTarget) }, picked.size === 1 ? "Approve it" : `Approve ${picked.size}`),
-      h("button.small", { title: "As pull requests, whatever their processes say", onclick: (e) => land([...picked], e.currentTarget, { pr: true }) }, picked.size === 1 ? "As a PR" : "As PRs"),
+      h("button.small.primary", { title: "Each as its repository's process says", onclick: (e) => land([...picked.keys()], e.currentTarget) }, picked.size === 1 ? "Approve it" : `Approve ${picked.size}`),
+      h("button.small", { title: "As pull requests, whatever their processes say", onclick: (e) => land([...picked.keys()], e.currentTarget, { pr: true }) }, picked.size === 1 ? "As a PR" : "As PRs"),
       h("button.small.ghost", { onclick: () => { picked.clear(); drawList(); } }, "Clear"));
   };
 
@@ -1060,7 +1064,7 @@ function changesView(selected) {
         const key = keyOf(l);
         const box = move === "you" && l.state === "review" ? h("input", {
           type: "checkbox", checked: picked.has(key), "aria-label": `Pick ${l.title}`,
-          onclick: (e) => { e.stopPropagation(); e.target.checked ? picked.add(key) : picked.delete(key); drawBatch(); },
+          onclick: (e) => { e.stopPropagation(); e.target.checked ? picked.set(key, l.version) : picked.delete(key); drawBatch(); },
         }) : h("span");
         parts.push(h("a.mail-item.change-item" + (move === "nobody" ? ".done" : ""), { href: `#/changes/${enc(l.run)}/${l.n}`, "aria-current": String(key === selected), dataset: { key } },
           box,
@@ -1095,7 +1099,13 @@ function changesView(selected) {
           h("button.small.primary", { onclick: (e) => startAgent(data.babysitter.id, e.currentTarget, refresh) }, "Start it"))
       : null;
     banner.replaceChildren(...(warning ? [warning] : []));
-    for (const k of [...picked]) if (!data.changes.some((l) => keyOf(l) === k && l.move === "you")) picked.delete(k);
+    // A tick stands for the version it was put on: a newer one has to be ticked again.
+    for (const [k, version] of [...picked]) {
+      const l = data.changes.find((x) => keyOf(x) === k && x.move === "you");
+      if (l && l.version === version) continue;
+      picked.delete(k);
+      if (l) toast(`${l.title} has a new version, so it's no longer picked`);
+    }
     if (!selected && yours && window.matchMedia("(min-width: 761px)").matches) {
       selected = keyOf(data.changes.find((l) => l.move === "you"));
       history.replaceState(null, "", `#/changes/${selected}`);
