@@ -28,4 +28,6 @@ otto check <run> --script release-check.sh
    Say what you know, not what seems likely: if you can't tell which it was, say that instead.
    Don't edit the script, and don't run it yourself: it is the person's, and what it does now
    says nothing about what it did then.
+   Say it under `Needs` in the handoff too, in a plain sentence that calls it their check script,
+   so they see it on the run's page.
 4. Then rewrite the handoff and stop. The run carries on at its usual rhythm.

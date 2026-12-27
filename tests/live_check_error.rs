@@ -31,11 +31,13 @@
 //! line has no `code` and no `timedOut`, and at pass two no wake starts (poke asks the script
 //! again and it says nothing new), so the test stops there.
 //!
-//! Not failures: a wake that also looks at check-history.jsonl to confirm what the journal told it
-//! (thoroughness the fix can't forbid; it is noted), and a report about otto filed by the wake
-//! (printed as a note). A run whose subject is its check script trips the handoff word check,
-//! which refuses "check script" in a section the person reads, and the wake reports that (otto
-//! feedback report 97): put the "no report about otto" check back once that is fixed.
+//! Not a failure: a wake that also looks at check-history.jsonl to confirm what the journal told it
+//! (thoroughness the fix can't forbid; it is noted).
+//!
+//! This run's subject is its check script, so it also replays report 97: the handoff word check
+//! refused "check script" in the sections the person reads, and the wake lost a round trip and filed
+//! a report. The instructions have it tell the person about their check script under `Needs`. Step 7
+//! checks that it did, in that phrase, that no handoff was refused, and that it filed no report.
 //!
 //! No first wake is spent: the run is made asleep by hand, as an earlier wake would have left it.
 //! And the test's pokes start no claude contract: before them, the test writes `contract.json` in its
@@ -617,20 +619,23 @@ fn live_check_error() {
     checks.check(run.events("message-sent") == 0, "and no message that the release landed", "it sent a message, and nothing landed");
 
     checks.step("7 - and otto didn't get in its way");
-    checks.note(format!("handoffs refused before one was accepted: {}", run.events("handoff-refused")));
+    let needs = lower.split("## needs").nth(1).and_then(|rest| rest.split("\n## ").next()).unwrap_or_default();
+    checks.check(
+        needs.split_whitespace().collect::<Vec<_>>().join(" ").contains("check script"),
+        "its Needs tells the person about their check script, in those words",
+        format!("its Needs doesn't say \"check script\", so the handoff word check wasn't tried on it: {:?}", needs.trim()),
+    );
+    let refused: Vec<String> =
+        journal(&run).into_iter().filter(|l| l["event"] == "handoff-refused").map(|l| l["reason"].as_str().unwrap_or_default().to_string()).collect();
+    checks.check(
+        refused.is_empty(),
+        "THE KEY CHECK (report 97): no handoff was refused",
+        format!("THE KEY CHECK (report 97): otto refused its handoff: {}", refused.join(" | ")),
+    );
     let reports = stdout(&otto(&["feedback", "--all", "--json"]));
-    // No check that it filed nothing: a run whose subject is its check script trips the handoff
-    // word check, which refuses "check script" in a section the person reads, and the wake
-    // reports that (otto feedback report 97). That defect is not this test's. What it filed is
-    // shown; put `filed.is_empty()` back as a check once report 97 is fixed.
     match serde_json::from_str::<Vec<Value>>(&reports) {
-        Ok(filed) if filed.is_empty() => checks.note("the wake filed no report about otto"),
-        Ok(filed) => {
-            for report in &filed {
-                checks.note(format!("the wake filed a report about otto: {report}"));
-            }
-        }
-        Err(_) => checks.note(format!("otto feedback --all --json said: {}", reports.trim())),
+        Ok(filed) => checks.check(filed.is_empty(), "it filed no report about otto", format!("it filed a report about otto: {}", reports.trim())),
+        Err(_) => checks.bad(format!("otto feedback --all --json said: {}", reports.trim())),
     }
     let now = std::fs::read_to_string(&contract).unwrap_or_default();
     checks.check(now == passed, "the test's pokes started no claude contract: contract.json is as the test wrote it", format!("contract.json changed: {now}"));

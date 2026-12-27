@@ -24,13 +24,19 @@ pub const PERSON_SECTIONS: &[&str] = &["where this is", "needs"];
 /// "tick" is not here, though otto uses it: it is ordinary English too ("ticked off the list"), and a
 /// task about counting ticks was refused for saying so. A line that is all otto-speak names a wake
 /// anyway.
+///
+/// Nor is "check script": otto says it to people (`otto check` answers "has no check script"), and a
+/// run whose check broke has to tell its person so, in `Needs`. The file's name, `check.sh`, is here.
+///
+/// The harness lists every entry here and in [`ENGINE_PHRASES`], so that no wake finds one out by
+/// being refused: harness/wake/core.md, "Those two sections are checked", held to it by a test.
 const ENGINE_WORDS: &[&str] = &[
     "wake", "wakes", "woken", "noop-tick", "poke", "poked", "handoff", "nextwakeat", "gate", "gates", "check.sh",
     "run.json", "journal.jsonl", "arm-timer", "set-check",
 ];
 
 /// Phrases that only ever name otto's machinery, matched anywhere.
-const ENGINE_PHRASES: &[&str] = &["otto state", "check script", "safety net", "stall guard", "artifacts/"];
+const ENGINE_PHRASES: &[&str] = &["otto state", "safety net", "stall guard", "artifacts/"];
 
 /// The otto-speak in `text`, each distinct find once, in the order found. Text in double quotes is
 /// left out: it is being mentioned, not used — a change's title, a report's name.
@@ -160,10 +166,28 @@ mod tests {
             "Ticket PROJ-123 is half done: the plan is approved and the tests are written.",
             "Woke up to a red build on main, fixed the flaky test, and it is green again.",
             "Second tick done; ticked off the last item on the list.",
+            "Your check script ran past its time limit, so I looked at the release myself: not landed yet.",
             "nothing",
         ] {
             assert!(jargon(fine).is_empty(), "{fine:?} flagged as {:?}", jargon(fine));
         }
+    }
+
+    /// A refused word the harness doesn't name costs a wake a round trip to find out (report 97).
+    #[test]
+    fn the_harness_lists_every_refused_word() {
+        let core = include_str!("../../../harness/wake/core.md");
+        let start = core.find("**Those two sections are checked.**").expect("core.md says the sections are checked");
+        let told = core[start..].split("\n\n").next().unwrap().to_lowercase();
+        let told = told.split_whitespace().collect::<Vec<_>>().join(" ");
+        let words: Vec<&str> = told.split(|c: char| !(c.is_alphanumeric() || "-._".contains(c))).map(|w| w.trim_matches('.')).collect();
+        for word in ENGINE_WORDS {
+            assert!(words.contains(word), "core.md doesn't say \"{word}\" is refused");
+        }
+        for phrase in ENGINE_PHRASES {
+            assert!(told.contains(phrase), "core.md doesn't say \"{phrase}\" is refused");
+        }
+        assert!(told.contains("timestamps"));
     }
 
     #[test]
