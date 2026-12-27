@@ -429,6 +429,13 @@ pub enum Event {
         /// Only on an `error`: the script was stopped at its time limit.
         #[serde(rename = "timedOut", default, skip_serializing_if = "std::ops::Not::not")]
         timed_out: bool,
+        /// Only on an `error`: how long the script ran, by the wall clock (`poke::Took`).
+        #[serde(rename = "tookMs", default, skip_serializing_if = "Option::is_none")]
+        took_ms: Option<u64>,
+        /// Only on an `error`, and only when the script was run twice: how long the first try ran
+        /// before it was stopped at the time limit.
+        #[serde(rename = "firstTryMs", default, skip_serializing_if = "Option::is_none")]
+        first_try_ms: Option<u64>,
     },
     /// A person left a note for the run (`otto note`). The text is in `file`, verbatim.
     NoteAdded {

@@ -274,6 +274,14 @@ fn check_lines(dir: &Path, window: Window) -> Found {
         }
         let kind = if record["timedOut"] == true { "timed-out" } else { record["result"].as_str().unwrap_or("?") };
         let mut text = format!("exit {}", record["code"]);
+        // How long, only where time is the story: every pass's own would keep like lines apart.
+        let seconds = |field: &str| record[field].as_u64().map(|ms| ms.div_ceil(1000));
+        if let (true, Some(ran)) = (record["timedOut"] == true, seconds("tookMs")) {
+            text = format!("{text} after {ran}s");
+        }
+        if let Some(first) = seconds("firstTryMs") {
+            text = format!("{text} (second try; the first timed out after {first}s)");
+        }
         if let Some(note) = record["note"].as_str() {
             text = format!("{text}: {note}");
         }

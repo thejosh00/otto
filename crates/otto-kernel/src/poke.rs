@@ -333,6 +333,28 @@ pub struct CheckRun {
     pub note: Option<String>,
     pub code: i32,
     pub timed_out: bool,
+    pub took: Took,
+}
+
+/// How long a check script ran, in milliseconds of wall-clock time: a machine that slept while the
+/// script ran shows as far more than the limit, which only counts time awake.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Took {
+    /// The try whose answer counts.
+    pub ms: u64,
+    /// The try before it, when that one was stopped at the time limit.
+    pub first_try_ms: Option<u64>,
+}
+
+/// How a check that errored ended, in words: "exit 124, timed out twice".
+pub fn how_it_ended(run: &CheckRun) -> String {
+    let after = match (run.timed_out, run.took.first_try_ms) {
+        (true, Some(_)) => ", timed out twice",
+        (true, None) => ", timed out",
+        (false, Some(_)) => ", after a first try timed out",
+        (false, None) => "",
+    };
+    format!("exit {}{after}", run.code)
 }
 
 /// What a check script's environment passes through from whoever runs it, when set: the user's
@@ -373,6 +395,10 @@ pub fn check_env(run_id: &str, state: &RunState) -> Vec<(&'static str, String)> 
 /// With a `profile` (the run has a sandbox record, `sandbox::for_check`), the script is started by
 /// `sandbox-exec` under it. `env` stays outside, so the working directory is entered from outside as
 /// a wake's is, and the timeout covers the sandbox starting too.
+///
+/// A script stopped at its time limit is run once more, straight away, and the second answer is the
+/// one that counts: a moment when the machine was asleep or busy shouldn't cost a wake. Only a
+/// timeout is; an exit code is an answer. A second timeout is an error like any other.
 pub fn execute_check(
     run_id: &str,
     state: &RunState,
@@ -398,7 +424,20 @@ pub fn execute_check(
 
     // Isolated: a script killed at its timeout takes whatever it started down with it, so a
     // hung `curl` under it can't stall this pass — and every other run's — behind it.
-    let output = exec.exec_isolated(&argv, None, std::time::Duration::from_secs(CHECK_TIMEOUT_SECONDS));
+    let mut one_try = || {
+        let (awake, clock) = (std::time::Instant::now(), std::time::SystemTime::now());
+        let output = exec.exec_isolated(&argv, None, std::time::Duration::from_secs(CHECK_TIMEOUT_SECONDS));
+        // `Instant` stops while the machine sleeps; the wall clock can be set back. The longer is right.
+        let took = awake.elapsed().max(clock.elapsed().unwrap_or_default());
+        (output, u64::try_from(took.as_millis()).unwrap_or(u64::MAX))
+    };
+    let (mut output, mut ms) = one_try();
+    let mut first_try_ms = None;
+    if output.timed_out {
+        first_try_ms = Some(ms);
+        (output, ms) = one_try();
+    }
+    let took = Took { ms, first_try_ms };
     let note = crate::exec::truncate(output.stdout.trim(), CHECK_NOTE_MAX_CHARS);
     let mut note = (!note.is_empty()).then_some(note);
     // A sandbox that wouldn't start (65: the profile didn't compile; 71: from inside another one) is an
@@ -419,7 +458,7 @@ pub fn execute_check(
             _ => CheckResult::Error,
         }
     };
-    CheckRun { result, note, code: output.code, timed_out: output.timed_out }
+    CheckRun { result, note, code: output.code, timed_out: output.timed_out, took }
 }
 
 const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
@@ -504,18 +543,20 @@ fn run_check(
         }
     };
 
-    let CheckRun { result, note, code, timed_out } = execute_check(&run_id, state, &script, profile.as_deref(), exec);
+    let run = execute_check(&run_id, state, &script, profile.as_deref(), exec);
+    let ended = how_it_ended(&run);
+    let CheckRun { result, note, code, timed_out, took } = run;
     let streak = check.consecutive_no_change + 1;
     let safety_net = result == CheckResult::NoChange && check.wake_after > 0 && streak >= check.wake_after;
     // Evidence, so it comes first and nothing depends on it: a poke dying next still leaves what
     // the script said, and a write that fails changes nothing below. One time for both, so the
     // history's latest and `check.lastAt` agree.
     let at = Timestamp::now();
-    let record = crate::check_history::Record { at, code, timed_out, result, note: note.as_deref() };
+    let record = crate::check_history::Record { at, code, timed_out, took_ms: took.ms, first_try_ms: took.first_try_ms, result, note: note.as_deref() };
     if let Err(e) = crate::check_history::add(&run_id, &record) {
         eprintln!("otto poke: {run_id}: could not add to its check history: {e}");
     }
-    let _ = crate::state::commands::record_check(&run_id, result, note, code, timed_out, !safety_net, at);
+    let _ = crate::state::commands::record_check(&run_id, result, note, code, timed_out, took, !safety_net, at);
 
     match result {
         CheckResult::NoChange if safety_net => spawn_or_back_off(
@@ -539,11 +580,7 @@ fn run_check(
         ),
         CheckResult::Error => spawn_or_back_off(
             &run_id,
-            format!(
-                "check script errored (exit {}{}) — spawning a wake to look",
-                code,
-                if timed_out { ", timed out" } else { "" }
-            ),
+            format!("check script errored ({ended}) — spawning a wake to look"),
             WakeCause::CheckError,
             state.spawn_attempts,
             state.last_spawned_at.map(Timestamp::dt),
@@ -1481,6 +1518,82 @@ pub mod tests {
         assert_eq!(after.check.unwrap().last_result, Some(CheckResult::Error));
     }
 
+    // --- a check stopped at its time limit is tried once more (report 98) ---
+
+    fn timed_out() -> Output {
+        Output { code: 124, timed_out: true, ..Default::default() }
+    }
+
+    fn check_ran_line(id: &str) -> Option<serde_json::Value> {
+        let journal = std::fs::read_to_string(crate::paths::run_dir(id).unwrap().join("journal.jsonl")).unwrap();
+        journal.lines().filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok()).find(|line| line["event"] == "check-ran")
+    }
+
+    #[test]
+    fn a_check_that_times_out_once_and_then_answers_starts_no_wake() {
+        let _h = crate::paths::test_support::TempHome::new();
+        let entry = init_with_check("p-retry-quiet", a_check(24));
+        let mut exec = FakeExec::new();
+        exec.queue(timed_out());
+        exec.queue(Output { code: 0, stdout: "nothing to build".to_string(), ..Default::default() });
+        let decisions = pass(entry, &mut exec);
+        assert_eq!(decisions[0].action, Action::Skip, "{decisions:?}");
+        assert_eq!(exec.calls.borrow().len(), 2, "one more try, and no wake");
+        assert_eq!(check_ran_line("p-retry-quiet"), None, "nothing new is never journaled");
+        let after = crate::state::read_run("p-retry-quiet").unwrap().check.unwrap();
+        assert_eq!((after.last_result, after.consecutive_no_change), (Some(CheckResult::NoChange), 1));
+        assert_eq!(after.last_note.as_deref(), Some("nothing to build"));
+        let history = std::fs::read_to_string(crate::paths::run_dir("p-retry-quiet").unwrap().join(crate::check_history::FILE)).unwrap();
+        assert_eq!(history.lines().count(), 1, "one line a pass, however many tries: {history}");
+        assert!(history.contains("\"firstTryMs\":"), "the first try is kept: {history}");
+    }
+
+    #[test]
+    fn a_check_that_times_out_twice_wakes_the_run_and_the_journal_says_how_long_each_ran() {
+        let _h = crate::paths::test_support::TempHome::new();
+        let entry = init_with_check("p-retry-hung", a_check(24));
+        let mut exec = FakeExec::new();
+        exec.queue(timed_out());
+        exec.queue(timed_out());
+        exec.queue(Output { code: 1, ..Default::default() });
+        let decisions = pass(entry, &mut exec);
+        assert_eq!((decisions[0].action, decisions[0].cause), (Action::Spawn, Some(WakeCause::CheckError)), "{decisions:?}");
+        assert!(decisions[0].reason.contains("(exit 124, timed out twice)"), "{}", decisions[0].reason);
+        let asked = exec.calls.borrow().iter().filter(|argv| argv.iter().any(|a| a.ends_with("check.sh"))).count();
+        assert_eq!(asked, 2, "tried once more, not until it answers");
+        let line = check_ran_line("p-retry-hung").expect("an error is journaled");
+        assert!(line["tookMs"].is_u64() && line["firstTryMs"].is_u64(), "{line}");
+    }
+
+    #[test]
+    fn a_second_try_that_finds_a_change_or_fails_another_way_is_what_counts() {
+        let _h = crate::paths::test_support::TempHome::new();
+        for (id, code, cause) in [("p-retry-changed", 1, WakeCause::CheckChanged), ("p-retry-broke", 3, WakeCause::CheckError)] {
+            let mut exec = FakeExec::new();
+            exec.queue(timed_out());
+            exec.queue(Output { code, ..Default::default() });
+            exec.queue(Output { code: 1, ..Default::default() });
+            let decisions = pass(init_with_check(id, a_check(24)), &mut exec);
+            assert_eq!((decisions[0].action, decisions[0].cause), (Action::Spawn, Some(cause)), "{decisions:?}");
+        }
+        let line = check_ran_line("p-retry-broke").unwrap();
+        assert_eq!((&line["code"], &line["timedOut"]), (&serde_json::json!(3), &serde_json::Value::Null), "{line}");
+        assert!(line["firstTryMs"].is_u64(), "{line}");
+    }
+
+    /// An exit code is an answer, wrong or not: only a timeout is tried again.
+    #[test]
+    fn a_check_that_exits_is_never_tried_again() {
+        let _h = crate::paths::test_support::TempHome::new();
+        let state = base_state("p-retry-never");
+        for code in [0, 1, 2, 17] {
+            let mut exec = FakeExec::new();
+            exec.queue(Output { code, ..Default::default() });
+            let run = execute_check("p-retry-never", &state, "/run/check.sh", None, &mut exec);
+            assert_eq!((run.code, run.took.first_try_ms, exec.calls.borrow().len()), (code, None, 1));
+        }
+    }
+
     // --- a wake a check called for is owed until one starts ---
 
     /// Answers by what it was asked, not in order, so three runs can be checked and started in one
@@ -1543,7 +1656,9 @@ pub mod tests {
             "pass one starts two and puts the third off: {one:?}"
         );
         assert!(one[2].reason.contains("start limit 2"), "{}", one[2].reason);
-        assert_eq!(exec.asked(&ids[2]), 1, "the third run's script was asked on pass one");
+        // A timeout is tried once more before it counts (report 98).
+        let tries = if first.1 { 2 } else { 1 };
+        assert_eq!(exec.asked(&ids[2]), tries, "the third run's script was asked on pass one");
 
         let runs: Vec<RunEntry> = ids.iter().map(|id| RunEntry::Readable(crate::state::read_run(id).unwrap())).collect();
         let mut exec = Answering::checks(0, false);

@@ -1457,10 +1457,12 @@ pub fn check(args: CheckArgs) -> Result<(), OttoError> {
         CheckResult::NoChange => println!("tried it now: exit 0, nothing new{said}"),
         CheckResult::Changed => println!("tried it now: exit 1, changed{said} (not acted on — the run wakes when it is due)"),
         CheckResult::Error => println!(
-            "tried it now: it FAILED (exit {}{}){said} — poke would wake the run every time; fix the script",
-            tried.code,
-            if tried.timed_out { ", timed out" } else { "" }
+            "tried it now: it FAILED ({}){said} — poke would wake the run every time; fix the script",
+            crate::poke::how_it_ended(&tried)
         ),
+    }
+    if tried.took.first_try_ms.is_some() && !tried.timed_out {
+        println!("but the first try ran past {} seconds and was stopped; this is the second", crate::poke::CHECK_TIMEOUT_SECONDS);
     }
     Ok(())
 }

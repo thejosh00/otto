@@ -667,19 +667,27 @@ touch `run.json` directly.
 
 **What each pass said is kept, but not in the journal.** "Nothing new" stays out of the journal and
 `run.json` keeps only the last result, so poke also adds a line per pass to the run's
-`check-history.jsonl`: time, exit code, whether it timed out, result, note. It holds the newest 700
+`check-history.jsonl`: time, exit code, whether it timed out, how long it ran, result, note. It holds the newest 700
 passes, about a week at a 15-minute period, and is what answers "why didn't it wake?" days later. It
 is evidence and nothing else: a failed write changes no decision, it isn't part of what counts as the
 run moving, a dry run or `otto check`'s trial adds nothing, and the script can't reach it by any
 channel it didn't already have.
+
+**A timeout is tried once more.** A script stopped at its 10 seconds is run again in the same pass, and
+the second answer counts. A script that takes a tenth of a second ran out of time when the machine
+slept or stalled under it, and each of those cost a model session that found nothing wrong. Straight
+away rather than next pass, because it needs nothing remembered and can't put off a real failure by a
+pass; the price is that a script that truly hangs holds the pass for twice as long. An exit code is an
+answer and is never retried. The time each try took is kept by the wall clock, so a machine that slept
+shows as minutes against a limit of seconds.
 
 **A wake the check called for is owed until one starts.** A change or an error is asked for once.
 If that wake doesn't start in the same pass (the pass's start limit, a backoff, a launcher that
 failed), a later pass starts it for the reason the check gave and does not ask the script again: an
 error that has cleared since would read "nothing new", and the run would sleep on something nobody
 looked at. Nothing extra is stored: it is owed while `check.lastResult` is `changed` or `error` and
-no wake has started since `check.lastAt`. The `check-ran` line for an error carries the exit code
-and `timedOut`, so the journal says why without the history open beside it.
+no wake has started since `check.lastAt`. The `check-ran` line for an error carries the exit code,
+`timedOut` and how long each try ran, so the journal says why without the history open beside it.
 
 **The safety net: `wakeAfter`.** With the check deciding every wake, a script that is wrong without
 failing — exits 0 when something did change — would keep a run asleep forever, and nothing would

@@ -123,8 +123,10 @@ delivery (it leaves `run.json`; the journal keeps it). An older line has neither
 | `lastResult`, `lastAt`, `lastNote` | The last result (`no-change`, `changed`, `error`), when, and the start of what the script printed |
 
 Only the last result is here. Earlier ones are in `check-history.jsonl` beside `run.json`, one JSON
-object per pass poke ran the script, oldest first, the newest 700 kept: `{at, code, timedOut, result,
-note}`, `note` absent when the script printed nothing. Its latest `at`, `result` and `note` are this
+object per pass poke ran the script, oldest first, the newest 700 kept: `{at, code, timedOut, tookMs,
+firstTryMs, result, note}`. `tookMs` is how long the script ran by the clock; `firstTryMs` is there only
+when a first try was stopped at the time limit and this is the second. `note` is absent when the script
+printed nothing. Its latest `at`, `result` and `note` are this
 section's `lastAt`, `lastResult` and `lastNote`. `otto check`'s trial run and `otto poke --dry-run`
 add nothing.
 

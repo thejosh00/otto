@@ -304,3 +304,30 @@ fn records_added_between_wakes_are_not_the_run_moving() {
     assert_eq!(last["progress"], false, "{last}");
     assert_eq!(s.state(&id)["ticksWithoutProgress"], before + 1);
 }
+
+/// Report 98: a script that ran out of time once, because of something about that moment and not
+/// about the script, cost a wake that found nothing wrong. Here the first asking hangs for real, and
+/// otto stops it for real; the second answers at once.
+#[test]
+fn a_script_that_hangs_once_is_tried_again_and_no_wake_is_spent() {
+    let s = Scratch::new();
+    let id = s.run_with_check();
+    s.wait_for(&id, 1);
+    let marker = s.root.join("hung-once");
+    s.says(&format!("if [ ! -e '{0}' ]; then : > '{0}'; sleep 60; fi\necho quiet\nexit 0", marker.display()));
+    s.make_due(&id);
+
+    let (said, woke) = s.pass(&id);
+
+    assert!(marker.exists(), "the script never hung, so nothing was tested: {said}");
+    assert!(!woke, "a wake was spent on one timeout: {said}");
+    let history = s.history(&id);
+    assert_eq!(history.len(), 1, "one line a pass: {history:?}");
+    let line = &history[0];
+    assert_eq!((&line["code"], &line["timedOut"], &line["result"], &line["note"]), (&0.into(), &false.into(), &"no-change".into(), &"quiet".into()), "{line}");
+    let first = line["firstTryMs"].as_u64().unwrap_or_else(|| panic!("the first try is not told of: {line}"));
+    assert!(first >= 10_000, "stopped at its 10 seconds, not {first}ms");
+    assert!(line["tookMs"].as_u64().unwrap() < first, "{line}");
+    let why = s.ok(&["why", &id]);
+    assert!(why.contains("second try; the first timed out after 1"), "{why}");
+}

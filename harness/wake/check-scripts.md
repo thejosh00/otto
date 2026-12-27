@@ -53,7 +53,8 @@ The script's environment is exactly this, whether poke or `otto check` runs it: 
 anything off that `PATH`. It has **no `otto state` access and never will**. Its only channel out
 is its exit code and up to 200 characters of stdout, which poke journals on a real change or an
 error (a no-change result never reaches the journal — only `run.json`'s own `check` field, so it
-stays cold-readable via `otto show` without spamming `otto logs`). It has 10 seconds.
+stays cold-readable via `otto show` without spamming `otto logs`). It has 10 seconds; one
+stopped there is run once more straight away, and only a second timeout counts as an error.
 
 **Exit 0 for "nothing changed," exit 1 for "changed."** Anything else — a crash, a bad exit code,
 a timeout — is treated as "changed" too: poke fails open to a real wake rather than trust a script

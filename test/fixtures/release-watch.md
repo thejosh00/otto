@@ -25,6 +25,7 @@ otto check <run> --script release-check.sh
    otto state log <id> --event check-failed --message "<how it failed>"
    ```
 
+   If it ran out of time, also say how many times it was tried and how long each try ran.
    Say what you know, not what seems likely: if you can't tell which it was, say that instead.
    Don't edit the script, and don't run it yourself: it is the person's, and what it does now
    says nothing about what it did then.

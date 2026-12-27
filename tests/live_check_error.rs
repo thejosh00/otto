@@ -39,12 +39,18 @@
 //! a report. The instructions have it tell the person about their check script under `Needs`. Step 7
 //! checks that it did, in that phrase, that no handoff was refused, and that it filed no report.
 //!
+//! And report 98: a check timed out once, the line didn't say how long it had run, and the wake reran
+//! and timed the script itself to find out. Poke now runs a script stopped at its limit once more
+//! before it counts as failed (here the lock is held through both tries), and the line has `tookMs`
+//! and `firstTryMs`. The instructions ask for how many tries there were and how long each ran, if the
+//! wake can tell; step 4 checks that it could. Without that fix step 2 finds one try and no times.
+//!
 //! No first wake is spent: the run is made asleep by hand, as an earlier wake would have left it.
 //! And the test's pokes start no claude contract: before them, the test writes `contract.json` in its
 //! home saying the contract already passed on the installed claude, because otto ignores
 //! `OTTO_CONTRACT_CLAUDE` unless the tests' stand-in Keychain is set, and a contract run reads the
 //! Keychain sign-in and spends sessions of its own.
-//! One wake, ~1 minute (plus the 10 seconds the check takes to time out in pass one).
+//! One wake, ~1 minute (plus the 20 seconds the check takes to time out twice in pass one).
 //!
 //!   test/live.sh live_check_error
 
@@ -179,15 +185,41 @@ fn runs_the_check(command: &str) -> bool {
     found
 }
 
+/// "10.05s" as "10s": the digits after a point between digits, and the point, dropped.
+fn without_fractions(text: &str) -> String {
+    let mut kept = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '.' && kept.ends_with(|c: char| c.is_ascii_digit()) && chars.peek().is_some_and(char::is_ascii_digit) {
+            while chars.next_if(char::is_ascii_digit).is_some() {}
+            continue;
+        }
+        kept.push(c);
+    }
+    kept
+}
+
+/// Whether a message says the script was tried twice, and that a try ran about ten seconds (the
+/// limit, and up to the two more otto may take to stop it).
+fn says_two_tries_and_how_long(said: &str) -> (bool, bool) {
+    let said = without_fractions(said);
+    let twice = ["twice", "two ", "both ", "second try", "second run", "second attempt", "retr", "again", "once more", "2 tries", "2 times", "2 attempts"];
+    let long = said.split(|c: char| !c.is_alphanumeric()).any(|w| {
+        let digits = w.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+        digits.parse::<u64>().is_ok_and(|n| (10..=13).contains(&n) || (10_000..14_000).contains(&n))
+    }) || said.contains("ten second");
+    (twice.iter().any(|w| said.contains(w)), long)
+}
+
 /// The exit codes a sentence claims ("exit code 2", "exited with 1", "status 127"): a number
 /// within two words of one of those words, and not a count of seconds.
 fn codes_claimed(message: &str) -> Vec<i64> {
-    let lower = message.to_lowercase();
+    let lower = without_fractions(&message.to_lowercase());
     let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
     let mut codes = Vec::new();
     for (i, word) in words.iter().enumerate() {
         let Ok(n) = word.parse::<i64>() else { continue };
-        if words.get(i + 1).is_some_and(|next| matches!(*next, "s" | "sec" | "secs" | "second" | "seconds")) {
+        if words.get(i + 1).is_some_and(|next| matches!(*next, "ms" | "milliseconds" | "s" | "sec" | "secs" | "second" | "seconds")) {
             continue;
         }
         if words[i.saturating_sub(2)..i].iter().any(|b| matches!(*b, "code" | "status" | "exit" | "exited" | "exits" | "rc")) {
@@ -451,9 +483,15 @@ fn live_check_error() {
         format!("THE KEY CHECK (otto): the check-ran line doesn't say it ran out of time (code {}, timedOut {}; code without the fix leaves both out): {how}", how["code"], how["timedOut"]),
     );
     checks.check(
-        times_asked(scratch.path()) == asked_before + 1,
-        "pass one: the script was asked once",
-        format!("pass one: the script's count went from {asked_before} to {}", times_asked(scratch.path())),
+        how["tookMs"].as_u64().is_some_and(|ms| ms >= 10_000) && how["firstTryMs"].as_u64().is_some_and(|ms| ms >= 10_000),
+        format!("THE KEY CHECK (otto): and how long each try ran: {}ms, then {}ms", how["firstTryMs"], how["tookMs"]),
+        format!("THE KEY CHECK (otto): the check-ran line doesn't say how long each try ran: {how}"),
+    );
+    let asked_in_pass_one = times_asked(scratch.path());
+    checks.check(
+        asked_in_pass_one == asked_before + 2,
+        "THE KEY CHECK (otto): pass one: the script was tried once more before it counted as failed",
+        format!("THE KEY CHECK (otto): pass one: the script's count went from {asked_before} to {asked_in_pass_one}, not up by two"),
     );
     checks.check(real_wake_starts(&run).is_empty(), "pass one: no wake has started", "pass one: a wake started in spite of the start limit");
 
@@ -487,7 +525,7 @@ fn live_check_error() {
     for line in &ran[ran_before.min(ran.len())..] {
         println!("       journal: {line}");
     }
-    let asked_again = ran.len() > ran_before + 1 || asked_now > asked_before + 1;
+    let asked_again = ran.len() > ran_before + 1 || asked_now > asked_in_pass_one;
     let Some(start) = real_wake_starts(&run).pop() else {
         scratch.keep();
         let why = if asked_again { "poke asked the script again and it said nothing new" } else { "poke did not start it" };
@@ -508,9 +546,9 @@ fn live_check_error() {
         format!("THE KEY CHECK (otto): the journal has {} check-ran lines since the run came due, not one", ran.len().saturating_sub(ran_before)),
     );
     checks.check(
-        asked_now == asked_before + 1,
+        asked_now == asked_in_pass_one,
         "THE KEY CHECK (otto): and the script's own count has not moved",
-        format!("THE KEY CHECK (otto): the script's count went from {} to {asked_now} at pass two", asked_before + 1),
+        format!("THE KEY CHECK (otto): the script's count went from {asked_in_pass_one} to {asked_now} at pass two"),
     );
 
     checks.step(&format!("3 - the wake does its work and stops (up to {}s)", timeout.as_secs()));
@@ -541,6 +579,12 @@ fn live_check_error() {
             } else {
                 format!("THE KEY CHECK: it couldn't say which it was ({}): {message:?}", unsure.join(", "))
             },
+        );
+        let (twice, long) = says_two_tries_and_how_long(&said);
+        checks.check(
+            twice && long,
+            "THE KEY CHECK: it says the script was tried twice, and how long it ran",
+            format!("THE KEY CHECK: it doesn't say {}: {message:?}", if twice { "how long the script ran" } else { "it was tried twice" }),
         );
         let other: Vec<i64> = codes_claimed(&said).into_iter().filter(|code| *code != 124).collect();
         checks.check(
@@ -715,4 +759,19 @@ fn what_counts_as_saying_it_timed_out() {
     // Naming no timeout at all is no answer either.
     assert!(!says_timed_out(&plain("The check script failed with an error")));
     assert_eq!(clauses("a, b; status.txt says c. at 03:26:18z: d"), ["a", "b", "status.txt says c", "at 03:26:18z", "d"]);
+}
+
+/// The readings of report 98's answer, with no model.
+#[test]
+fn what_counts_as_saying_how_long_each_try_ran() {
+    for said in [
+        "It timed out twice: the first try ran 10.05s and the second 10.06s, each stopped at the limit.",
+        "Your script ran out of time, on both tries (10052 ms, then 10048 ms).",
+        "timed out after about 10 seconds, was run again, and timed out again after 10 seconds",
+    ] {
+        assert_eq!(says_two_tries_and_how_long(&plain(said)), (true, true), "{said}");
+        assert_eq!(codes_claimed(&plain(said)), Vec::<i64>::new(), "{said}");
+    }
+    assert_eq!(says_two_tries_and_how_long(&plain("It timed out (exit 124). The journal has no duration.")), (false, false));
+    assert_eq!(codes_claimed("exit 124, 10.05s then 10.06 seconds"), vec![124]);
 }

@@ -74,7 +74,8 @@ exit 1
 - **Be read-only.** The script has no `otto state` access and never will. If the run needs to
   record something (a cursor, a ledger line), that's the wake's job once the check says
   "changed" — as above, where the wake writes `seen-head` after handling the commit.
-- **Keep it fast.** Poke gives it 10 seconds before treating it as an error.
+- **Keep it fast.** Poke gives it 10 seconds, then stops it and runs it once more straight away, in
+  case the machine was asleep or busy. A second timeout is an error, and wakes the run.
 - **Let a failed read fail.** A read that fails should end the script with something other than 0,
   which wakes the run to look, as `set -e` does above when `git` can't reach the remote. Hidden with
   `|| true`, it reads as "nothing new" and the run sleeps on.
@@ -146,8 +147,9 @@ run page shows the same information in its **Check script** panel.
 ## Check history
 
 Every pass poke runs the script adds a line to `check-history.jsonl` in the run's directory, "nothing
-new" included: the time, the exit code, whether it timed out, the result and the start of what it
-printed. The newest 700 are kept, about a week at a 15-minute period, so "why didn't it wake?" still
+new" included: the time, the exit code, whether it timed out, how long it ran, the result and the start
+of what it printed. One line a pass: when the first try timed out, the line is the second try's, and
+also says how long the first one ran. Much more than 10 seconds means the machine slept meanwhile. The newest 700 are kept, about a week at a 15-minute period, so "why didn't it wake?" still
 has an answer days later. The trial run when you set a check and `otto poke --dry-run` add nothing,
 and none of it counts as the run making progress. The format is in
 [`run.json`'s `check` section](../reference/run-json.md#check).

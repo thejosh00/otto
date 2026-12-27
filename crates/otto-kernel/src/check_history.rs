@@ -24,6 +24,10 @@ pub struct Record<'a> {
     pub at: Timestamp,
     pub code: i32,
     pub timed_out: bool,
+    /// `poke::Took`: wall-clock time, the try that counts and the timed-out one before it.
+    pub took_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_try_ms: Option<u64>,
     pub result: CheckResult,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<&'a str>,

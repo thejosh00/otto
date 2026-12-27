@@ -1260,14 +1260,15 @@ pub fn set_check(args: SetCheckArgs) -> Result<(), OttoError> {
 /// off by the check's retry gap (else the period). False when the safety net is about to wake the
 /// run anyway, so the due time stays due.
 ///
-/// `code` and `timed_out` are what the script's process did. They reach the journal only for an
-/// `error`, where they are the why (a timeout, or which exit code).
+/// `code`, `timed_out` and `took` are what the script's process did. They reach the journal only for an
+/// `error`, where they are the why (a timeout, or which exit code, and after how long).
 pub fn record_check(
     id: &str,
     result: CheckResult,
     note: Option<String>,
     code: i32,
     timed_out: bool,
+    took: crate::poke::Took,
     rearm: bool,
     at: Timestamp,
 ) -> Result<(), OttoError> {
@@ -1305,6 +1306,8 @@ pub fn record_check(
                     note: note.clone(),
                     code: errored.then_some(code),
                     timed_out: errored && timed_out,
+                    took_ms: errored.then_some(took.ms),
+                    first_try_ms: took.first_try_ms.filter(|_| errored),
                 },
             )?;
         }
@@ -2283,7 +2286,7 @@ mod tests {
         })
         .unwrap();
         let before = read_run("run-check-5").unwrap().next_wake_at.unwrap();
-        record_check("run-check-5", CheckResult::NoChange, Some("quiet".to_string()), 0, false, true, Timestamp::now()).unwrap();
+        record_check("run-check-5", CheckResult::NoChange, Some("quiet".to_string()), 0, false, Default::default(), true, Timestamp::now()).unwrap();
         let state = read_run("run-check-5").unwrap();
         // Slept again for the same gap it was armed with, from now.
         assert!(state.next_wake_at.unwrap().dt() >= before.dt(), "a no-change result puts the wake off");
@@ -2311,8 +2314,8 @@ mod tests {
             give_up_after: None,
         })
         .unwrap();
-        record_check("run-check-6", CheckResult::NoChange, None, 0, false, true, Timestamp::now()).unwrap();
-        record_check("run-check-6", CheckResult::Changed, Some("3 new comments".to_string()), 1, false, true, Timestamp::now()).unwrap();
+        record_check("run-check-6", CheckResult::NoChange, None, 0, false, Default::default(), true, Timestamp::now()).unwrap();
+        record_check("run-check-6", CheckResult::Changed, Some("3 new comments".to_string()), 1, false, Default::default(), true, Timestamp::now()).unwrap();
         let check = read_run("run-check-6").unwrap().check.unwrap();
         assert_eq!(check.consecutive_no_change, 0, "a real change resets the no-change streak");
         assert_eq!(check.last_result, Some(CheckResult::Changed));
@@ -2344,20 +2347,20 @@ mod tests {
                 std::fs::read_to_string(crate::paths::run_dir("run-check-7").unwrap().join("journal.jsonl")).unwrap();
             text.lines().filter(|l| l.contains("\"check-ran\"")).map(str::to_string).collect::<Vec<_>>()
         };
-        record_check("run-check-7", CheckResult::Error, None, 124, true, true, Timestamp::now()).unwrap();
+        record_check("run-check-7", CheckResult::Error, None, 124, true, crate::poke::Took { ms: 10_052, first_try_ms: Some(3_600_000) }, true, Timestamp::now()).unwrap();
         let lines = journal();
         assert_eq!(lines.len(), 1, "{lines:?}");
-        assert!(lines[0].contains(r#""result":"error","consecutiveNoChange":0,"code":124,"timedOut":true"#), "{}", lines[0]);
+        assert!(lines[0].contains(r#""result":"error","consecutiveNoChange":0,"code":124,"timedOut":true,"tookMs":10052,"firstTryMs":3600000"#), "{}", lines[0]);
 
-        record_check("run-check-7", CheckResult::Error, Some("boom".to_string()), 3, false, true, Timestamp::now()).unwrap();
+        record_check("run-check-7", CheckResult::Error, Some("boom".to_string()), 3, false, Default::default(), true, Timestamp::now()).unwrap();
         let lines = journal();
         assert!(lines[1].contains(r#""note":"boom","code":3"#), "{}", lines[1]);
-        assert!(!lines[1].contains("timedOut"), "not a timeout: {}", lines[1]);
+        assert!(!lines[1].contains("timedOut") && !lines[1].contains("firstTryMs"), "not a timeout: {}", lines[1]);
 
-        record_check("run-check-7", CheckResult::Changed, Some("x".to_string()), 1, false, true, Timestamp::now()).unwrap();
+        record_check("run-check-7", CheckResult::Changed, Some("x".to_string()), 1, false, Default::default(), true, Timestamp::now()).unwrap();
         let lines = journal();
         assert!(lines[2].contains(r#""event":"check-ran","result":"changed","consecutiveNoChange":0,"note":"x""#), "{}", lines[2]);
-        assert!(!lines[2].contains("\"code\"") && !lines[2].contains("timedOut"), "a change is as it was: {}", lines[2]);
+        assert!(!lines[2].contains("\"code\"") && !lines[2].contains("timedOut") && !lines[2].contains("tookMs"), "a change is as it was: {}", lines[2]);
     }
 
     fn write_script(id: &str, name: &str) {
