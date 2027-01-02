@@ -23,7 +23,8 @@
 //! `changes/<n>-<key>/v<k>.patch` is each version's patch and `v<k>.summary.md` what its author
 //! said about it, both verbatim, with the whole of it in `v<k>.md` when that is over a page and the
 //! summary is what the page opens on; `v<k>.evidence/` is a copy of what its author showed it works
-//! with — screenshots and transcripts — taken when it was submitted (`Evidence`).
+//! with — screenshots and transcripts — taken when it was submitted (`Evidence`). A witness's report
+//! on a version isn't here: it is with the run that filed it (`witness`).
 
 pub mod agents;
 pub mod approvals;
@@ -34,6 +35,7 @@ pub mod human;
 pub mod landing;
 pub mod projects;
 pub mod realdiff;
+pub mod witness;
 
 use crate::clock::Timestamp;
 use crate::error::OttoError;
@@ -3505,6 +3507,9 @@ pub struct Detail {
     pub commands: Vec<String>,
     /// The version's evidence, with each text file's words when small enough to show.
     pub evidence: Vec<EvidenceView>,
+    /// What the run a person named as the witness found. Nothing is decided from it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub witness: Option<witness::Witnessed>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -3518,6 +3523,15 @@ pub struct EvidenceView {
     /// A text file's words, when it is small enough to show inline.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+}
+
+impl EvidenceView {
+    fn of(name: String, kind: EvidenceKind, bytes: u64, file: &Path) -> Self {
+        let text = (kind == EvidenceKind::Text && bytes as usize <= EVIDENCE_SHOW_MAX_BYTES)
+            .then(|| crate::state::links::read_to_string(file).ok())
+            .flatten();
+        EvidenceView { name, kind, bytes, file: file.display().to_string(), text }
+    }
 }
 
 /// One file of a version's evidence, to serve: found by the name the version lists, never by a path
@@ -3548,15 +3562,7 @@ pub fn read(r: &ChangeRef, version: Option<u32>) -> Result<Detail, OttoError> {
     let evidence = v
         .evidence
         .iter()
-        .map(|e| EvidenceView {
-            name: e.name.clone(),
-            kind: e.kind,
-            bytes: e.bytes,
-            file: dir.join(&e.path).display().to_string(),
-            text: (e.kind == EvidenceKind::Text && e.bytes as usize <= EVIDENCE_SHOW_MAX_BYTES)
-                .then(|| crate::state::links::read_to_string(dir.join(&e.path)).ok())
-                .flatten(),
-        })
+        .map(|e| EvidenceView::of(e.name.clone(), e.kind, e.bytes, &dir.join(&e.path)))
         .collect();
     let repo = home_relative(&change.repo);
     let mut commands = vec![format!("git -C {repo} diff {}...{}", short_sha(&v.base_sha), short_sha(&v.sha))];
@@ -3571,7 +3577,8 @@ pub fn read(r: &ChangeRef, version: Option<u32>) -> Result<Detail, OttoError> {
             line.overlaps = l.overlaps;
         }
     }
-    Ok(Detail { line, change, version: v, patch, summary, text, lander: lander_ref(), process, commands, evidence })
+    let witness = witness::report_on(&ChangeRef { run: state.id.clone(), n: r.n }, v.k);
+    Ok(Detail { line, change, version: v, patch, summary, text, lander: lander_ref(), process, commands, evidence, witness })
 }
 
 /// What changed from one version of a change to a later one.
@@ -5638,9 +5645,16 @@ pub enum ChangesEvent {
         by: String,
         what: String,
     },
+    /// This run filed a witness's report on a version of a change, usually another run's (`witness`).
+    ChangeWitnessed {
+        /// `<run>/<number>`.
+        of: String,
+        version: u32,
+        sha: String,
+    },
 }
 
 impl ChangesEvent {
     /// Every event name this enum writes; a test in `doc_examples` keeps it in step.
-    pub const NAMES: &[&str] = &["change-submitted", "change-moved"];
+    pub const NAMES: &[&str] = &["change-submitted", "change-moved", "change-witnessed"];
 }

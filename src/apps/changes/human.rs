@@ -44,6 +44,19 @@ pub enum ChangesCommand {
     /// What the babysitter may change on a change's pull request without you, in words it judges by —
     /// "trivial", "small", "anything but security" — or "none"
     Allow(ChangesAllowArgs),
+    /// The run whose reports on changes are shown with them, as the witness's: name it, or with no
+    /// run, see which it is. A report decides nothing: approving is yours as before. Naming and
+    /// clearing are a person's to do: refused from a wake
+    Witness(ChangesWitnessArgs),
+}
+
+#[derive(clap::Args, Debug)]
+pub struct ChangesWitnessArgs {
+    /// The run: its number or name
+    pub run: Option<String>,
+    /// Name none: no report is shown
+    #[arg(long, conflicts_with = "run")]
+    pub clear: bool,
 }
 
 #[derive(clap::Args, Debug)]
@@ -213,6 +226,7 @@ pub fn changes(args: ChangesArgs) -> Result<(), OttoError> {
             print_woke(&out, "its agent reads it at its next wake");
             return Ok(());
         }
+        Some(ChangesCommand::Witness(a)) => return changes_witness(a),
         None => {}
     }
     if args.due {
@@ -347,6 +361,45 @@ fn change_flags(l: &crate::apps::changes::Line) -> String {
     flags.join(" · ")
 }
 
+fn changes_witness(a: ChangesWitnessArgs) -> Result<(), OttoError> {
+    use crate::apps::changes::witness;
+    let changing = a.run.is_some() || a.clear;
+    if changing && (std::env::var_os("OTTO_RUN_ID").is_some() || std::env::var_os(crate::chat::CHAT_ENV).is_some()) {
+        return Err(OttoError::usage(
+            "whose reports are shown with a change is a person's to say, so naming or clearing a witness is refused from a wake or a chat; `otto changes witness` alone shows who is named",
+        ));
+    }
+    let label = crate::paths::label_of;
+    match (a.run, a.clear) {
+        (Some(run), _) => println!("{}'s reports now show with the changes they are about", label(&witness::name(&run)?)),
+        (None, true) => println!("{}", if witness::clear()? { "no run's reports show now" } else { "no run was named" }),
+        (None, false) => match witness::named() {
+            Some(id) => println!("{} is the witness: its reports show with the changes they are about", label(&id)),
+            None => println!("no run is the witness — `otto changes witness <run>` names one"),
+        },
+    }
+    Ok(())
+}
+
+/// The witness's report, fenced off from everything its author said.
+fn print_witness(w: &crate::apps::changes::witness::Witnessed, shown: u32) {
+    let on = if w.version < shown { format!("v{}, an earlier version than this one", w.version) } else { format!("v{}", w.version) };
+    println!("\n─── from the witness, {} — not the author; on {on} ───\n", crate::paths::label_of(&w.by.id));
+    if !w.report.is_empty() {
+        println!("{}\n", w.report.trim_end());
+    }
+    if let Some(problem) = &w.problem {
+        println!("not all of it can be shown: {problem}");
+    }
+    if !w.evidence.is_empty() {
+        println!("the witness's files ({}):", w.evidence.len());
+        for e in &w.evidence {
+            println!("  {}", crate::apps::changes::home_relative(&e.file));
+        }
+    }
+    println!("─── end of the witness's report ───\n");
+}
+
 fn changes_show(a: ChangesShowArgs) -> Result<(), OttoError> {
     let r = crate::apps::changes::ChangeRef::parse(&a.change)?;
     let d = crate::apps::changes::read(&r, a.version)?;
@@ -415,6 +468,9 @@ fn changes_show(a: ChangesShowArgs) -> Result<(), OttoError> {
         if let Some(detail) = &r.detail {
             println!("  detail, on this machine only: {}", crate::apps::changes::home_relative(detail));
         }
+    }
+    if let Some(w) = &d.witness {
+        print_witness(w, v.k);
     }
     println!(
         "{} commit{}, {} file{}, +{} −{}",

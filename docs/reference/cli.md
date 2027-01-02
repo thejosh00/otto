@@ -275,6 +275,7 @@ Commands:
   discard  Don't post the replies to reviewers a change's author drafted, and tell its author
   answer   Answer what a change's author asked you about it
   allow    What the babysitter may change on a change's pull request without you, in words it judges by — "trivial", "small", "anything but security" — or "none"
+  witness  The run whose reports on changes are shown with them, as the witness's: name it, or with no run, see which it is. A report decides nothing: approving is yours as before. Naming and clearing are a person's to do: refused from a wake
   help     Print this message or the help of the given subcommand(s)
 
 Options:
@@ -488,6 +489,25 @@ Arguments:
           What may change without you; "none" for nothing
 
 Options:
+  -h, --help
+          Print help
+```
+
+### `otto changes witness`
+
+```text
+The run whose reports on changes are shown with them, as the witness's: name it, or with no run, see which it is. A report decides nothing: approving is yours as before. Naming and clearing are a person's to do: refused from a wake
+
+Usage: otto changes witness [OPTIONS] [RUN]
+
+Arguments:
+  [RUN]
+          The run: its number or name
+
+Options:
+      --clear
+          Name none: no report is shown
+
   -h, --help
           Print help
 ```
@@ -2281,6 +2301,7 @@ Commands:
   withdraw      Take back a change you no longer want: overtaken, or the wrong approach
   reply         Draft a reply to a reviewer's comment on its pull request, for the person to post
   ask           Ask the person something about a change — a judgement that is theirs — without stopping the run
+  witness       The witness: file what you found on a version of a change, apart from its author's evidence. Shown once a person names your run (`otto changes witness`); it decides nothing
   due           The lander: what waits on it, across every run — approved changes to land, then cleaning up
   watch         The babysitter: every open pull request that has moved since it last looked
   fix           The babysitter: it changed the code on a pull request itself, as the person allowed — the lander pushes it
@@ -2426,6 +2447,31 @@ Options:
 
       --by <BABYSITTER>
           The babysitter asking, rather than its author: the answer comes to it
+
+  -h, --help
+          Print help
+```
+
+### `otto state change witness`
+
+```text
+The witness: file what you found on a version of a change, apart from its author's evidence. Shown once a person names your run (`otto changes witness`); it decides nothing
+
+Usage: otto state change witness [OPTIONS] --file <PATH> <ID> <CHANGE>
+
+Arguments:
+  <ID>
+          The run that wrote the report: its number or name (a unique prefix of the name will do)
+
+  <CHANGE>
+          The version it examined: <run>/<number>@v<k>
+
+Options:
+      --file <PATH>
+          The report: a page, findings first, each with what reproduces it, and what wasn't checked
+
+      --evidence <PATH>
+          What shows it: transcripts or screenshots, a file or a folder of them. Again for more. The same kinds and limits as an author's evidence; copied
 
   -h, --help
           Print help

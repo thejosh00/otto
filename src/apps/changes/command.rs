@@ -15,6 +15,9 @@ pub enum ChangeCommand {
     Reply(ReplyArgs),
     /// Ask the person something about a change — a judgement that is theirs — without stopping the run
     Ask(AskArgs),
+    /// The witness: file what you found on a version of a change, apart from its author's evidence.
+    /// Shown once a person names your run (`otto changes witness`); it decides nothing
+    Witness(WitnessArgs),
     /// The lander: what waits on it, across every run — approved changes to land, then cleaning up
     Due(DueArgs),
     /// The babysitter: every open pull request that has moved since it last looked
@@ -68,6 +71,21 @@ pub struct ReplyArgs {
     /// The reply, as it would be posted
     #[arg(long, required = true)]
     pub text: String,
+}
+
+#[derive(clap::Args, Debug)]
+pub struct WitnessArgs {
+    /// The run that wrote the report: its number or name (a unique prefix of the name will do)
+    pub id: String,
+    /// The version it examined: <run>/<number>@v<k>
+    pub change: String,
+    /// The report: a page, findings first, each with what reproduces it, and what wasn't checked
+    #[arg(long, value_name = "PATH", required = true)]
+    pub file: String,
+    /// What shows it: transcripts or screenshots, a file or a folder of them. Again for more. The same
+    /// kinds and limits as an author's evidence; copied
+    #[arg(long, value_name = "PATH")]
+    pub evidence: Vec<String>,
 }
 
 #[derive(clap::Args, Debug)]
@@ -333,6 +351,7 @@ pub struct CleanedArgs {
 pub fn run(command: ChangeCommand) -> Result<(), OttoError> {
     match command {
         ChangeCommand::Submit(a) => submit(a),
+        ChangeCommand::Witness(a) => witness(a),
         ChangeCommand::Withdraw(a) => {
             let id = crate::paths::resolve_run_id(&a.id)?;
             let c = changes::withdraw(&ChangeRef { run: id, n: a.change }, &a.reason)?;
@@ -481,27 +500,44 @@ pub fn run(command: ChangeCommand) -> Result<(), OttoError> {
     }
 }
 
-fn submit(a: SubmitArgs) -> Result<(), OttoError> {
-    let id = crate::paths::resolve_run_id(&a.id)?;
-    // A wake runs in its working directory, and its artifacts are in the run directory: either is
-    // where a relative path can mean.
-    let run_dir = crate::paths::run_dir(&id)?;
-    let read_given = |path: &str| {
-        let given = std::path::Path::new(path);
-        let found = if given.is_file() { given.to_path_buf() } else { run_dir.join(given) };
-        std::fs::read_to_string(&found).map_err(|e| OttoError::usage(format!("cannot read {path}: {e}")))
-    };
-    let summary = read_given(&a.summary_file)?;
-    let file = a.file.as_deref().map(read_given).transpose()?;
-    let pr = a.pr_file.as_deref().map(read_given).transpose()?;
-    let given: Vec<std::path::PathBuf> = a
-        .evidence
+/// The text of a file a wake named: where it runs, else in its run's directory.
+fn read_given(run_dir: &std::path::Path, path: &str) -> Result<String, OttoError> {
+    let given = std::path::Path::new(path);
+    let found = if given.is_file() { given.to_path_buf() } else { run_dir.join(given) };
+    std::fs::read_to_string(&found).map_err(|e| OttoError::usage(format!("cannot read {path}: {e}")))
+}
+
+/// Likewise the files and folders it named as evidence.
+fn evidence_given(run_dir: &std::path::Path, given: &[String]) -> Vec<std::path::PathBuf> {
+    given
         .iter()
         .map(|e| {
             let p = std::path::Path::new(e);
             if p.exists() || p.is_absolute() { p.to_path_buf() } else { run_dir.join(p) }
         })
-        .collect();
+        .collect()
+}
+
+fn witness(a: WitnessArgs) -> Result<(), OttoError> {
+    let run_dir = crate::paths::run_dir(&crate::paths::resolve_run_id(&a.id)?)?;
+    let on = changes::Looked::parse(&a.change)?;
+    let report = read_given(&run_dir, &a.file)?;
+    let caller = std::env::var("OTTO_RUN_ID").ok().filter(|c| !c.is_empty());
+    let (k, kept) = changes::witness::file(&a.id, caller.as_deref(), &on, &report, &evidence_given(&run_dir, &a.evidence))?;
+    println!("filed on {}@v{k}: {}", on.r.display(), changes::home_relative(&kept.display().to_string()));
+    Ok(())
+}
+
+fn submit(a: SubmitArgs) -> Result<(), OttoError> {
+    let id = crate::paths::resolve_run_id(&a.id)?;
+    // A wake runs in its working directory, and its artifacts are in the run directory: either is
+    // where a relative path can mean.
+    let run_dir = crate::paths::run_dir(&id)?;
+    let read_given = |path: &str| read_given(&run_dir, path);
+    let summary = read_given(&a.summary_file)?;
+    let file = a.file.as_deref().map(read_given).transpose()?;
+    let pr = a.pr_file.as_deref().map(read_given).transpose()?;
+    let given = evidence_given(&run_dir, &a.evidence);
     let evidence = changes::find_evidence(&given)?;
     let out = changes::submit(
         &id,

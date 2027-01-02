@@ -69,3 +69,4 @@
 {"event":"status-not-updated","wake":2,"since":1,"said":["x"]}
 {"event":"change-submitted","change":1,"version":1,"title":"x","sha":"x","branch":"x"}
 {"event":"change-moved","change":1,"state":"landed","by":"x","what":"x"}
+{"event":"change-witnessed","of":"x","version":1,"sha":"x"}

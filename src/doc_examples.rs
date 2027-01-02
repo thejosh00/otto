@@ -305,6 +305,7 @@ fn one_of_each_event() -> Vec<crate::event::Event> {
         StatusNotUpdated { wake: 2, since: Some(1), said: vec![s()] }.into(),
         ChangeSubmitted { change: 1, version: 1, title: s(), sha: s(), branch: s() }.into(),
         ChangeMoved { change: 1, state: crate::apps::changes::ChangeState::Landed, by: s(), what: s() }.into(),
+        ChangeWitnessed { of: s(), version: 1, sha: s() }.into(),
     ];
     for event in &events {
         match event {
@@ -334,7 +335,7 @@ fn one_of_each_event() -> Vec<crate::event::Event> {
                     MessageSent { .. } | MessageDone { .. } => {}
                 },
                 crate::apps::AppEvent::Changes(event) => match event {
-                    ChangeSubmitted { .. } | ChangeMoved { .. } => {}
+                    ChangeSubmitted { .. } | ChangeMoved { .. } | ChangeWitnessed { .. } => {}
                 },
                 crate::apps::AppEvent::Chat(event) => match event {
                     ChatStarted { .. } | ChatEnded { .. } | ChatUndone { .. } => {}

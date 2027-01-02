@@ -513,6 +513,7 @@ fn otto_state_past_its_own_run_can_not_be_written() {
         ("moving the sandbox directory", "mv \"$O/sandbox\" \"$O/sandbox2\"".to_string()),
         ("another run", format!("echo x >> {other}")),
         ("who may assign", "echo x > \"$O/feedback-driver\"".to_string()),
+        ("who is the witness", "echo x > \"$O/changes-witness\"".to_string()),
         ("a new file in $OTTO_HOME", "echo x > \"$O/approvals\"".to_string()),
         ("an approval on record", format!("mkdir -p \"$O/approvals/{id}\" && echo x > \"$O/approvals/{id}/1.json\"", id = s.id)),
         ("a landing result", format!("mkdir -p \"$O/landings/{id}\" && echo x > \"$O/landings/{id}/1.json\"", id = s.id)),
@@ -659,6 +660,7 @@ fn a_record_can_open_other_runs_and_not_config() {
     let s = Scratch::new(|home| serde_json::json!({"launcher": "sandbox", "write": [home.join(".otto")]}));
     s.allowed("other runs", &format!("echo x >> \"$O/runs/{}/note\"", s.other));
     s.refused("config.json", "echo x >> \"$O/config.json\"");
+    s.refused("who is the witness", "echo x > \"$O/changes-witness\"");
     s.refused("the sandbox", "echo x > \"$O/sandbox/runs/new.json\"");
 }
 

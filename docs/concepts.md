@@ -485,6 +485,12 @@ otto changes merge 3/2             # its pull request is approved and passing: m
   same commit again and it is back in your review, the same version you already read. That holds
   only for a question asked while the change was in review; a change you or the lander sent back
   still needs a new commit.
+- **A witness's word, apart from the author's.** A run that never saw the author at work can rebuild a
+  version and file what it found: `otto state change witness <id> 3/2@v1 --file report.md --evidence
+  transcripts`. Name that run with `otto changes witness <run>` and `otto changes show` prints its
+  report, marked as the witness's; a later version with none shows the last one before it, saying which
+  version it was on. A report from a run you didn't name isn't shown. It decides nothing: approving and
+  landing never read it.
 - **Stuck is said.** A change that has sat with an agent for 6 hours, with reviewers or CI for 3 days,
   or been sent back 3 times is listed as stuck, and you're told once.
 - **Every version stays.** With more than one, the page shows the whole of a version or what changed
@@ -689,11 +695,13 @@ for a wake's report. That's all the driver gets: it can't approve, land or close
     outputs/<key>/v<n>.summary.md its summary, for one over a page
     changes/index.json           code it handed back: branches, versions, decisions, what happened
     changes/<n>-<key>/v<k>.patch each version's patch, v<k>.summary.md what its author said, v<k>.md the whole of it
+    witness/<run>-<n>/v<k>/      its report on another run's change, when it is a witness: report.md, evidence/
     artifacts/                   whatever the work produces: todo.md, plans, ledgers, check.sh
   runs/.locks/                   repo locks
   archive/<id>/                  a deleted run's directory, kept until `otto cleanup`
   feedback.jsonl                 what wakes have said about otto itself — `otto feedback`
   feedback-driver                the one run that may assign work there — `otto feedback driver`
+  changes-witness                the one run whose reports show with changes — `otto changes witness`
   logs/poke.log, serve.log       the launchd jobs' output; poke.log rolls to poke.log.1 to .3
 ```
 

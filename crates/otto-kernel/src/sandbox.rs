@@ -569,10 +569,10 @@ pub fn profile(run_id: &str, record: &Record, machine: &Machine) -> Result<Strin
     pinned.dedup();
     p.close("file-write-unlink", &pinned.iter().map(|d| format!("(require-all {} (vnode-type DIRECTORY))", literal(d))).collect::<Vec<_>>());
 
-    p.note("otto's own: who runs what, who may assign, the wrapper, the profiles and the records, the person's approvals, and what the landing step keeps.");
+    p.note("otto's own: who runs what, who may assign, who is the witness, the wrapper, the profiles and the records, the person's approvals, and what the landing step keeps.");
     p.close(
         "file-write*",
-        &[literal(&otto_real.join("config.json")), literal(&otto_real.join("config.json.lock")), literal(&otto_real.join("feedback-driver")), subpath(&otto_real.join("sandbox")), subpath(&otto_real.join("approvals")), subpath(&otto_real.join("landings"))],
+        &[literal(&otto_real.join("config.json")), literal(&otto_real.join("config.json.lock")), literal(&otto_real.join("feedback-driver")), literal(&otto_real.join("changes-witness")), subpath(&otto_real.join("sandbox")), subpath(&otto_real.join("approvals")), subpath(&otto_real.join("landings"))],
     );
     p.note("Live tests' checkouts (`live_tests::run`): commits of the run's repos, made from outside. Not a wake's to read or write; the live run that uses one is granted only its own, after everything else.");
     let checkouts = live_checkouts(&otto_real);

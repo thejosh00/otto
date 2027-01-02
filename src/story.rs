@@ -538,6 +538,10 @@ pub fn lately(dir: &Path, limit: usize) -> Vec<Happening> {
                     n => happening("made", format!("Handed back code again: {title} (v{n})")),
                 }
             }
+            "change-witnessed" => {
+                let version = v.get("version").and_then(Value::as_u64).unwrap_or(1);
+                happening("made", format!("Filed what it found on change {} (v{version})", str_of(v, "of").unwrap_or("?")))
+            }
             "change-moved" => {
                 let what = first_line(str_of(v, "what").unwrap_or(""), 200);
                 match (str_of(v, "by"), str_of(v, "state")) {
